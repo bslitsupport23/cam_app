@@ -13,7 +13,7 @@ webrtcvad>=2.0.10  # Better voice activity detection (can fallback to energy VAD
 imageio-ffmpeg>=0.4.9  # Bundles ffmpeg binary for offline use
 
 # Transcription (offline Whisper)
-faster-whisper>=1.0.0  # CPU-optimized Whisper, downloads models once
+faster-whisper>=0.10.0  # CPU-optimized Whisper, downloads models once
 # Note: Models must be downloaded via download_models.bat BEFORE using transcription
 # The app will NOT auto-download models (enforced offline mode)
 
