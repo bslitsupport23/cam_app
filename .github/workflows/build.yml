@@ -1,0 +1,94 @@
+name: Build Standalone EXE
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  workflow_dispatch:  # Allow manual trigger
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.11'
+        cache: 'pip'
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt --break-system-packages
+        pip install pyinstaller
+
+    - name: Download Whisper model (base - 142 MB)
+      run: |
+        python -c "
+from faster_whisper import WhisperModel
+from pathlib import Path
+
+models_dir = Path('models')
+models_dir.mkdir(exist_ok=True)
+
+print('Downloading Whisper base model...')
+model = WhisperModel('base', device='cpu', compute_type='int8', download_root=str(models_dir))
+print('✓ Model downloaded')
+
+import os
+total = 0
+for root, dirs, files in os.walk(models_dir):
+    for f in files:
+        size = os.path.getsize(os.path.join(root, f)) / (1024*1024)
+        total += size
+        print(f'  {f}: {size:.1f} MB')
+print(f'Total: {total:.0f} MB')
+        "
+
+    - name: Build standalone EXE
+      run: |
+        echo "Building MeetingRecorder.exe..."
+        pyinstaller --clean --noconfirm MeetingRecorder_Standalone.spec
+        echo "✓ Build complete"
+
+        # Check size
+        $size = (Get-Item "dist/MeetingRecorder.exe").Length / 1MB
+        echo "EXE Size: $size MB"
+
+    - name: Create release
+      uses: softprops/action-gh-release@v1
+      if: startsWith(github.ref, 'refs/tags/')
+      with:
+        files: dist/MeetingRecorder.exe
+        generate_release_notes: true
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Upload artifact (non-tag builds)
+      if: '!startsWith(github.ref, ''refs/tags/'')'
+      uses: actions/upload-artifact@v3
+      with:
+        name: MeetingRecorder-${{ github.run_number }}
+        path: dist/MeetingRecorder.exe
+        retention-days: 30
+
+    - name: Create README for download
+      run: |
+        echo "# MeetingRecorder.exe" > DOWNLOAD_INFO.md
+        echo "" >> DOWNLOAD_INFO.md
+        echo "Built on: $(Get-Date)" >> DOWNLOAD_INFO.md
+        echo "" >> DOWNLOAD_INFO.md
+        echo "✓ Ready to download and use!" >> DOWNLOAD_INFO.md
+        echo "✓ No Python installation needed" >> DOWNLOAD_INFO.md
+        echo "✓ No Visual C++ redistribution needed" >> DOWNLOAD_INFO.md
+        echo "✓ 100% offline" >> DOWNLOAD_INFO.md
+        echo "" >> DOWNLOAD_INFO.md
+        echo "## Quick Start" >> DOWNLOAD_INFO.md
+        echo "1. Download MeetingRecorder.exe" >> DOWNLOAD_INFO.md
+        echo "2. Double-click to run" >> DOWNLOAD_INFO.md
+        echo "3. Grant camera/mic permissions" >> DOWNLOAD_INFO.md
+        echo "4. Done!" >> DOWNLOAD_INFO.md
