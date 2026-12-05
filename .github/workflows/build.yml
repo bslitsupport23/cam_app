@@ -32,29 +32,7 @@ jobs:
         echo "Models folder created (optional - transcription disabled in first .exe)"
 
     - name: Build standalone EXE
-      run: |
-        echo "Building MeetingRecorder.exe..."
-        pyinstaller --clean --noconfirm ^
-            --name=MeetingRecorder ^
-            --windowed ^
-            --onefile ^
-            --add-data="models;models" ^
-            --hidden-import=cv2 ^
-            --hidden-import=numpy ^
-            --hidden-import=PySide6 ^
-            --hidden-import=sounddevice ^
-            --hidden-import=soundfile ^
-            --hidden-import=mediapipe ^
-            --hidden-import=webrtcvad ^
-            main.py
-        echo "Build complete"
-
-        if exist "dist\MeetingRecorder.exe" (
-            echo "SUCCESS: MeetingRecorder.exe created"
-        ) else (
-            echo "ERROR: Build failed - exe not found"
-            exit /b 1
-        )
+      run: python build_app.py
 
     - name: Create release
       uses: softprops/action-gh-release@v1
