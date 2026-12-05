@@ -52,7 +52,7 @@ jobs:
 
     - name: Upload artifact (non-tag builds)
       if: '!startsWith(github.ref, ''refs/tags/'')'
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@v4
       with:
         name: MeetingRecorder-${{ github.run_number }}
         path: dist/MeetingRecorder.exe
