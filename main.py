@@ -174,14 +174,18 @@ def main():
     apply_theme(app, state.s.get("theme", "system"))
     state.start()
 
+    # v2.1 default: start silently in the tray at every Windows login
+    if not vault.get("autostart_default_applied"):
+        state.s.update({"start_with_windows": True})
+        vault.set("autostart_default_applied", True)
     try:
         if state.s["start_with_windows"]:
-            if not autostart.is_enabled():
-                autostart.enable()
-        elif autostart.is_enabled():
+            autostart.enable()
+        else:
             autostart.disable()
     except Exception:
         log.exception("autostart update failed")
+    from_startup = autostart.launched_from_startup()
 
     window = MainWindow(state)
     if created:
@@ -195,7 +199,12 @@ def main():
                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
                                 ) == QMessageBox.StandardButton.Yes:
             RecoveryExportDialog(vault, audit, window).exec()
-    elif not state.s["start_minimized"]:
+    elif from_startup or state.s["start_minimized"]:
+        # started at Windows login: stay in the tray, locked, auto-record running
+        if window.tray:
+            window.tray.showMessage("Meeting Recorder", "Running in the background. Auto-record is on.",
+                                    window.tray.MessageIcon.Information, 4000)
+    else:
         window.show_unlocked()
 
     code = app.exec()

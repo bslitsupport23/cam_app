@@ -205,7 +205,7 @@ class LibraryTab(QWidget):
         else:
             self.thumb.setText("(no preview)")
         if m.transcript_text:
-            self.txt.setPlainText(m.transcript_text)
+            self.txt.setHtml(self._transcript_html(m))
         elif m.status == "transcribing":
             self.txt.setPlainText("Transcribing… (runs offline in the background)")
         else:
@@ -214,6 +214,42 @@ class LibraryTab(QWidget):
         self.notes.setPlainText(m.notes or "")
         self.notes.blockSignals(False)
         self.b_star.setText("★ Unstar" if m.starred else "★ Star")
+
+    def _transcript_html(self, m) -> str:
+        import html
+        doc = None
+        try:
+            doc = self.app.store.load_json(m.id, TRANSCRIPT, m.root)
+        except Exception:
+            pass
+        parts = []
+        summ = (doc or {}).get("summary") or {}
+        if summ.get("points"):
+            parts.append("<h3>Summary</h3><ul>")
+            for p in summ["points"]:
+                t = int(p.get("t", 0))
+                parts.append(f"<li><span style='color:#888'>[{t // 60}:{t % 60:02d}]</span> "
+                             f"{html.escape(p.get('text', ''))}</li>")
+            parts.append("</ul>")
+            if summ.get("keywords"):
+                parts.append("<p><b>Topics:</b> " + html.escape(", ".join(summ["keywords"])) + "</p>")
+            parts.append("<h3>Transcript</h3>")
+        parts.append("<p>" + html.escape(m.transcript_text or "").replace("\n", "<br>") + "</p>")
+        return "".join(parts)
+
+    def open_meeting(self, mid: str, play: bool = False):
+        """Select a meeting (used when a notification is clicked)."""
+        self.search.clear()
+        self.chk_star.setChecked(False)
+        self.refresh()
+        for i in range(self.list.count()):
+            it = self.list.item(i)
+            if it.data(Qt.ItemDataRole.UserRole) == mid:
+                self.list.setCurrentItem(it)
+                self._show(it)
+                if play:
+                    self._play()
+                return
 
     # ------------------------------------------------------------ notes
     def _notes_changed(self):

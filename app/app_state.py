@@ -51,7 +51,12 @@ class AppState:
         self.trans = Transcriber(self.s, self.store, self.lib, audit)
         self.cleanup = CleanupService(self.s, self.lib, self.store, audit)
         self.sm = SessionManager(self.cam, self.det, self.aud, self.s, self.store, ff, audit,
-                                 on_session_done=self._on_session_done)
+                                 on_session_done=self._on_session_done,
+                                 on_started=lambda mid, trig: self.event("started", mid, trigger=trig))
+        self.trans.on_done = lambda mid, doc: self.event(
+            "transcript", mid, words=(doc.get("summary") or {}).get("words", 0),
+            point=((doc.get("summary") or {}).get("points") or [{}])[0].get("text", ""))
+        self.events: list[dict] = []
         self.notices: list[str] = []
         self._notice_lock = threading.Lock()
         guard.set_block_callback(self._on_guard_block)
@@ -108,8 +113,21 @@ class AppState:
             if self.store.has(m.id, SPEECH, m.root) and not m.transcript_text:
                 self.trans.enqueue(m.id)
 
+    def event(self, kind: str, mid: str, **info):
+        """Queue a tray notification (shown by the UI thread)."""
+        with self._notice_lock:
+            self.events.append({"kind": kind, "mid": mid, **info})
+
+    def pop_events(self) -> list[dict]:
+        with self._notice_lock:
+            out, self.events = self.events, []
+            return out
+
     def _on_session_done(self, meta: dict):
         self.lib.upsert(meta, meta.get("root") or str(self.store.root))
+        self.event("saved", meta["id"], duration=meta.get("duration", 0),
+                   people=meta.get("peak_people", 0), transcribing=bool(meta.get("audio")),
+                   problem=meta.get("note", ""))
         if meta.get("audio"):
             self.trans.enqueue(meta["id"])
         if meta.get("note"):

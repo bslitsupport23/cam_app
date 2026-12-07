@@ -153,7 +153,10 @@ class SettingsTab(QWidget):
         app_layout = QFormLayout()
         self._add_combo(app_layout, "theme", "Theme", ["system", "light", "dark"])
         self._add_check(app_layout, "start_minimized", "Start Minimized")
-        self._add_check(app_layout, "start_with_windows", "Start with Windows")
+        self._add_check(app_layout, "start_with_windows", "Start with Windows (silently, in the tray)")
+        self._add_check(app_layout, "notifications", "Show notifications (recording started / saved / summary ready)")
+        self._add_check(app_layout, "notify_show_summary",
+                        "Include summary text in notifications (Windows stores notification history unencrypted)")
         app_box.setLayout(app_layout)
         layout.addWidget(app_box)
 
@@ -315,6 +318,12 @@ class SettingsTab(QWidget):
                 pass
 
         msgs = ["Settings saved."]
+        if "start_with_windows" in changed:
+            from .. import autostart
+            try:
+                autostart.enable() if updates["start_with_windows"] else autostart.disable()
+            except Exception as e:
+                msgs.append(f"Could not update Windows startup: {e}")
         cam_keys = {k for k in changed if k.startswith("camera_") or k in ("low_light_enhance", "denoise_video",
                                                                          "software_autofocus")}
         mic_keys = {k for k in changed if k in ("mic_device", "sample_rate", "channels", "vad_aggressiveness")}

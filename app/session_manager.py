@@ -34,12 +34,13 @@ class SessionManager(threading.Thread):
     TICK = 0.05  # 20 Hz
 
     def __init__(self, camera, detector, audio, settings, store, ff, audit,
-                 on_session_done=None, on_error=None):
+                 on_session_done=None, on_error=None, on_started=None):
         super().__init__(daemon=True, name="SessionManager")
         self.cam, self.det, self.aud, self.s = camera, detector, audio, settings
         self.store, self.ff, self.audit = store, ff, audit
         self.on_session_done = on_session_done
         self.on_error = on_error
+        self.on_started = on_started
         self.state = State.IDLE
         self.recorder: SecureRecorder | None = None
         self.framer = AutoFramer(settings)
@@ -194,6 +195,11 @@ class SessionManager(threading.Thread):
             return
         self.last_error = None
         self.audit.append("recording_started", meeting=self.recorder.mid, trigger=trigger)
+        if self.on_started:
+            try:
+                self.on_started(self.recorder.mid, trigger)
+            except Exception:
+                log.exception("on_started callback failed")
         self._set(State.RECORDING)
 
     def _finish(self, reason: str, wait: bool = False):

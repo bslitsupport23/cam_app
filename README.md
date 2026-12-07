@@ -24,6 +24,9 @@ To publish a release instead, push a tag such as `v2.0.0`. The exe is then attac
 
 * **Auto-record** starts after people are seen *and* talking for 8 s. It keeps 5 s of pre-roll and stops after 3 min of quiet. F9 starts or stops recording manually.
 * **Library**: search across titles, transcripts, notes and tags, then play in the app. Recordings never open in an outside player. Also: export (with a warning, and it's logged), verify, rename, and secure delete.
+* **Always running**: starts silently in the tray at every Windows login and records in the background. Closing the window only hides it.
+* **Notifications**: "● Recording started", then "■ Meeting saved (duration · people)" (click it to watch), then "📝 Summary ready" once the offline transcript and summary are done (click it to see them). By default, notifications contain no meeting content, because Windows keeps notification history outside the vault. This can be changed in Settings.
+* **Summary**: the key points with timestamps and the main topics appear above the transcript in the Library. They are generated on the PC; no AI service is used.
 * **Locking**: the app locks after 5 min idle, when you minimise it to the tray, or with Ctrl+L. Recording continues while it's locked. Quitting, opening, and starting or stopping from the tray all need the PIN.
 * **Security tab**: live status of every protection, audit-log verification, verification of all recordings, change PIN, recovery key, lock settings.
 

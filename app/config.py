@@ -87,7 +87,10 @@ DEFAULTS: dict = {
 
     # ---- App ----
     "start_minimized": False,
-    "start_with_windows": False,
+    "start_with_windows": True,         # start silently in the tray at login
+    "notifications": True,              # tray notifications: recording started / saved / transcript ready
+    "notify_show_summary": False,       # put summary text in notifications (Windows keeps them in its
+                                        # notification history, outside the encrypted vault)
     "theme": "system",
 }
 

@@ -51,6 +51,7 @@ class Transcriber(threading.Thread):
         self.current: str | None = None
         self.progress = 0.0
         self.unavailable: str | None = None
+        self.on_done = None   # callback(mid, transcript_doc)
 
     def enqueue(self, mid: str):
         self._q.put(mid)
@@ -141,10 +142,16 @@ class Transcriber(threading.Thread):
             offset += len(window) / SPEECH_SR
             self.progress = min(1.0, offset / total)
         full = " ".join(s["text"] for s in segments)
+        from .summarize import summarize
         doc = {"language": detected, "model": self._model_name, "segments": segments,
-               "full_text": full, "created": time.time()}
+               "full_text": full, "created": time.time(), "summary": summarize(segments)}
         self.store.save_json(mid, TRANSCRIPT, doc, m.root)
         self.lib.set_transcript(mid, full, detected)
+        if self.on_done:
+            try:
+                self.on_done(mid, doc)
+            except Exception:
+                log.exception("transcript callback failed")
         self.audit.append("transcript_created", meeting=mid, segments=len(segments),
                           seconds=round(time.time() - t0, 1))
         if not self.s["keep_speech_track"]:

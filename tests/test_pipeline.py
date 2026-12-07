@@ -178,6 +178,25 @@ class LibraryAndSettingsTests(unittest.TestCase):
             s.update({"recordings_dir": r"\\server\share"})
 
 
+class SummaryTests(unittest.TestCase):
+    def test_summary_picks_informative_sentences(self):
+        from app.summarize import summarize
+        segs = [{"start": i * 5.0, "text": t} for i, t in enumerate([
+            "Hello everyone, good morning.",
+            "Today we review the quarterly budget for the Bokaro plant expansion.",
+            "Um okay yeah so.",
+            "The budget for the plant expansion must be approved by Friday.",
+            "Rajesh will prepare the vendor list for the expansion budget.",
+            "Thanks, see you all next week.",
+            "हम बजट पर अगले हफ्ते फिर बात करेंगे और विस्तार योजना देखेंगे।",
+        ])]
+        r = summarize(segs, max_points=3)
+        self.assertTrue(r["points"])
+        self.assertIn("budget", r["keywords"])
+        self.assertTrue(any("budget" in p["text"].lower() for p in r["points"]))
+        self.assertEqual(summarize([])["points"], [])
+
+
 class ResamplerTests(unittest.TestCase):
     def test_48k_to_16k_keeps_tone_and_length(self):
         sr = 48000

@@ -244,6 +244,8 @@ class MainWindow(QMainWindow):
         menu.addAction(a_quit)
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(self._tray_clicked)
+        self.tray.messageClicked.connect(self._notification_clicked)
+        self._notify_target: tuple[str, str] | None = None
         self.tray.show()
         self._refresh_tray()
 
@@ -307,12 +309,53 @@ class MainWindow(QMainWindow):
             self.setWindowTitle(self._base_title)
         self._was_recording = is_rec
         self._refresh_tray()
+        if self._sb_tick % 5 == 0:
+            for ev in self.app.pop_events():
+                self._notify(ev)
         if self._sb_tick % 10 == 0:
             for text in self.app.pop_notices():
                 if self.tray:
                     self.tray.showMessage("Meeting Recorder", text, QSystemTrayIcon.MessageIcon.Information, 5000)
                 else:
                     self.statusBar().showMessage(text, 8000)
+
+    # ================================================================= notifications
+    def _notify(self, ev: dict):
+        if self.tray is None or not self.app.s["notifications"]:
+            return
+        kind, mid = ev["kind"], ev["mid"]
+        info = QSystemTrayIcon.MessageIcon.Information
+        if kind == "started":
+            how = "automatically" if ev.get("trigger") == "auto" else "manually"
+            title, text, target = "● Recording started", f"Meeting recording started {how}. Encrypted while recording.", None
+        elif kind == "saved":
+            d = int(ev.get("duration", 0))
+            dur = f"{d // 3600}:{d % 3600 // 60:02d}:{d % 60:02d}" if d >= 3600 else f"{d // 60}:{d % 60:02d}"
+            text = f"{dur} · up to {ev.get('people', 0)} people · encrypted.\nClick to watch."
+            if ev.get("transcribing"):
+                text += " Transcript + summary will follow."
+            if ev.get("problem"):
+                info = QSystemTrayIcon.MessageIcon.Warning
+                text = "Saved with a problem: " + ev["problem"][:90] + "\nClick to open."
+            title, target = "■ Meeting saved", (mid, "play")
+        elif kind == "transcript":
+            text = f"{ev.get('words', 0):,} words transcribed offline."
+            if self.app.s["notify_show_summary"] and ev.get("point"):
+                text += "\n“" + ev["point"][:120] + "”"
+            text += "\nClick to see the summary."
+            title, target = "📝 Summary ready", (mid, "summary")
+        else:
+            return
+        self._notify_target = target
+        self.tray.showMessage(title, text, info, 7000)
+
+    def _notification_clicked(self):
+        target, self._notify_target = self._notify_target, None
+        if not target or not self.show_unlocked("Unlock to open the meeting"):
+            return
+        mid, action = target
+        self.tabs.setCurrentWidget(self.library_tab)
+        self.library_tab.open_meeting(mid, play=(action == "play"))
 
     # ================================================================= legacy migration
     def schedule_legacy_check(self):
