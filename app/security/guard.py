@@ -139,20 +139,21 @@ def _hook(event: str, args):
             blocked = ("network", "socket() for internet family")
     elif event == "subprocess.Popen":
         exe = args[0] if args and args[0] else _first_arg(args[1] if len(args) > 1 else None)
-        if not _is_allowed(exe):
+        if _is_allowed(exe):
+            # one-time pass for the _winapi.CreateProcess that subprocess makes next
+            _local.popen_ok = True
+        else:
+            _local.popen_ok = False
             blocked = ("process", f"launch of {exe!r}")
     elif event == "_winapi.CreateProcess":
-        # Raised by subprocess on Windows AND by direct _winapi / multiprocessing use.
-        # A NULL application name is reported as a junk control-character string,
-        # so only treat it as a real program when it looks like one. If it IS
-        # real, Windows runs it (not the command line), so it must be allowed too.
-        app = args[0] if args else None
-        if not isinstance(app, str) or not app or any(ord(c) < 32 for c in app):
-            app = None
-        cmd_exe = _first_arg(args[1] if len(args) > 1 else None)
-        targets = [t for t in (app, cmd_exe) if t]
-        if not targets or not all(_is_allowed(t) for t in targets):
-            blocked = ("process", f"CreateProcess {(app or cmd_exe)!r}")
+        # The arguments of this event are not reliable on all Python builds
+        # (observed: junk '\x02' strings), so they are not used. A process may
+        # only be created right after an allow-listed subprocess.Popen on the
+        # same thread; direct _winapi / multiprocessing launches have no pass.
+        if getattr(_local, "popen_ok", False):
+            _local.popen_ok = False
+        else:
+            blocked = ("process", "direct CreateProcess (not via an allowed subprocess call)")
     elif event == "ctypes.dlopen":
         name = str(args[0] if args else "").lower()
         if any(d in name for d in _NET_DLLS):
