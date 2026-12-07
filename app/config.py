@@ -42,7 +42,7 @@ DEFAULTS: dict = {
     # ---- Detection / auto session ----
     "auto_record": True,
     "detector": "auto",                 # auto | yunet | opencv
-    "min_people": 1,
+    "min_people": 2,                    # a single person alone does not trigger auto-record
     "require_voice": True,
     "start_after_seconds": 8,
     "stop_after_idle_minutes": 3,
@@ -71,8 +71,8 @@ DEFAULTS: dict = {
 
     # ---- Transcription ----
     "transcribe": True,
-    "whisper_model": "base",
-    "whisper_language": "auto",         # auto | hi | en
+    "whisper_model": "small",
+    "whisper_language": "auto",         # auto = Hindi or English (never other languages) | hi | en
     "whisper_device": "auto",
     "transcribe_translate_to_english": False,
     "keep_speech_track": False,

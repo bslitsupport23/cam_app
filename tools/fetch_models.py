@@ -2,7 +2,7 @@
 
 The app itself never downloads anything. Output (ASCII only - the Windows
 build console is not UTF-8):
-    models/faster-whisper-base/      speech-to-text (Hindi + English, ~145 MB)
+    models/faster-whisper-small/     speech-to-text (Hindi + English, ~460 MB)
     models/face_detection_yunet_*.onnx   face detector (~230 KB)
     models/MODELS-SHA256.txt         provenance hashes
 """
@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 MODELS = ROOT / "models"
-WHISPER = "base"
+WHISPER = "small"   # much better Hindi than base
 YUNET_URL = ("https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/"
              "face_detection_yunet_2023mar.onnx")
 

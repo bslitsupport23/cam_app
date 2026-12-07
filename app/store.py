@@ -228,6 +228,40 @@ class MeetingStore:
                          ["-map", "0", "-c", "copy", "-movflags", "+faststart", "-y", str(out_path)],
                          self.iter_file(mid, VIDEO, root))
 
+    def iter_audio16k(self, mid: str, root=None):
+        """Decrypt the video and stream its audio as 16 kHz mono s16le PCM
+        (RAM only - used to re-transcribe after the speech track was shredded)."""
+        proc = self.ff.popen(LOCAL_ONLY + ["-f", "matroska", "-i", "pipe:0", "-map", "0:a:0",
+                                           "-ac", "1", "-ar", str(SPEECH_SR), "-f", "s16le", "pipe:1"],
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        err: list = []
+
+        def feed():
+            try:
+                for block in self.iter_file(mid, VIDEO, root):
+                    proc.stdin.write(block)
+            except (BrokenPipeError, OSError):
+                pass
+            except Exception as e:
+                err.append(e)
+                proc.kill()
+            finally:
+                try:
+                    proc.stdin.close()
+                except OSError:
+                    pass
+        t = threading.Thread(target=feed, daemon=True, name="AudioDecode")
+        t.start()
+        try:
+            for chunk in iter(lambda: proc.stdout.read1(1 << 16), b""):
+                yield chunk
+        finally:
+            proc.stdout.close()
+            proc.wait(timeout=60)
+            t.join(timeout=10)
+        if err:
+            raise err[0]
+
     def new_tmp_path(self, suffix=".mp4") -> Path:
         self.tmp_dir.mkdir(parents=True, exist_ok=True)
         return self.tmp_dir / f"{secrets.token_hex(12)}{suffix}"

@@ -2,7 +2,17 @@
 
 ## 2.1.0 — 2026-12-07
 
+### Transcription fixes
+- **Language lock**: *Auto* now only ever chooses Hindi or English. Whisper could previously mis-detect Hindi as
+  Czech/Russian and produce gibberish. Urdu and other Indic guesses are treated as Hindi.
+- **Better Hindi**: the bundled model is now `small` (was `base`).
+- **Garbage filter** drops hallucinated / low-confidence segments.
+- **Re-transcribe** any meeting (Library → *Re-transcribe…* → Hindi / English / Auto), even after the speech
+  track was removed - audio is decoded from the encrypted video in RAM.
+
 ### Smart recording
+- **One person alone is not a meeting**: auto-record now needs at least 2 people in view by default
+  (applied once to existing installs too; manual recording always works).
 - **Active-speaker framing** — the camera zooms in on whoever is talking (mouth movement while voice is heard),
   holds each speaker for at least 2.5 s, and returns to the group view after 3 s of silence.
   Choose *Active speaker* or *Group* in Settings → Auto Framing.

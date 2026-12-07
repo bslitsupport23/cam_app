@@ -106,13 +106,17 @@ class LibraryTab(QWidget):
         self.b_rename.clicked.connect(self._rename)
         self.b_export = QPushButton("Export…")
         self.b_export.clicked.connect(self._export_menu)
+        self.b_redo = QPushButton("Re-transcribe…")
+        self.b_redo.setToolTip("Transcribe this meeting again (choose Hindi / English / Auto)")
+        self.b_redo.clicked.connect(self._retranscribe_menu)
         self.b_verify = QPushButton("Verify")
         self.b_verify.setToolTip("Check that this recording has not been modified or corrupted")
         self.b_verify.clicked.connect(self._verify)
         self.b_del = QPushButton("Secure delete")
         self.b_del.setStyleSheet(_DANGER)
         self.b_del.clicked.connect(self._delete)
-        self._buttons = (self.b_play, self.b_star, self.b_rename, self.b_export, self.b_verify, self.b_del)
+        self._buttons = (self.b_play, self.b_star, self.b_rename, self.b_export, self.b_redo,
+                         self.b_verify, self.b_del)
         for b in self._buttons:
             row.addWidget(b)
         pl.addLayout(row)
@@ -292,6 +296,24 @@ class LibraryTab(QWidget):
             self.app.lib.set_title(self.selected.id, title)
             self.refresh()
 
+    def _retranscribe_menu(self):
+        if not self.selected:
+            return
+        menu = QMenu(self)
+        for label, lang in (("Hindi / Hinglish", "hi"), ("English", "en"), ("Auto (Hindi or English)", "auto")):
+            menu.addAction(label, lambda l=lang: self._retranscribe(l))
+        menu.exec(self.b_redo.mapToGlobal(self.b_redo.rect().bottomLeft()))
+
+    def _retranscribe(self, lang: str):
+        m = self.selected
+        if not m:
+            return
+        self.app.lib.set_status(m.id, "transcribing")
+        self.app.trans.enqueue(m.id, lang)
+        self.app.audit.append("retranscribe_requested", meeting=m.id, language=lang)
+        self.lbl_status.setText("Transcribing again in the background - you'll get a notification.")
+        self.refresh()
+
     def _verify(self):
         m = self.selected
         if not m:
@@ -430,6 +452,9 @@ class LibraryTab(QWidget):
         menu.addAction("Rename…", self._rename)
         menu.addAction("Star / unstar", self._star)
         menu.addAction("Verify", self._verify)
+        redo = menu.addMenu("Re-transcribe")
+        for label, lang in (("Hindi / Hinglish", "hi"), ("English", "en"), ("Auto (Hindi or English)", "auto")):
+            redo.addAction(label, lambda l=lang: self._retranscribe(l))
         menu.addAction("Export…", self._export_menu)
         menu.addSeparator()
         menu.addAction("Secure delete", self._delete)

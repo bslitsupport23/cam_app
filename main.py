@@ -194,6 +194,11 @@ def main():
     if not vault.get("autostart_default_applied"):
         state.s.update({"start_with_windows": True})
         vault.set("autostart_default_applied", True)
+    # v2.1 default: one person alone is not a meeting - auto-record needs 2+ people
+    if not vault.get("min_people_default_applied"):
+        if int(state.s["min_people"]) < 2:
+            state.s.update({"min_people": 2})
+        vault.set("min_people_default_applied", True)
     try:
         if state.s["start_with_windows"]:
             autostart.enable()

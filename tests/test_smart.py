@@ -145,6 +145,12 @@ class ScheduleAndPauseTests(unittest.TestCase):
         sm.pause(None)
         self.assertTrue(sm._is_active(2, 0.5))
 
+    def test_default_ignores_one_person_alone(self):
+        from app.config import DEFAULTS
+        sm = self._sm(min_people=DEFAULTS["min_people"])
+        self.assertFalse(sm._is_active(1, 0.9))      # one person talking alone: no recording
+        self.assertTrue(sm._is_active(2, 0.9))
+
     def test_min_people(self):
         sm = self._sm(min_people=2)
         self.assertFalse(sm._is_active(1, 0.5))

@@ -85,7 +85,7 @@ class SettingsTab(QWidget):
         det_layout = QFormLayout()
         self._add_check(det_layout, "auto_record", "Record meetings automatically")
         self._add_combo(det_layout, "detector", "Face detector", ["auto", "yunet", "opencv"])
-        self._add_spin(det_layout, "min_people", "Minimum people in view", 1, 10)
+        self._add_spin(det_layout, "min_people", "Minimum people in view (2 = never for one person alone)", 1, 10)
         self._add_check(det_layout, "require_voice", "Someone must be talking")
         self._add_spin(det_layout, "min_voices", "Minimum different voices (experimental, 1 = off)", 1, 6)
         self._add_spin(det_layout, "start_after_seconds", "Start After (seconds)", 1, 60)
@@ -169,7 +169,8 @@ class SettingsTab(QWidget):
                         list(WHISPER_MODEL_HINTS.keys()),
                         display=[v + ("" if k in have else "  - not included in this build")
                                  for k, v in WHISPER_MODEL_HINTS.items()])
-        self._add_combo(trans_layout, "whisper_language", "Language", ["auto", "en", "hi"])
+        self._add_combo(trans_layout, "whisper_language", "Language", ["auto", "hi", "en"],
+                        display=["Auto - Hindi or English", "Hindi / Hinglish", "English"])
         self._add_combo(trans_layout, "whisper_device", "Device", ["auto", "cpu", "cuda"])
         self._add_check(trans_layout, "keep_speech_track", "Keep the encrypted speech track after transcribing")
         trans_box.setLayout(trans_layout)
