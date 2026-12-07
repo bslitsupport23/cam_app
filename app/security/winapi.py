@@ -270,3 +270,101 @@ def current_user_sid() -> str | None:
         return sid if sid.startswith("S-1-") else None
     except Exception:
         return None
+
+
+# ---------------------------------------------------------------- single-instance signalling
+
+if IS_WINDOWS:
+    _kernel32.CreateEventW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
+    _kernel32.CreateEventW.restype = wintypes.HANDLE
+    _kernel32.OpenEventW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
+    _kernel32.OpenEventW.restype = wintypes.HANDLE
+    _kernel32.SetEvent.argtypes = [wintypes.HANDLE]
+    _kernel32.SetEvent.restype = wintypes.BOOL
+    _kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    _kernel32.OpenProcess.restype = wintypes.HANDLE
+    _kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    _kernel32.TerminateProcess.restype = wintypes.BOOL
+    _kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                     ctypes.POINTER(wintypes.DWORD)]
+    _kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+
+
+def create_event(name: str):
+    """Auto-reset named event (session-local)."""
+    if not IS_WINDOWS:
+        return None
+    return _kernel32.CreateEventW(None, False, False, f"Local\\{name}") or None
+
+
+def open_event(name: str):
+    if not IS_WINDOWS:
+        return None
+    EVENT_MODIFY_STATE, SYNCHRONIZE = 0x0002, 0x00100000
+    return _kernel32.OpenEventW(EVENT_MODIFY_STATE | SYNCHRONIZE, False, f"Local\\{name}") or None
+
+
+def set_event(h) -> bool:
+    return bool(IS_WINDOWS and h and _kernel32.SetEvent(h))
+
+
+def wait_event(h, timeout_ms: int) -> bool:
+    return bool(IS_WINDOWS and h and _kernel32.WaitForSingleObject(h, int(timeout_ms)) == 0)
+
+
+def close_handle(h):
+    if IS_WINDOWS and h:
+        _kernel32.CloseHandle(h)
+
+
+def process_image(pid: int) -> str | None:
+    if not IS_WINDOWS:
+        return None
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    h = _kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+    if not h:
+        return None
+    try:
+        buf = ctypes.create_unicode_buffer(1024)
+        n = wintypes.DWORD(1024)
+        if _kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
+            return buf.value
+        return None
+    finally:
+        _kernel32.CloseHandle(h)
+
+
+def terminate(pid: int) -> bool:
+    if not IS_WINDOWS:
+        return False
+    PROCESS_TERMINATE, SYNCHRONIZE = 0x0001, 0x00100000
+    h = _kernel32.OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, False, int(pid))
+    if not h:
+        return False
+    try:
+        ok = bool(_kernel32.TerminateProcess(h, 1))
+        _kernel32.WaitForSingleObject(h, 5000)
+        return ok
+    finally:
+        _kernel32.CloseHandle(h)
+
+
+def find_processes(name_prefix: str) -> list[int]:
+    """PIDs whose executable file name starts with name_prefix (current user can see)."""
+    if not IS_WINDOWS:
+        return []
+    fn = _kernel32.K32EnumProcesses
+    fn.argtypes = [ctypes.POINTER(wintypes.DWORD), wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+    fn.restype = wintypes.BOOL
+    arr = (wintypes.DWORD * 4096)()
+    needed = wintypes.DWORD(0)
+    if not _kernel32.K32EnumProcesses(arr, ctypes.sizeof(arr), ctypes.byref(needed)):
+        return []
+    out = []
+    for pid in arr[: needed.value // ctypes.sizeof(wintypes.DWORD)]:
+        if not pid:
+            continue
+        img = process_image(pid)
+        if img and Path(img).name.lower().startswith(name_prefix.lower()):
+            out.append(int(pid))
+    return out

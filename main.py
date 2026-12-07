@@ -7,6 +7,7 @@ from app.security import guard  # noqa: E402  (stdlib-only module)
 guard.install()
 
 import logging  # noqa: E402
+import os  # noqa: E402
 import logging.handlers  # noqa: E402
 import sys  # noqa: E402
 
@@ -148,16 +149,37 @@ def main():
     from app import branding
     from app.ui.about import make_splash, splash_message
     app.setWindowIcon(branding.app_icon())
+
+    # ---- single instance: a second launch brings the running app to the front
+    from app import instance
+    primary = instance.acquire()
+    if primary is None:
+        if instance.ask_running_instance_to_show():
+            return 0                      # the running app opens itself
+        # no answer: an older version (without the signal) or a process stuck while exiting
+        pid = instance.stale_pid()
+        others = [pid] if pid else instance.other_instances()
+        if others and QMessageBox.question(
+                None, "Meeting Recorder",
+                "Another Meeting Recorder (an older version, or one that stopped responding) is still "
+                "running in the background.\n\nClose it and start this version?\n\n"
+                "(A recording in progress there may lose its last few seconds - everything already "
+                "saved stays safe and encrypted.)",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+            instance.end_all(others)
+            primary = instance.acquire()
+        if primary is None:
+            QMessageBox.information(None, "Meeting Recorder",
+                                    "Meeting Recorder is already running. Look for its icon in the "
+                                    "taskbar's hidden icons (^) next to the clock.")
+            return 0
+
     splash = None
     if not autostart.launched_from_startup():
         splash = make_splash()
         splash.show()
         splash_message(splash, "Starting securely...")
         app.processEvents()
-
-    if not winapi.acquire_single_instance("MeetingRecorder.SingleInstance"):
-        QMessageBox.information(None, "Meeting Recorder", "Meeting Recorder is already running (see the tray).")
-        return 0
 
     for tool in ("netsh.exe", "icacls.exe", "whoami.exe"):
         guard.allow_executable(winapi.SYSTEM32 / tool)
@@ -173,6 +195,22 @@ def main():
 
     if splash is not None:            # dialogs may follow - never hide them behind the splash
         splash.close()
+    from PySide6.QtCore import QTimer
+    holder = {"window": None}
+
+    def _answer_show_requests():
+        if not primary.poll():
+            return
+        w = holder["window"]
+        modal = app.activeModalWidget()
+        if modal is not None:
+            modal.raise_()
+            modal.activateWindow()
+        elif w is not None:
+            w.show_unlocked("Meeting Recorder is already running - unlock to open it")
+    show_timer = QTimer()
+    show_timer.timeout.connect(_answer_show_requests)
+    show_timer.start(400)
     vault, created = _open_vault(app)
     audit = AuditLog(paths.AUDIT_FILE, vault.audit_key,
                      get_anchor=lambda: vault.get("anchor"), set_anchor=lambda a: vault.set("anchor", a))
@@ -209,6 +247,7 @@ def main():
     from_startup = autostart.launched_from_startup()
 
     window = MainWindow(state)
+    holder["window"] = window
     if created:
         window.locked = False          # PIN was just created
         window.show()
@@ -229,14 +268,23 @@ def main():
         window.show_unlocked()
 
     code = app.exec()
-    state.shutdown()
+    show_timer.stop()
+    try:
+        state.shutdown()
+    except Exception:
+        log.exception("shutdown problem")
     try:
         paths.RUNNING_MARKER.unlink()
     except OSError:
         pass
+    primary.release()
     log.info("exit")
     return code
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    rc = main()
+    logging.shutdown()
+    # Hard exit: never linger as a window-less process holding the single-instance
+    # lock (state.shutdown() has already saved and closed everything).
+    os._exit(int(rc or 0))

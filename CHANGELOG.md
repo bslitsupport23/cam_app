@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.1.1 — 2026-12-07
+
+### Fixed
+- **"Already running" when it wasn't visible**: opening the exe again now brings the running app to the front
+  (after the PIN) instead of only showing a message.
+- If an older version, or a process stuck while exiting, is still running in the background, the app offers to
+  close it and start (it checks that the process really is Meeting Recorder before ending it).
+- Quitting now always ends the process completely, so no hidden process keeps the app "running".
+
 ## 2.1.0 — 2026-12-07
 
 ### Transcription fixes

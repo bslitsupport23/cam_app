@@ -2,7 +2,7 @@
 REM Publish a versioned release: commits, pushes, then tags vX.Y.Z.
 REM GitHub Actions builds the exe and attaches it to a GitHub Release.
 cd /d "%~dp0"
-set VERSION=2.1.0
+set VERSION=2.1.1
 git add -A
 git commit -m "Release v%VERSION%"
 git push
