@@ -50,9 +50,15 @@ DEFAULTS: dict = {
     "min_meeting_seconds": 30,
     "max_meeting_minutes": 240,
     "voice_ratio_threshold": 0.15,
+    "min_voices": 1,                    # experimental: distinct voices needed (1 = off)
+    "schedule_enabled": False,          # only AUTO-record inside the schedule (manual always works)
+    "schedule_days": "Mon,Tue,Wed,Thu,Fri",
+    "schedule_start": "09:00",
+    "schedule_end": "18:00",
 
     # ---- Framing ----
     "auto_framing": True,
+    "framing_mode": "speaker",          # speaker = zoom on whoever is talking | group = keep everyone
     "framing_max_zoom": 2.0,
     "framing_smoothness": 0.08,
     "record_framed": True,

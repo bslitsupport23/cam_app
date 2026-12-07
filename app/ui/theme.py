@@ -67,6 +67,21 @@ QStatusBar { border-top: 1px solid palette(mid); }
 QStatusBar QLabel { padding: 0 8px; }
 
 QScrollArea { border: none; }
+
+/* ---- sidebar ---- */
+#SideNav { background: palette(base); border-right: 1px solid palette(mid); }
+#SideNavTitle { font-size: 11pt; font-weight: 700; }
+#SideNavSub { color: #8a94a6; font-size: 8.5pt; }
+#SideNavList { border: none; background: transparent; font-size: 10.5pt; }
+#SideNavList::item { padding: 6px 10px; border-radius: 8px; margin: 2px 0; }
+#SideNavList::item:selected { background: #1e5bd8; color: white; }
+#SideNavList::item:hover:!selected { background: palette(midlight); }
+#SideNavButton { text-align: left; padding: 6px 10px; border: none; background: transparent; }
+#SideNavButton:hover { background: palette(midlight); }
+
+/* ---- cards ---- */
+QGroupBox { background: palette(base); }
+QPushButton:default { background: #1e5bd8; color: white; border: none; }
 """
 
 

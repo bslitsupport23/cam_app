@@ -69,21 +69,29 @@ class LiveTab(QWidget):
         self._apply_vu_style("quiet")
         self.lbl_duration = QLabel("0:00")
         self.lbl_fps = QLabel("0")
+        self.lbl_voices = QLabel("0")
+        self.lbl_rule = QLabel("—")
 
         for lbl in (self.lbl_state, self.lbl_people, self.lbl_duration, self.lbl_fps):
             lbl.setMinimumWidth(100)
             lbl.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
 
-        status_layout.addWidget(QLabel("State:"), 0, 0)
-        status_layout.addWidget(self.lbl_state, 0, 1)
-        status_layout.addWidget(QLabel("People:"), 1, 0)
-        status_layout.addWidget(self.lbl_people, 1, 1)
-        status_layout.addWidget(QLabel("Voice:"), 2, 0)
-        status_layout.addWidget(self.bar_voice, 2, 1)
-        status_layout.addWidget(QLabel("Duration:"), 3, 0)
-        status_layout.addWidget(self.lbl_duration, 3, 1)
-        status_layout.addWidget(QLabel("FPS:"), 4, 0)
-        status_layout.addWidget(self.lbl_fps, 4, 1)
+        def cap(t):
+            l = QLabel(t)
+            l.setStyleSheet("color:#8a94a6;")
+            return l
+        for col, items in ((0, (("State", self.lbl_state), ("People in view", self.lbl_people),
+                                 ("Different voices", self.lbl_voices))),
+                           (2, (("Duration", self.lbl_duration), ("Camera FPS", self.lbl_fps),
+                                ("Auto-record", self.lbl_rule)))):
+            for row, (name, w) in enumerate(items):
+                status_layout.addWidget(cap(name), row, col)
+                status_layout.addWidget(w, row, col + 1)
+        status_layout.addWidget(cap("Voice level"), 3, 0)
+        status_layout.addWidget(self.bar_voice, 3, 1, 1, 3)
+        status_layout.setColumnStretch(1, 1)
+        status_layout.setColumnStretch(3, 2)
+        status_layout.setHorizontalSpacing(18)
         status_box.setLayout(status_layout)
         layout.addWidget(status_box)
 
@@ -139,6 +147,11 @@ class LiveTab(QWidget):
             det = self.app.det.get()
             for (x, y, w, h) in det.boxes:
                 cv2.rectangle(frame, (x, y), (x + w, y + h), (0, 255, 0), 2)
+            if det.speaker is not None:
+                x, y, w, h = det.speaker
+                cv2.rectangle(frame, (x, y), (x + w, y + h), (0, 165, 255), 4)
+                cv2.putText(frame, "speaking", (x, max(18, y - 8)), cv2.FONT_HERSHEY_SIMPLEX, 0.7,
+                            (0, 165, 255), 2, cv2.LINE_AA)
             if self.app.sm.framer and self.app.sm.framer.zoom:
                 H, W = frame.shape[:2]
                 cx, cy, cw = self.app.sm.framer._cur or (W / 2, H / 2, float(W))
@@ -185,6 +198,18 @@ class LiveTab(QWidget):
             f"{hrs}:{mins:02d}:{secs:02d}" if hrs > 0 else f"{mins}:{secs:02d}"
         )
         self.lbl_fps.setText(f"{self.app.cam.fps_measured:.1f}")
+        self.lbl_voices.setText(f"{getattr(self.app.aud, 'voices', 0)}  (experimental)")
+        why = self.app.sm.blocked_reason()
+        if why:
+            self.lbl_rule.setText(f"⏸ {why}")
+            self.lbl_rule.setStyleSheet("color:#f39c12;")
+        else:
+            mode = "speaker zoom" if self.app.s["framing_mode"] == "speaker" else "group view"
+            self.lbl_rule.setText(f"armed · ≥{self.app.s['min_people']} people"
+                                  f"{' · voice' if self.app.s['require_voice'] else ''}"
+                                  f"{' · ≥%d voices' % self.app.s['min_voices'] if int(self.app.s['min_voices']) > 1 else ''}"
+                                  f" · {mode}")
+            self.lbl_rule.setStyleSheet("color:#2ecc71;")
 
         err = self.app.sm.last_error or ""
         self.lbl_error.setText(("⚠ " + err[:140]) if err else "")

@@ -4,7 +4,8 @@ from __future__ import annotations
 import os
 from copy import deepcopy
 
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (QLabel, QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
                                QSpinBox, QDoubleSpinBox, QCheckBox, QComboBox,
                                QPushButton, QLineEdit, QFileDialog, QGroupBox,
                                QScrollArea, QMessageBox, QApplication)
@@ -80,12 +81,13 @@ class SettingsTab(QWidget):
         layout.addWidget(aud_box)
 
         # Detection / Auto-record
-        det_box = QGroupBox("Detection & Auto-Recording")
+        det_box = QGroupBox("Auto-recording rules")
         det_layout = QFormLayout()
-        self._add_check(det_layout, "auto_record", "Auto-Record (Enable Detection)")
-        self._add_combo(det_layout, "detector", "Detector", ["auto", "yunet", "opencv"])
-        self._add_spin(det_layout, "min_people", "Min People to Trigger", 1, 10)
-        self._add_check(det_layout, "require_voice", "Require Voice Activity")
+        self._add_check(det_layout, "auto_record", "Record meetings automatically")
+        self._add_combo(det_layout, "detector", "Face detector", ["auto", "yunet", "opencv"])
+        self._add_spin(det_layout, "min_people", "Minimum people in view", 1, 10)
+        self._add_check(det_layout, "require_voice", "Someone must be talking")
+        self._add_spin(det_layout, "min_voices", "Minimum different voices (experimental, 1 = off)", 1, 6)
         self._add_spin(det_layout, "start_after_seconds", "Start After (seconds)", 1, 60)
         self._add_spin(det_layout, "stop_after_idle_minutes", "Stop After Idle (minutes)", 1, 30)
         self._add_spin(det_layout, "preroll_seconds", "Pre-roll (seconds)", 0, 30)
@@ -93,10 +95,46 @@ class SettingsTab(QWidget):
         det_box.setLayout(det_layout)
         layout.addWidget(det_box)
 
+        # Schedule
+        from PySide6.QtCore import QTime
+        from PySide6.QtWidgets import QTimeEdit
+        sch_box = QGroupBox("Recording schedule (auto-record only - manual recording always works)")
+        sch = QFormLayout()
+        self._add_check(sch, "schedule_enabled", "Only auto-record on these days and hours")
+        days_row = QWidget()
+        dl = QHBoxLayout(days_row)
+        dl.setContentsMargins(0, 0, 0, 0)
+        on = {d.strip()[:3].lower() for d in str(self.app.s["schedule_days"]).split(",")}
+        self.day_checks = {}
+        for d in ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"):
+            c = QCheckBox(d)
+            c.setChecked(d.lower() in on)
+            self.day_checks[d] = c
+            dl.addWidget(c)
+        dl.addStretch()
+        sch.addRow("Days:", days_row)
+        self.t_start, self.t_end = QTimeEdit(), QTimeEdit()
+        for w, key in ((self.t_start, "schedule_start"), (self.t_end, "schedule_end")):
+            w.setDisplayFormat("HH:mm")
+            hh, mm = (int(v) for v in str(self.app.s[key]).split(":"))
+            w.setTime(QTime(hh, mm))
+        times = QWidget()
+        tl = QHBoxLayout(times)
+        tl.setContentsMargins(0, 0, 0, 0)
+        tl.addWidget(self.t_start)
+        tl.addWidget(QLabel("to"))
+        tl.addWidget(self.t_end)
+        tl.addStretch()
+        sch.addRow("Hours:", times)
+        sch_box.setLayout(sch)
+        layout.addWidget(sch_box)
+
         # Framing
         frame_box = QGroupBox("Auto Framing")
         frame_layout = QFormLayout()
         self._add_check(frame_layout, "auto_framing", "Enable Auto Framing")
+        self._add_combo(frame_layout, "framing_mode", "Framing style", ["speaker", "group"],
+                        display=["Active speaker - zoom on whoever is talking", "Group - keep everyone in view"])
         self._add_dspin(frame_layout, "framing_max_zoom", "Max Zoom", 1.0, 3.0, 0.1)
         self._add_dspin(frame_layout, "framing_smoothness", "Smoothness", 0.01, 0.5, 0.01)
         self._add_check(frame_layout, "record_framed", "Record Framed View")
@@ -162,6 +200,13 @@ class SettingsTab(QWidget):
 
         layout.addStretch()
         content.setLayout(layout)
+        for form in content.findChildren(QFormLayout):
+            form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
+            form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        for kind in (QSpinBox, QDoubleSpinBox, QComboBox):
+            for w in content.findChildren(kind):
+                w.setMinimumWidth(180)
+        self.txt_recordings_dir.setMinimumWidth(420)
         scroll.setWidget(content)
 
         # Sticky footer (outside scroll area)
@@ -295,6 +340,9 @@ class SettingsTab(QWidget):
             elif isinstance(widget, QComboBox):
                 updates[key] = self._combo_value(widget)
         updates["recordings_dir"] = self.txt_recordings_dir.text()
+        updates["schedule_days"] = ",".join(d for d, c in self.day_checks.items() if c.isChecked())
+        updates["schedule_start"] = self.t_start.time().toString("HH:mm")
+        updates["schedule_end"] = self.t_end.time().toString("HH:mm")
         if updates.get("camera_fps", 0) <= 0:
             updates["camera_fps"] = DEFAULTS["camera_fps"]
         if updates.get("sample_rate", 0) <= 0:

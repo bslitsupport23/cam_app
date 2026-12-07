@@ -1,0 +1,33 @@
+# Changelog
+
+## 2.1.0 — 2026-12-07
+
+### Smart recording
+- **Active-speaker framing** — the camera zooms in on whoever is talking (mouth movement while voice is heard),
+  holds each speaker for at least 2.5 s, and returns to the group view after 3 s of silence.
+  Choose *Active speaker* or *Group* in Settings → Auto Framing.
+- **Minimum people in view** — e.g. only record when 2+ people are visible.
+- **Minimum different voices** *(experimental)* — only start when 2+ distinct voices are heard.
+- **Recording schedule** — auto-record only on chosen days/hours; a meeting running past the end time is not cut.
+- **Pause auto-record** from the tray: 15 min / 1 h / until tomorrow 06:00 (needs PIN).
+
+### Always on
+- Starts silently in the tray at Windows login (on by default) and records in the background.
+- Notifications: *Recording started*, *Meeting saved* (click → plays), *Summary ready* (click → opens it).
+- Offline meeting summary (key points with timestamps + topics) for English, Hindi and Hinglish.
+
+### Professional
+- SAIL Bokaro Steel Plant branding: app icon, exe file properties (company, product, version, copyright),
+  splash screen, About dialog with build number and commit.
+- New sidebar layout, refreshed theme, two-column live status.
+- Built-in user guide (F1).
+- *Support report* — one-click zip of logs and system info for IT (never recordings, transcripts or keys).
+
+### Build
+- All GitHub actions on Node 24; vulnerable dependencies are upgraded automatically before testing.
+- Tagged versions (`v2.1.0`) publish a GitHub Release with the exe, checksums and dependency list.
+
+## 2.0.0 — 2026-12-07
+- Encrypted vault (AES-256-GCM, DPAPI), PIN lock with lockout and auto-lock, recovery key.
+- HMAC audit log, per-recording SHA-256 verification, secure delete, Windows Firewall rule.
+- No plaintext on disk while recording; correct A/V sync; crash recovery; offline guard.

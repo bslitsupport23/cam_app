@@ -140,8 +140,20 @@ def main():
 
     app = QApplication(sys.argv)
     app.setApplicationName(paths.APP_NAME)
+    app.setApplicationDisplayName("Meeting Recorder")
+    app.setOrganizationName("SAIL Bokaro Steel Plant")
+    app.setApplicationVersion(paths.APP_VERSION)
     app.setQuitOnLastWindowClosed(False)
     apply_theme(app, "system")
+    from app import branding
+    from app.ui.about import make_splash, splash_message
+    app.setWindowIcon(branding.app_icon())
+    splash = None
+    if not autostart.launched_from_startup():
+        splash = make_splash()
+        splash.show()
+        splash_message(splash, "Starting securely...")
+        app.processEvents()
 
     if not winapi.acquire_single_instance("MeetingRecorder.SingleInstance"):
         QMessageBox.information(None, "Meeting Recorder", "Meeting Recorder is already running (see the tray).")
@@ -152,11 +164,15 @@ def main():
     guard.allow_startfile_dir(paths.TMP_DIR)
     acl.restrict_to_user(paths.DATA_DIR)
 
+    splash_message(splash, "Verifying components...")
+    app.processEvents()
     ff = ffmpeg_util.TrustedFFmpeg()
     if not ff.prepare():
         QMessageBox.warning(None, "Meeting Recorder",
                             "The video encoder is missing from this build - recording is disabled.")
 
+    if splash is not None:            # dialogs may follow - never hide them behind the splash
+        splash.close()
     vault, created = _open_vault(app)
     audit = AuditLog(paths.AUDIT_FILE, vault.audit_key,
                      get_anchor=lambda: vault.get("anchor"), set_anchor=lambda a: vault.set("anchor", a))

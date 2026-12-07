@@ -17,33 +17,41 @@ from .library_tab import LibraryTab
 from .live_tab import LiveTab
 from .lock_dialog import UnlockDialog
 from .security_tab import SecurityTab
+from .nav import SideNav
+from .. import branding
 from .settings_tab import SettingsTab
 
 log = logging.getLogger(__name__)
 
 
 def _tray_pixmap(recording: bool, locked: bool = False) -> QPixmap:
-    size = 32
+    """Brand icon + live state: red dot while recording, lock badge while locked."""
+    size = 64
     pm = QPixmap(size, size)
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor("#c0392b") if recording else QColor("#2c7fb8"))
-    p.drawRoundedRect(2, 2, size - 4, size - 4, 6, 6)
-    p.setPen(QColor("#ffffff"))
-    f = p.font()
-    f.setBold(True)
-    f.setPointSize(14 if recording else 16)
-    p.setFont(f)
-    p.drawText(pm.rect(), Qt.AlignmentFlag.AlignCenter, "●" if recording else "M")
+    base = QPixmap(str(branding.ICON_PNG))
+    if not base.isNull():
+        p.drawPixmap(0, 0, base.scaled(size, size, Qt.AspectRatioMode.KeepAspectRatio,
+                                       Qt.TransformationMode.SmoothTransformation))
+    else:
+        p.setBrush(QColor("#1e5bd8"))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawRoundedRect(2, 2, size - 4, size - 4, 12, 12)
+    if recording:
+        p.setPen(QColor("white"))
+        p.setBrush(QColor("#e02424"))
+        p.drawEllipse(34, 34, 28, 28)
     if locked:
-        p.setBrush(QColor("#222"))
-        p.drawEllipse(18, 18, 13, 13)
-        p.setPen(QColor("#fff"))
-        f.setPointSize(7)
-        p.setFont(f)
-        p.drawText(18, 18, 13, 13, Qt.AlignmentFlag.AlignCenter, "🔒")
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor("#111827"))
+        p.drawRoundedRect(2, 36, 24, 26, 5, 5)
+        p.setBrush(QColor("#f3f4f6"))
+        p.drawRect(7, 46, 14, 11)
+        p.setPen(QColor("#f3f4f6"))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawArc(8, 38, 12, 14, 0, 180 * 16)
     p.end()
     return pm
 
@@ -82,10 +90,10 @@ class MainWindow(QMainWindow):
         self._sig.migrated.connect(self._migrated)
 
         self.setWindowTitle(self._base_title)
-        self.setWindowIcon(QIcon(_tray_pixmap(False)))
-        self.resize(1120, 740)
+        self.setWindowIcon(branding.app_icon())
+        self.resize(1180, 760)
 
-        self.tabs = QTabWidget()
+        self.tabs = SideNav()
         self.live_tab = LiveTab(app_state)
         self.library_tab = LibraryTab(app_state)
         self.settings_tab = SettingsTab(app_state, self)
@@ -95,8 +103,19 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.library_tab, st.standardIcon(QStyle.StandardPixmap.SP_DirIcon), "Library")
         self.tabs.addTab(self.settings_tab, st.standardIcon(QStyle.StandardPixmap.SP_FileDialogDetailedView),
                          "Settings")
-        self.tabs.addTab(self.security_tab, st.standardIcon(QStyle.StandardPixmap.SP_VistaShield), "Security")
+        shield = st.standardIcon(QStyle.StandardPixmap.SP_VistaShield)
+        if shield.isNull() or not shield.availableSizes():
+            shield = st.standardIcon(QStyle.StandardPixmap.SP_DialogApplyButton)
+        self.tabs.addTab(self.security_tab, shield, "Security")
         self.setCentralWidget(self.tabs)
+        SP = QStyle.StandardPixmap
+        self.tabs.add_footer_button("Help  (F1)", self.show_help, icon=st.standardIcon(SP.SP_DialogHelpButton))
+        self.tabs.add_footer_button("About", self.show_about, icon=st.standardIcon(SP.SP_MessageBoxInformation))
+        self.tabs.add_footer_button("Support report…", self.export_support_report,
+                                    "Logs + system info for IT - never recordings or keys",
+                                    icon=st.standardIcon(SP.SP_FileDialogContentsView))
+        self.tabs.add_footer_button("Lock  (Ctrl+L)", lambda: self.lock("manual"),
+                                    icon=QIcon(_tray_pixmap(False, True)))
 
         self._setup_statusbar()
         self.tray = None
@@ -229,6 +248,7 @@ class MainWindow(QMainWindow):
         if not QSystemTrayIcon.isSystemTrayAvailable():
             return
         self.tray = QSystemTrayIcon(QIcon(_tray_pixmap(False, True)), self)
+        self.tray.setToolTip(branding.PRODUCT)
         menu = QMenu()
         a_show = QAction("Open (PIN)", self)
         a_show.triggered.connect(lambda: self.show_unlocked())
@@ -236,10 +256,20 @@ class MainWindow(QMainWindow):
         a_rec.triggered.connect(self._tray_toggle)
         a_lock = QAction("Lock now", self)
         a_lock.triggered.connect(lambda: self.lock("manual"))
+        pause = QMenu("Pause auto-record", menu)
+        for label, secs in (("15 minutes", 900), ("1 hour", 3600), ("Until tomorrow 06:00", -1)):
+            act = QAction(label, self)
+            act.triggered.connect(lambda _=False, s=secs: self._pause(s))
+            pause.addAction(act)
+        pause.addSeparator()
+        resume = QAction("Resume now", self)
+        resume.triggered.connect(lambda: self._pause(None))
+        pause.addAction(resume)
         a_quit = QAction("Quit", self)
         a_quit.triggered.connect(self._quit_app)
         for a in (a_show, a_rec, a_lock):
             menu.addAction(a)
+        menu.addMenu(pause)
         menu.addSeparator()
         menu.addAction(a_quit)
         self.tray.setContextMenu(menu)
@@ -255,6 +285,49 @@ class MainWindow(QMainWindow):
                 self.hide_to_tray()
             else:
                 self.show_unlocked()
+
+    def _pause(self, seconds):
+        if not self.unlock("Unlock to change auto-recording"):
+            return
+        if seconds == -1:
+            t = time.localtime()
+            tomorrow6 = time.mktime((t.tm_year, t.tm_mon, t.tm_mday + 1, 6, 0, 0, 0, 0, -1))
+            seconds = max(60, tomorrow6 - time.time())
+        self.app.sm.pause(seconds)
+        self.app.audit.append("auto_record_paused" if seconds else "auto_record_resumed",
+                              minutes=round((seconds or 0) / 60))
+        if self.tray:
+            msg = ("Auto-record paused until " + time.strftime("%H:%M", time.localtime(self.app.sm.paused_until))
+                   if seconds else "Auto-record resumed.")
+            self.tray.showMessage("Meeting Recorder", msg, QSystemTrayIcon.MessageIcon.Information, 3000)
+
+    def show_help(self):
+        from .about import HelpDialog
+        HelpDialog(self).exec()
+
+    def show_about(self):
+        from .about import AboutDialog
+        AboutDialog(self.app, self).exec()
+
+    def export_support_report(self):
+        from PySide6.QtWidgets import QFileDialog
+        from .. import diagnostics
+        from ..config import network_path_problem
+        name = time.strftime("MeetingRecorder-support-%Y%m%d-%H%M.zip")
+        path, _ = QFileDialog.getSaveFileName(self, "Save support report", str(Path.home() / "Desktop" / name),
+                                              "Zip (*.zip)")
+        if not path:
+            return
+        if network_path_problem(path):
+            QMessageBox.warning(self, "Support report", network_path_problem(path))
+            return
+        try:
+            diagnostics.export(self.app, Path(path))
+            QMessageBox.information(self, "Support report",
+                                    f"Saved:\n{path}\n\nIt contains logs and system information only - "
+                                    "no recordings, transcripts or keys.")
+        except Exception as e:
+            QMessageBox.warning(self, "Support report", f"Could not create the report: {e}")
 
     def _tray_toggle(self):
         if self.unlock("Unlock to start or stop recording"):
@@ -286,6 +359,7 @@ class MainWindow(QMainWindow):
             sc(f"Ctrl+{i + 1}", lambda i=i: self.tabs.setCurrentIndex(i))
         sc("Ctrl+,", lambda: self.tabs.setCurrentIndex(2))
         sc("Ctrl+L", lambda: self.lock("manual"))
+        sc("F1", self.show_help)
         sc("Ctrl+Q", self._quit_app)
         sc("Esc", lambda: self.hide_to_tray() if self.tray else None)
         f9 = QShortcut(QKeySequence("F9"), self)

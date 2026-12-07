@@ -75,6 +75,9 @@ class AudioEngine:
         self._running = threading.Event()
         self._vad = None
         self._energy_vad = EnergyVAD()
+        from .voices import VoiceCounter
+        self.voice_counter = VoiceCounter()
+        self._vc_resampler = None
         self.first_sample_time = None
 
     # ---------- lifecycle ----------
@@ -152,7 +155,15 @@ class AudioEngine:
             x = mono.astype(np.float32) / 32768.0
             rms = float(np.sqrt(np.mean(x * x)) + 1e-9)
             self.level = 0.7 * self.level + 0.3 * min(1.0, rms * 8)
-            self._speech_hist.append(self._is_speech(mono))
+            speech = self._is_speech(mono)
+            self._speech_hist.append(speech)
+            try:
+                if self._vc_resampler is None or self._vc_resampler.src != self.sr:
+                    from .resample import StreamResampler
+                    self._vc_resampler = StreamResampler(self.sr, 16000)
+                self.voice_counter.feed(self._vc_resampler.process(x), speech)
+            except Exception:
+                pass
 
     def _is_speech(self, mono: np.ndarray) -> bool:
         if self._vad is not None:
@@ -165,6 +176,11 @@ class AudioEngine:
         return self._energy_vad.is_speech(mono.astype(np.float32) / 32768.0)
 
     # ---------- public ----------
+    @property
+    def voices(self) -> int:
+        """Experimental estimate of distinct voices heard in the last ~90 s."""
+        return self.voice_counter.count
+
     @property
     def voice_ratio(self) -> float:
         """Fraction of the last 3 s that contained speech."""

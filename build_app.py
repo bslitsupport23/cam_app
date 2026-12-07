@@ -14,10 +14,47 @@ def have(mod: str) -> bool:
     return importlib.util.find_spec(mod) is not None
 
 
+def write_build_info():
+    """Stamp version/commit into the app and the exe's Windows file properties."""
+    sys.path.insert(0, str(ROOT))
+    from app import branding
+    commit = os.environ.get("GITHUB_SHA", "dev")
+    number = os.environ.get("GITHUB_RUN_NUMBER", "local")
+    import datetime
+    date = datetime.datetime.utcnow().strftime("%Y-%m-%d")
+    (ROOT / "app" / "_build.py").write_text(
+        f'BUILD_COMMIT = "{commit}"\nBUILD_DATE = "{date}"\nBUILD_NUMBER = "{number}"\n', encoding="ascii")
+    v = [int(x) for x in branding.VERSION.split(".")] + [int(number) if number.isdigit() else 0]
+    vt = tuple((v + [0, 0, 0, 0])[:4])
+    info = f"""VSVersionInfo(
+  ffi=FixedFileInfo(filevers={vt}, prodvers={vt}, mask=0x3f, flags=0x0, OS=0x40004,
+                    fileType=0x1, subtype=0x0, date=(0, 0)),
+  kids=[
+    StringFileInfo([StringTable('040904B0', [
+      StringStruct('CompanyName', {branding.PUBLISHER!r}),
+      StringStruct('FileDescription', {branding.DESCRIPTION!r}),
+      StringStruct('FileVersion', '{".".join(map(str, vt))}'),
+      StringStruct('InternalName', 'MeetingRecorder'),
+      StringStruct('LegalCopyright', {branding.COPYRIGHT!r}),
+      StringStruct('OriginalFilename', 'MeetingRecorder.exe'),
+      StringStruct('ProductName', {branding.PRODUCT!r}),
+      StringStruct('ProductVersion', '{branding.VERSION}')])]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)"""
+    out = ROOT / "version_info.txt"   # outside build/, which PyInstaller --clean wipes
+    out.write_text(info, encoding="utf-8")
+    return out
+
+
 def main() -> int:
+    version_file = write_build_info()
     args = [
         "--clean", "--noconfirm", "--onefile", "--windowed",
         "--name", "MeetingRecorder",
+        "--icon", str(ROOT / "assets" / "app.ico"),
+        "--version-file", str(version_file),
+        "--add-data", f"{ROOT / 'assets'}{os.pathsep}assets",
         "--hidden-import", "PySide6.QtMultimedia",
         "--hidden-import", "PySide6.QtMultimediaWidgets",
         # never needed, keep the attack surface and size down
@@ -40,8 +77,7 @@ def main() -> int:
         print("[build] WARNING: no models folder - transcription will be unavailable")
     args.append(str(ROOT / "main.py"))
 
-    for d in ("build", "dist"):
-        shutil.rmtree(ROOT / d, ignore_errors=True)
+    shutil.rmtree(ROOT / "dist", ignore_errors=True)
     print("[build] pyinstaller " + " ".join(args))
     import PyInstaller.__main__
     PyInstaller.__main__.run(args)

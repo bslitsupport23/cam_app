@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import time
 
+from .detection import _iou
+
 import cv2
 import numpy as np
 
@@ -19,10 +21,41 @@ class AutoFramer:
         self._cur = None        # current crop (cx, cy, w) as floats
         self._target = None
         self._last_seen = 0.0
+        self._spk_box = None    # speaker currently framed
+        self._spk_since = 0.0
+        self._spk_last = 0.0
+        self.mode_now = "group"
+
+    SPEAKER_HOLD = 2.5   # s - minimum time on one speaker (no ping-pong)
+    SPEAKER_IDLE = 3.0   # s of silence before returning to the group view
 
     def reset(self):
         self._cur = None
         self._target = None
+        self._spk_box = None
+
+    def _pick_boxes(self, boxes, speaker, voice: bool):
+        """Return the boxes to frame: the active speaker, or everyone."""
+        now = time.time()
+        if self.s.get("framing_mode", "group") != "speaker" or not boxes:
+            self.mode_now = "group"
+            return boxes
+        if speaker is not None and voice:
+            if self._spk_box is None or now - self._spk_since >= self.SPEAKER_HOLD:
+                if self._spk_box is None or _iou(speaker, self._spk_box) < 0.3:
+                    self._spk_since = now
+                self._spk_box = speaker
+            self._spk_last = now
+        if self._spk_box is not None and now - self._spk_last <= self.SPEAKER_IDLE:
+            # follow the tracked face nearest to the held speaker
+            near = max(boxes, key=lambda b: _iou(b, self._spk_box))
+            if _iou(near, self._spk_box) > 0.1:
+                self._spk_box = near
+                self.mode_now = "speaker"
+                return [near]
+        self._spk_box = None
+        self.mode_now = "group"
+        return boxes
 
     def compute_target(self, W, H, boxes):
         aspect = W / H
@@ -41,10 +74,16 @@ class AutoFramer:
         fh = float(np.median([b[3] for b in boxes]))
         fw = float(np.median([b[2] for b in boxes]))
         # headroom above, shoulders/chest below, breathing room left/right
-        x0 -= 1.2 * fw
-        x1 += 1.2 * fw
-        y0 -= 0.7 * fh
-        y1 += 2.2 * fh
+        if len(boxes) == 1 and self.mode_now == "speaker":   # head-and-shoulders close-up
+            x0 -= 0.9 * fw
+            x1 += 0.9 * fw
+            y0 -= 0.6 * fh
+            y1 += 1.6 * fh
+        else:
+            x0 -= 1.2 * fw
+            x1 += 1.2 * fw
+            y0 -= 0.7 * fh
+            y1 += 2.2 * fh
         bw, bh = x1 - x0, y1 - y0
         cw = max(bw, bh * aspect, min_w)
         cw = min(cw, float(W))
@@ -53,8 +92,9 @@ class AutoFramer:
         cy = y0 + (bh * 0.45)
         return (cx, cy, cw)
 
-    def apply(self, frame, boxes):
+    def apply(self, frame, boxes, speaker=None, voice: bool = False):
         H, W = frame.shape[:2]
+        boxes = self._pick_boxes(boxes, speaker, voice)
         tgt = self.compute_target(W, H, boxes)
         if tgt is None:
             tgt = (W / 2, H / 2, float(W))

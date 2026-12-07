@@ -27,6 +27,8 @@ class DetectionState:
     motion: float = 0.0                # 0..1 fraction of changed pixels
     backend: str = "-"
     ts: float = 0.0
+    activity: list = field(default_factory=list)   # mouth-movement score per box (same order)
+    speaker: tuple | None = None                   # box of the person who appears to be talking
 
 
 class _YuNetBackend:
@@ -179,16 +181,47 @@ class Detector(threading.Thread):
                 log.exception("detection step failed")
             time.sleep(max(0.0, self.period - (time.time() - t0)))
 
+    SPEAK_MIN = 2.0      # mean abs pixel change (0-255) in the mouth area that counts as talking
+
     def _step(self, frame):
         H, W = frame.shape[:2]
         scale = self.PROC_WIDTH / W
         small = cv2.resize(frame, (self.PROC_WIDTH, int(H * scale)))
+        gray = cv2.GaussianBlur(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY), (3, 3), 0)
         raw = self.backend.detect(small)
         boxes = [(int(x / scale), int(y / scale), int(w / scale), int(h / scale)) for (x, y, w, h) in raw]
-        boxes = self._stabilise(boxes)
+        tracks = self._stabilise(boxes)
+
+        # mouth movement per face: change in the lower third of the face minus
+        # change in the upper part (cancels whole-head movement)
+        prev_full = getattr(self, "_prev_full", None)
+        for t in tracks:
+            act = 0.0
+            if prev_full is not None and prev_full.shape == gray.shape:
+                x, y, w, h = (int(v * scale) for v in t["box"])
+                mouth = (slice(max(0, y + int(0.62 * h)), max(0, y + h)),
+                         slice(max(0, x + int(0.2 * w)), max(0, x + int(0.8 * w))))
+                upper = (slice(max(0, y + int(0.1 * h)), max(0, y + int(0.45 * h))),
+                         slice(max(0, x + int(0.2 * w)), max(0, x + int(0.8 * w))))
+                dm = cv2.absdiff(gray[mouth], prev_full[mouth])
+                du = cv2.absdiff(gray[upper], prev_full[upper])
+                if dm.size and du.size:
+                    act = max(0.0, float(dm.mean()) - float(du.mean()))
+            t["act"] = 0.6 * t.get("act", 0.0) + 0.4 * act
+        self._prev_full = gray
+
+        shown = [t for t in tracks if t["age"] >= 2]
+        boxes = [t["box"] for t in shown]
+        activity = [round(t["act"], 2) for t in shown]
+        speaker = None
+        if shown:
+            best = max(shown, key=lambda t: t["act"])
+            others = sorted(t["act"] for t in shown if t is not best)
+            if best["act"] >= self.SPEAK_MIN and (not others or best["act"] >= 1.4 * others[-1]):
+                speaker = best["box"]
 
         # motion: fraction of pixels that changed noticeably
-        g = cv2.GaussianBlur(cv2.cvtColor(cv2.resize(small, (160, 90)), cv2.COLOR_BGR2GRAY), (5, 5), 0)
+        g = cv2.resize(gray, (160, 90))
         motion = 0.0
         if self._prev_gray is not None:
             diff = cv2.absdiff(g, self._prev_gray)
@@ -202,33 +235,34 @@ class Detector(threading.Thread):
         people = int(np.median(self._counts)) if self._counts else 0
         with self._lock:
             self.state = DetectionState(people=people, boxes=boxes, motion=motion,
-                                        backend=self.backend.name, ts=time.time())
+                                        backend=self.backend.name, ts=time.time(),
+                                        activity=activity, speaker=speaker)
 
     def _stabilise(self, boxes):
-        """Simple tracker: keep a box alive for a few misses, smooth its position."""
+        """Simple tracker: keep a face alive for a few misses, smooth its position,
+        and carry per-person state (mouth activity) across frames."""
         new_track = []
         used = set()
-        for tb, age, miss in self._track:
+        for t in self._track:
             best, bi = 0.0, -1
             for i, b in enumerate(boxes):
                 if i in used:
                     continue
-                v = _iou(tb, b)
+                v = _iou(t["box"], b)
                 if v > best:
                     best, bi = v, i
             if bi >= 0 and best > 0.2:
                 used.add(bi)
-                b = boxes[bi]
-                sm = tuple(int(0.6 * p + 0.4 * q) for p, q in zip(tb, b))
-                new_track.append((sm, age + 1, 0))
-            elif miss < 6:
-                new_track.append((tb, age, miss + 1))
+                sm = tuple(int(0.6 * p + 0.4 * q) for p, q in zip(t["box"], boxes[bi]))
+                new_track.append({**t, "box": sm, "age": t["age"] + 1, "miss": 0})
+            elif t["miss"] < 6:
+                new_track.append({**t, "miss": t["miss"] + 1})
         for i, b in enumerate(boxes):
             if i not in used:
-                new_track.append((b, 1, 0))
+                new_track.append({"box": b, "age": 1, "miss": 0, "act": 0.0})
         self._track = new_track
-        # only report boxes seen at least twice (kills single-frame false positives)
-        return [b for (b, age, miss) in self._track if age >= 2]
+        # only faces seen at least twice are reported (kills single-frame false positives)
+        return [t for t in self._track if t["miss"] == 0 or t["age"] >= 2]
 
     def get(self) -> DetectionState:
         with self._lock:

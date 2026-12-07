@@ -24,6 +24,9 @@ To publish a release instead, push a tag such as `v2.0.0`. The exe is then attac
 
 * **Auto-record** starts after people are seen *and* talking for 8 s. It keeps 5 s of pre-roll and stops after 3 min of quiet. F9 starts or stops recording manually.
 * **Library**: search across titles, transcripts, notes and tags, then play in the app. Recordings never open in an outside player. Also: export (with a warning, and it's logged), verify, rename, and secure delete.
+* **Smart rules** (Settings → *Auto-recording rules*): minimum people in view (for example 2+), minimum different voices (experimental), a recording schedule (days and hours), and *Pause auto-record* from the tray (15 min / 1 h / until tomorrow).
+* **Active-speaker framing**: zooms in on whoever is talking and goes back to the group view when the room is quiet. Choose *Group* instead to keep everyone in the picture.
+* **Help & support**: press F1 for the built-in guide. *About* shows the version, build and vault fingerprint. *Support report* creates a zip for IT (logs and system information only).
 * **Always running**: starts silently in the tray at every Windows login and records in the background. Closing the window only hides it.
 * **Notifications**: "● Recording started", then "■ Meeting saved (duration · people)" (click it to watch), then "📝 Summary ready" once the offline transcript and summary are done (click it to see them). By default, notifications contain no meeting content, because Windows keeps notification history outside the vault. This can be changed in Settings.
 * **Summary**: the key points with timestamps and the main topics appear above the transcript in the Library. They are generated on the PC; no AI service is used.

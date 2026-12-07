@@ -52,6 +52,7 @@ class SessionManager(threading.Thread):
         self._finalizers: list[threading.Thread] = []
         self.last_error: str | None = None
         self.finalizing = 0
+        self.paused_until = 0.0
 
     # ------------------------------------------------------------ thread
     def run(self):
@@ -80,6 +81,41 @@ class SessionManager(threading.Thread):
     def manual_stop(self):
         self._cmd.append("stop")
 
+    def pause(self, seconds: float | None):
+        """Pause auto-record (None = resume). Stops an auto recording in progress."""
+        self.paused_until = 0.0 if not seconds else time.time() + seconds
+        if seconds:
+            self._cmd.append("pause_stop")
+
+    @property
+    def paused(self) -> bool:
+        return time.time() < self.paused_until
+
+    def in_schedule(self, now: float | None = None) -> bool:
+        if not self.s["schedule_enabled"]:
+            return True
+        lt = time.localtime(now or time.time())
+        days = [d.strip()[:3].lower() for d in str(self.s["schedule_days"]).split(",") if d.strip()]
+        if time.strftime("%a", lt).lower()[:3] not in days:
+            return False
+        try:
+            h1, m1 = (int(v) for v in str(self.s["schedule_start"]).split(":"))
+            h2, m2 = (int(v) for v in str(self.s["schedule_end"]).split(":"))
+        except ValueError:
+            return True
+        cur = lt.tm_hour * 60 + lt.tm_min
+        a, b = h1 * 60 + m1, h2 * 60 + m2
+        return a <= cur < b if a <= b else (cur >= a or cur < b)   # overnight windows supported
+
+    def blocked_reason(self) -> str | None:
+        if not self.s["auto_record"]:
+            return "auto-record off"
+        if self.paused:
+            return "paused until " + time.strftime("%H:%M", time.localtime(self.paused_until))
+        if not self.in_schedule():
+            return "outside schedule"
+        return None
+
     def is_recording(self) -> bool:
         return self.state in (State.RECORDING, State.COOLDOWN)
 
@@ -93,16 +129,25 @@ class SessionManager(threading.Thread):
         if frame is None:
             return None
         if self.s["auto_framing"] and self.s["record_framed"]:
-            return self.framer.apply(frame, self.det.get().boxes)
+            d = self.det.get()
+            voice = bool(self.aud) and self.aud.voice_ratio >= float(self.s["voice_ratio_threshold"])
+            return self.framer.apply(frame, d.boxes, d.speaker, voice)
         return frame.copy()
 
     def _is_active(self, people: int, voice: float) -> bool:
-        if not self.s["auto_record"]:
+        if not self.s["auto_record"] or self.paused:
+            return False
+        # the schedule only gates STARTING - a meeting running past the end time is not cut
+        if not self.is_recording() and not self.in_schedule():
             return False
         if people < int(self.s["min_people"]):
             return False
         if self.s["require_voice"] and voice < float(self.s["voice_ratio_threshold"]):
             return False
+        if int(self.s["min_voices"]) > 1 and self.aud is not None:
+            # once recording, keep going on people+voice; the voice count only gates the START
+            if not self.is_recording() and self.aud.voices < int(self.s["min_voices"]):
+                return False
         return True
 
     def _keep_preroll(self, frame, now):
@@ -134,6 +179,9 @@ class SessionManager(threading.Thread):
                 self._start("manual")
             elif cmd == "stop" and self.is_recording():
                 self._finish("manual")
+                return
+            elif cmd == "pause_stop" and self.is_recording() and self.recorder.trigger == "auto":
+                self._finish("paused")
                 return
 
         rec = self.recorder
