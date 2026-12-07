@@ -176,6 +176,23 @@ class SettingsTab(QWidget):
         trans_box.setLayout(trans_layout)
         layout.addWidget(trans_box)
 
+        # Smart insights (all offline, pattern-based)
+        smart_box = QGroupBox("Smart Insights (offline, no AI service)")
+        smart_layout = QFormLayout()
+        self._add_check(smart_layout, "auto_title", "Suggest a title from the transcript for untitled meetings")
+        self._add_check(smart_layout, "detect_action_items", "Detect action items (will do / karna hai / कर देंगे)")
+        self._add_check(smart_layout, "detect_decisions", "Detect decisions (decided / final hai / तय हुआ)")
+        self._add_check(smart_layout, "detect_chapters", "Split long recordings into chapters")
+        self._add_check(smart_layout, "cross_meeting_insights",
+                        "Cross-meeting dashboard: top topics, recent actions, similar meetings")
+        hint = QLabel("These features never leave the PC. They use pattern matching on the "
+                      "encrypted transcripts already stored in the vault.")
+        hint.setStyleSheet("color:#888;font-size:11px;")
+        hint.setWordWrap(True)
+        smart_layout.addRow(hint)
+        smart_box.setLayout(smart_layout)
+        layout.addWidget(smart_box)
+
         # Cleanup
         clean_box = QGroupBox("Automatic Cleanup")
         clean_layout = QFormLayout()

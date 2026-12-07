@@ -87,9 +87,13 @@ class SecurityTab(QWidget):
         self.btn_verify.clicked.connect(self._verify_all)
         b_view = QPushButton("View audit log…")
         b_view.clicked.connect(self._view_audit)
+        b_update = QPushButton("Check for updates…")
+        b_update.setToolTip("Open the release page in your browser. The app itself never contacts the internet.")
+        b_update.clicked.connect(self._show_updates)
         b_ref = QPushButton("Refresh status")
         b_ref.clicked.connect(self.refresh)
-        for i, b in enumerate((b_lock, b_pin, b_rec, self.btn_fw, b_audit, self.btn_verify, b_view, b_ref)):
+        for i, b in enumerate((b_lock, b_pin, b_rec, self.btn_fw, b_audit,
+                               self.btn_verify, b_view, b_update, b_ref)):
             al.addWidget(b, i // 2, i % 2)
         self.progress = QProgressBar()
         self.progress.hide()
@@ -295,6 +299,11 @@ class SecurityTab(QWidget):
         t.resizeColumnsToContents()
         v.addWidget(t)
         dlg.exec()
+
+    def _show_updates(self):
+        from .update_dialog import UpdateDialog
+        self.app.audit.append("update_dialog_opened")
+        UpdateDialog(self.app, self).exec()
 
     def _save_lock(self):
         changed = self.app.s.update({"auto_lock_minutes": self.sp_lock.value(),

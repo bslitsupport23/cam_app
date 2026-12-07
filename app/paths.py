@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 APP_NAME = "MeetingRecorder"
-APP_VERSION = "2.1.1"
+APP_VERSION = "2.2.0"
 FROZEN = bool(getattr(sys, "frozen", False))
 IS_WINDOWS = os.name == "nt"
 

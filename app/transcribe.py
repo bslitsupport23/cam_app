@@ -183,10 +183,21 @@ class Transcriber(threading.Thread):
         detected = max(set(langs), key=langs.count) if langs else None
         full = " ".join(sg["text"] for sg in segments)
         from .summarize import summarize
+        summary = summarize(segments, duration_s=float(m.duration or 0.0))
         doc = {"language": detected, "model": self._model_name, "segments": segments,
-               "full_text": full, "created": time.time(), "summary": summarize(segments)}
+               "full_text": full, "created": time.time(), "summary": summary}
         self.store.save_json(mid, TRANSCRIPT, doc, m.root)
         self.lib.set_transcript(mid, full, detected)
+        # auto-title untitled meetings using the suggestion (user can still rename).
+        if self.s.get("auto_title", True):
+            try:
+                current = self.lib.get(mid)
+                if current is not None and not (current.title or "").strip():
+                    suggested = (summary.get("suggested_title") or "").strip()
+                    if suggested:
+                        self.lib.set_title(mid, suggested)
+            except Exception:
+                log.exception("auto-title update failed")
         if self.on_done:
             try:
                 self.on_done(mid, doc)

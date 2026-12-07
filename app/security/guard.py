@@ -94,6 +94,25 @@ def allow_startfile_dir(folder):
     _startfile_dirs.add(_norm(folder))
 
 
+def allow_one_url_open():
+    """Allow exactly ONE CreateProcess on the current thread (used to launch the
+    default browser with a release URL via ShellExecuteW).
+
+    This widens the guard by one hand-off action that the user explicitly
+    initiates. The spawned child (the browser) is a separate process; the
+    recorder's own process stays fully offline — it never opens a socket.
+
+    The caller MUST pair this with clear_url_open_flag() in a try/finally so
+    the carve-out never leaks past the single intended CreateProcess call."""
+    _local.url_open_ok = True
+
+
+def clear_url_open_flag():
+    """Explicitly clear the url_open carve-out on the current thread.
+    Safe to call even when the flag is not set."""
+    _local.url_open_ok = False
+
+
 def set_block_callback(cb):
     """cb(kind, detail) is called (outside the hook's recursion) on every block."""
     global _on_block
@@ -149,9 +168,12 @@ def _hook(event: str, args):
         # The arguments of this event are not reliable on all Python builds
         # (observed: junk '\x02' strings), so they are not used. A process may
         # only be created right after an allow-listed subprocess.Popen on the
-        # same thread; direct _winapi / multiprocessing launches have no pass.
-        if getattr(_local, "popen_ok", False):
+        # same thread, or right after an allow_one_url_open() carve-out (used
+        # by the Updates dialog to hand off a URL to the default browser).
+        # Direct _winapi / multiprocessing launches have no pass.
+        if getattr(_local, "popen_ok", False) or getattr(_local, "url_open_ok", False):
             _local.popen_ok = False
+            _local.url_open_ok = False
         else:
             blocked = ("process", "direct CreateProcess (not via an allowed subprocess call)")
     elif event == "ctypes.dlopen":

@@ -58,6 +58,11 @@ working while the app is locked (and after a reboot, before anyone unlocks it).
 * `sys.addaudithook` is installed before any third-party import and cannot be removed. It blocks IPv4/IPv6
   socket creation, connect, bind, sendto, DNS lookups and urllib, as well as `os.system`, exec and spawn.
   It only lets `subprocess` start programs on an allow-list (the hash-verified ffmpeg copy, and netsh, icacls and whoami from System32), and blocks `os.startfile` on URLs and UNC paths.
+* **Updates carve-out (v2.2+):** the Security tab's *Check for updates…* button may launch the user's default
+  browser with one allow-listed URL (`https://github.com/`). It uses a thread-local, single-shot
+  `allow_one_url_open()` flag that the guard consumes on the very next `_winapi.CreateProcess` and that
+  the caller also clears in `try/finally`. The recorder's own process still opens no socket — the launched
+  browser is a separate Windows process. Every click is written to the audit log.
 * ffmpeg is the copy bundled in the exe. It is copied to `%LOCALAPPDATA%\MeetingRecorder\bin`, and its SHA-256 is compared with the bundled original at every start. PATH is never searched. Every input uses `-protocol_whitelist file,pipe`.
 * The speech model is loaded from a bundled folder with `local_files_only=True`. `HF_HUB_OFFLINE=1` and the other offline flags are set as well.
 * **Limit**: the audit hook only covers Python code. Native code inside a DLL could open a socket without going through Python. That is what the optional Windows Firewall rule (Security tab, one UAC prompt) covers: it blocks all inbound and outbound traffic for the exe and the ffmpeg copy.

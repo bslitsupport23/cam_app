@@ -76,7 +76,89 @@ def to_vtt(transcript: dict) -> str:
 def to_markdown(transcript: dict, title: str = "Meeting") -> str:
     segs = transcript.get("segments") or []
     lang = transcript.get("language") or "auto"
+    summ = transcript.get("summary") or {}
     out = [f"# {title}", "", f"_Language: {lang}_", ""]
+
+    # -------- summary block (if present) --------
+    stats = summ.get("stats") or {}
+    if stats:
+        out.append("## Snapshot")
+        out.append("")
+        parts = []
+        if stats.get("talk_ratio") is not None:
+            parts.append(f"talk {int(stats['talk_ratio'] * 100)}%")
+        if stats.get("wpm"):
+            parts.append(f"{stats['wpm']:.0f} wpm")
+        if stats.get("words"):
+            parts.append(f"{stats['words']} words")
+        if stats.get("engagement") is not None:
+            parts.append(f"engagement {stats['engagement']}")
+        if parts:
+            out.append("- " + " · ".join(parts))
+            out.append("")
+
+    def _bullet_block(heading: str, items: list, body: callable) -> None:
+        if not items:
+            return
+        out.append(f"## {heading}")
+        out.append("")
+        for it in items:
+            out.append(f"- {body(it)}")
+        out.append("")
+
+    if summ.get("points"):
+        _bullet_block("Key points", summ["points"],
+                      lambda p: f"`[{_fmt_time_md(p.get('t', 0))}]`  {p.get('text', '').strip()}")
+
+    if summ.get("actions"):
+        _bullet_block("Action items", summ["actions"],
+                      lambda p: f"`[{_fmt_time_md(p.get('t', 0))}]`  {p.get('text', '').strip()}")
+
+    if summ.get("decisions"):
+        _bullet_block("Decisions", summ["decisions"],
+                      lambda p: f"`[{_fmt_time_md(p.get('t', 0))}]`  {p.get('text', '').strip()}")
+
+    if summ.get("questions"):
+        _bullet_block("Open questions", summ["questions"],
+                      lambda p: f"`[{_fmt_time_md(p.get('t', 0))}]`  {p.get('text', '').strip()}")
+
+    if summ.get("names"):
+        out.append("## People mentioned")
+        out.append("")
+        out.append("- " + ", ".join(f"{n.get('name')} ({n.get('count')}×)" for n in summ["names"]))
+        out.append("")
+
+    if summ.get("dates"):
+        out.append("## Dates & times")
+        out.append("")
+        for d in summ["dates"]:
+            out.append(f"- `[{_fmt_time_md(d.get('t', 0))}]`  **{d.get('phrase', '')}** — {d.get('context', '')}")
+        out.append("")
+
+    if summ.get("numbers"):
+        out.append("## Numbers mentioned")
+        out.append("")
+        out.append("- " + ", ".join(n.get("value", "") for n in summ["numbers"]))
+        out.append("")
+
+    if summ.get("chapters"):
+        out.append("## Chapters")
+        out.append("")
+        for ch in summ["chapters"]:
+            out.append(f"- `[{_fmt_time_md(ch.get('start', 0))} - {_fmt_time_md(ch.get('end', 0))}]`  "
+                       f"**{ch.get('title', 'Discussion')}**"
+                       + (f" — {', '.join(ch.get('keywords') or [])}" if ch.get("keywords") else ""))
+        out.append("")
+
+    if summ.get("keywords"):
+        out.append("## Topics")
+        out.append("")
+        out.append(", ".join(summ["keywords"]))
+        out.append("")
+
+    # -------- transcript --------
+    out.append("## Transcript")
+    out.append("")
     if not segs:
         out.append((transcript.get("full_text") or "").strip())
         return "\n".join(out)

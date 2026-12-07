@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QLabel, QMainWindow, QMenu
                                QSystemTrayIcon, QTabWidget)
 
 from ..security import winapi
+from .insights_tab import InsightsTab
 from .library_tab import LibraryTab
 from .live_tab import LiveTab
 from .lock_dialog import UnlockDialog
@@ -96,11 +97,14 @@ class MainWindow(QMainWindow):
         self.tabs = SideNav()
         self.live_tab = LiveTab(app_state)
         self.library_tab = LibraryTab(app_state)
+        self.insights_tab = InsightsTab(app_state)
         self.settings_tab = SettingsTab(app_state, self)
         self.security_tab = SecurityTab(app_state, self)
         st = self.style()
         self.tabs.addTab(self.live_tab, st.standardIcon(QStyle.StandardPixmap.SP_MediaPlay), "Live")
         self.tabs.addTab(self.library_tab, st.standardIcon(QStyle.StandardPixmap.SP_DirIcon), "Library")
+        self.tabs.addTab(self.insights_tab,
+                         st.standardIcon(QStyle.StandardPixmap.SP_FileDialogContentsView), "Insights")
         self.tabs.addTab(self.settings_tab, st.standardIcon(QStyle.StandardPixmap.SP_FileDialogDetailedView),
                          "Settings")
         shield = st.standardIcon(QStyle.StandardPixmap.SP_VistaShield)
@@ -355,9 +359,9 @@ class MainWindow(QMainWindow):
         def sc(keys, fn):
             s = QShortcut(QKeySequence(keys), self)
             s.activated.connect(fn)
-        for i in range(4):
+        for i in range(5):
             sc(f"Ctrl+{i + 1}", lambda i=i: self.tabs.setCurrentIndex(i))
-        sc("Ctrl+,", lambda: self.tabs.setCurrentIndex(2))
+        sc("Ctrl+,", lambda: self.tabs.setCurrentWidget(self.settings_tab))
         sc("Ctrl+L", lambda: self.lock("manual"))
         sc("F1", self.show_help)
         sc("Ctrl+Q", self._quit_app)
@@ -430,6 +434,10 @@ class MainWindow(QMainWindow):
         mid, action = target
         self.tabs.setCurrentWidget(self.library_tab)
         self.library_tab.open_meeting(mid, play=(action == "play"))
+
+    def show_tab(self, widget):
+        """Switch the main area to the given tab widget (used by Insights)."""
+        self.tabs.setCurrentWidget(widget)
 
     # ================================================================= legacy migration
     def schedule_legacy_check(self):

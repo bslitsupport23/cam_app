@@ -228,16 +228,71 @@ class LibraryTab(QWidget):
             pass
         parts = []
         summ = (doc or {}).get("summary") or {}
-        if summ.get("points"):
-            parts.append("<h3>Summary</h3><ul>")
-            for p in summ["points"]:
-                t = int(p.get("t", 0))
-                parts.append(f"<li><span style='color:#888'>[{t // 60}:{t % 60:02d}]</span> "
-                             f"{html.escape(p.get('text', ''))}</li>")
+
+        stats = summ.get("stats") or {}
+        if stats:
+            chips = []
+            if stats.get("talk_ratio") is not None:
+                chips.append(f"talk {int(stats['talk_ratio'] * 100)}%")
+            if stats.get("wpm"):
+                chips.append(f"{stats['wpm']:.0f} wpm")
+            if stats.get("engagement") is not None:
+                chips.append(f"engagement {stats['engagement']}")
+            if stats.get("long_pauses"):
+                chips.append(f"{stats['long_pauses']} long pauses")
+            if chips:
+                parts.append("<p style='color:#888;font-size:11px;margin:4px 0;'>"
+                             + html.escape(" · ".join(chips)) + "</p>")
+
+        def _ts(t: float) -> str:
+            n = int(t)
+            return f"{n // 60}:{n % 60:02d}"
+
+        def _bullets(heading, items, body, color="#1e5bd8"):
+            if not items:
+                return
+            parts.append(f"<h3 style='color:{color};margin-top:12px;'>{heading}</h3><ul>")
+            for p in items:
+                parts.append(f"<li><span style='color:#888'>[{_ts(p.get('t', 0))}]</span> "
+                             f"{body(p)}</li>")
             parts.append("</ul>")
-            if summ.get("keywords"):
-                parts.append("<p><b>Topics:</b> " + html.escape(", ".join(summ["keywords"])) + "</p>")
-            parts.append("<h3>Transcript</h3>")
+
+        if summ.get("points"):
+            _bullets("Summary", summ["points"], lambda p: html.escape(p.get("text", "")))
+        if summ.get("actions"):
+            _bullets("Action items", summ["actions"],
+                     lambda p: "<b>" + html.escape(p.get("text", "")) + "</b>", color="#b36b00")
+        if summ.get("decisions"):
+            _bullets("Decisions", summ["decisions"], lambda p: html.escape(p.get("text", "")),
+                     color="#2d862d")
+        if summ.get("questions"):
+            _bullets("Open questions", summ["questions"], lambda p: html.escape(p.get("text", "")),
+                     color="#7a1fa2")
+
+        if summ.get("chapters"):
+            parts.append("<h3 style='margin-top:12px;'>Chapters</h3><ul>")
+            for ch in summ["chapters"]:
+                kw = ch.get("keywords") or []
+                extra = f" <span style='color:#888'>— {html.escape(', '.join(kw))}</span>" if kw else ""
+                parts.append(f"<li><span style='color:#888'>[{_ts(ch.get('start', 0))}"
+                             f" - {_ts(ch.get('end', 0))}]</span> "
+                             f"<b>{html.escape(ch.get('title', 'Discussion'))}</b>{extra}</li>")
+            parts.append("</ul>")
+
+        if summ.get("names"):
+            tags = ", ".join(f"{html.escape(n.get('name',''))} ({n.get('count',0)}×)"
+                             for n in summ["names"])
+            parts.append(f"<p><b>People:</b> {tags}</p>")
+        if summ.get("dates"):
+            dts = ", ".join(html.escape(d.get("phrase", "")) for d in summ["dates"])
+            parts.append(f"<p><b>Dates / times:</b> {dts}</p>")
+        if summ.get("numbers"):
+            nums = ", ".join(html.escape(n.get("value", "")) for n in summ["numbers"])
+            parts.append(f"<p><b>Numbers:</b> {nums}</p>")
+        if summ.get("keywords"):
+            parts.append("<p><b>Topics:</b> " + html.escape(", ".join(summ["keywords"])) + "</p>")
+
+        parts.append("<h3 style='margin-top:12px;'>Transcript</h3>")
         parts.append("<p>" + html.escape(m.transcript_text or "").replace("\n", "<br>") + "</p>")
         return "".join(parts)
 

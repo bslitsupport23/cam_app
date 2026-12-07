@@ -77,6 +77,13 @@ DEFAULTS: dict = {
     "transcribe_translate_to_english": False,
     "keep_speech_track": False,
 
+    # ---- Smart insights (all offline, no network, pattern-based) ----
+    "auto_title": True,                 # suggest a title from the transcript if none set
+    "detect_action_items": True,        # action items pane in Library
+    "detect_decisions": True,           # decisions pane in Library
+    "detect_chapters": True,            # chapter jump-list
+    "cross_meeting_insights": True,     # similar meetings + keyword trends tab
+
     # ---- Cleanup ----
     "cleanup_enabled": True,
     "compress_after_days": 30,
