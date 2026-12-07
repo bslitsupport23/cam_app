@@ -60,8 +60,33 @@ def _norm(path) -> str:
         return str(path)
 
 
+_allowed_paths: list[str] = []
+
+
 def allow_executable(path):
     _allowed_exes.add(_norm(path))
+    _allowed_paths.append(os.fspath(path))
+
+
+def _is_allowed(exe) -> bool:
+    """Exact normalised match, or the same file on disk (Windows can spell one
+    path many ways: 8.3 short names, junctions, \\?\ prefixes, case)."""
+    if exe is None:
+        return False
+    exe = str(exe).strip().strip('"')
+    if _norm(exe) in _allowed_exes:
+        return True
+    try:
+        st = os.stat(exe)
+    except OSError:
+        return False
+    for p in _allowed_paths:
+        try:
+            if os.path.samestat(st, os.stat(p)):
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def allow_startfile_dir(folder):
@@ -114,12 +139,12 @@ def _hook(event: str, args):
             blocked = ("network", "socket() for internet family")
     elif event == "subprocess.Popen":
         exe = args[0] if args and args[0] else _first_arg(args[1] if len(args) > 1 else None)
-        if exe is None or _norm(exe) not in _allowed_exes:
+        if not _is_allowed(exe):
             blocked = ("process", f"launch of {exe!r}")
     elif event == "_winapi.CreateProcess":
         # raised by subprocess on Windows AND by direct _winapi / multiprocessing use
         exe = args[0] if args and args[0] else _first_arg(args[1] if len(args) > 1 else None)
-        if exe is None or _norm(exe) not in _allowed_exes:
+        if not _is_allowed(exe):
             blocked = ("process", f"CreateProcess {exe!r}")
     elif event == "ctypes.dlopen":
         name = str(args[0] if args else "").lower()

@@ -332,6 +332,11 @@ class SecureRecorder:
             self.proc.wait(timeout=10)
         self._t_out.join(timeout=60)
         self._t_err.join(timeout=5)
+        for stream in (self.proc.stdout, self.proc.stderr):
+            try:
+                stream.close()
+            except Exception:
+                pass
         self.video_w.close()
         if self.speech_w:
             self.speech_w.close()

@@ -211,6 +211,9 @@ class MeetingStore:
         if t_out:
             t_out.join()
         t_err.join(timeout=5)
+        for stream in (proc.stdout, proc.stderr):
+            if stream:
+                stream.close()
         stderr = b"".join(err).decode("utf-8", "replace")
         if feed_error:
             raise feed_error

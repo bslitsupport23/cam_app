@@ -240,6 +240,8 @@ class GuardTests(unittest.TestCase):
             else:
                 results["winapi_createprocess"] = "blocked"
             attempt("subprocess_allowed", lambda: subprocess.run([sys.executable, "-c", "pass"], check=True))
+            results["last_block"] = str(guard.stats["last"])
+            results["exe"] = sys.executable
             print(results)
         """)
         root = str(Path(__file__).resolve().parent.parent)
@@ -248,7 +250,8 @@ class GuardTests(unittest.TestCase):
         for k in ("tcp", "socket", "dns", "urllib", "udp", "subprocess_other", "os_system", "startfile_url",
                   "ctypes_netdll", "winapi_createprocess"):
             self.assertEqual(res[k], "blocked", f"{k}: {res[k]}")
-        self.assertEqual(res["subprocess_allowed"], "ALLOWED")
+        self.assertEqual(res["subprocess_allowed"], "ALLOWED",
+                         f"allowed exe was blocked: last={res.get('last_block')} exe={res.get('exe')}")
 
 
 if __name__ == "__main__":
