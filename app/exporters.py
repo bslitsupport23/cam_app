@@ -38,6 +38,22 @@ def _fmt_time_md(t: float) -> str:
     return f"{m}:{s:02d}"
 
 
+# Characters that give Markdown its meaning. These come from the transcript or
+# the pattern-based insight fields and MUST be neutralised before being
+# interpolated into a rendered .md document - otherwise a transcript segment
+# like "[Alice](http://evil)" would become a clickable link.
+_MD_ESCAPE = str.maketrans({c: "\\" + c for c in "\\`*_{}[]()#+-.!|<>"})
+
+
+def _md_escape(text) -> str:
+    if text is None:
+        return ""
+    s = str(text)
+    # strip CR/LF/TAB first so attacker text cannot break out of a list item
+    s = s.replace("\r", " ").replace("\n", " ").replace("\t", " ")
+    return s.translate(_MD_ESCAPE)
+
+
 def to_srt(transcript: dict) -> str:
     segs = transcript.get("segments") or []
     lines = []
@@ -97,10 +113,10 @@ def to_markdown(transcript: dict, title: str = "Meeting") -> str:
             out.append("- " + " · ".join(parts))
             out.append("")
 
-    def _bullet_block(heading: str, items: list, body: callable) -> None:
+    def _bullet_block(heading, items, body):
         if not items:
             return
-        out.append(f"## {heading}")
+        out.append(f"## {_md_escape(heading)}")
         out.append("")
         for it in items:
             out.append(f"- {body(it)}")
@@ -108,52 +124,56 @@ def to_markdown(transcript: dict, title: str = "Meeting") -> str:
 
     if summ.get("points"):
         _bullet_block("Key points", summ["points"],
-                      lambda p: f"`[{_fmt_time_md(p.get('t', 0))}]`  {p.get('text', '').strip()}")
+                      lambda p: f"`[{_fmt_time_md(p.get('t', 0))}]`  {_md_escape((p.get('text') or '').strip())}")
 
     if summ.get("actions"):
         _bullet_block("Action items", summ["actions"],
-                      lambda p: f"`[{_fmt_time_md(p.get('t', 0))}]`  {p.get('text', '').strip()}")
+                      lambda p: f"`[{_fmt_time_md(p.get('t', 0))}]`  {_md_escape((p.get('text') or '').strip())}")
 
     if summ.get("decisions"):
         _bullet_block("Decisions", summ["decisions"],
-                      lambda p: f"`[{_fmt_time_md(p.get('t', 0))}]`  {p.get('text', '').strip()}")
+                      lambda p: f"`[{_fmt_time_md(p.get('t', 0))}]`  {_md_escape((p.get('text') or '').strip())}")
 
     if summ.get("questions"):
         _bullet_block("Open questions", summ["questions"],
-                      lambda p: f"`[{_fmt_time_md(p.get('t', 0))}]`  {p.get('text', '').strip()}")
+                      lambda p: f"`[{_fmt_time_md(p.get('t', 0))}]`  {_md_escape((p.get('text') or '').strip())}")
 
     if summ.get("names"):
         out.append("## People mentioned")
         out.append("")
-        out.append("- " + ", ".join(f"{n.get('name')} ({n.get('count')}×)" for n in summ["names"]))
+        out.append("- " + ", ".join(
+            f"{_md_escape(n.get('name'))} ({int(n.get('count') or 0)}×)"
+            for n in summ["names"]))
         out.append("")
 
     if summ.get("dates"):
         out.append("## Dates & times")
         out.append("")
         for d in summ["dates"]:
-            out.append(f"- `[{_fmt_time_md(d.get('t', 0))}]`  **{d.get('phrase', '')}** — {d.get('context', '')}")
+            out.append(f"- `[{_fmt_time_md(d.get('t', 0))}]`  "
+                       f"**{_md_escape(d.get('phrase'))}** — {_md_escape(d.get('context'))}")
         out.append("")
 
     if summ.get("numbers"):
         out.append("## Numbers mentioned")
         out.append("")
-        out.append("- " + ", ".join(n.get("value", "") for n in summ["numbers"]))
+        out.append("- " + ", ".join(_md_escape(n.get("value")) for n in summ["numbers"]))
         out.append("")
 
     if summ.get("chapters"):
         out.append("## Chapters")
         out.append("")
         for ch in summ["chapters"]:
+            kw = ch.get("keywords") or []
+            tail = f" — {', '.join(_md_escape(k) for k in kw)}" if kw else ""
             out.append(f"- `[{_fmt_time_md(ch.get('start', 0))} - {_fmt_time_md(ch.get('end', 0))}]`  "
-                       f"**{ch.get('title', 'Discussion')}**"
-                       + (f" — {', '.join(ch.get('keywords') or [])}" if ch.get("keywords") else ""))
+                       f"**{_md_escape(ch.get('title') or 'Discussion')}**{tail}")
         out.append("")
 
     if summ.get("keywords"):
         out.append("## Topics")
         out.append("")
-        out.append(", ".join(summ["keywords"]))
+        out.append(", ".join(_md_escape(k) for k in summ["keywords"]))
         out.append("")
 
     # -------- transcript --------

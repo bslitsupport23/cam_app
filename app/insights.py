@@ -147,15 +147,22 @@ def _sentences(segments: list[dict]) -> list[tuple[float, float, str]]:
             continue
         start = float(seg.get("start", 0.0))
         end = float(seg.get("end", start))
+        if end < start:
+            end = start
         parts = [p.strip() for p in _SENT_SPLIT.split(text) if p.strip()]
         if not parts:
             continue
-        # distribute timestamps proportionally across split sentences
+        # distribute timestamps proportionally across split sentences; clamp the
+        # cumulative end so sub-sentence timestamps never run past the segment's
+        # own end (0.1 s minimum step would otherwise accumulate past `end`).
         total = max(1, sum(len(p) for p in parts))
         cursor = start
         for p in parts:
             frac = len(p) / total
-            seg_end = cursor + max(0.1, (end - start) * frac)
+            step = max(0.1, (end - start) * frac)
+            seg_end = min(end, cursor + step)
+            if seg_end <= cursor:
+                seg_end = end
             if _HAS_LETTER.search(p):
                 out.append((round(cursor, 2), round(seg_end, 2), p))
             cursor = seg_end
@@ -228,6 +235,11 @@ def _extract_questions(sentences: list[tuple[float, float, str]], max_items: int
 
 
 def _extract_names(sentences: list[tuple[float, float, str]], max_items: int) -> list[dict]:
+    # Memory cap: a hostile transcript can contain millions of unique
+    # capitalized tokens. Once the distinct-name set hits DISTINCT_CAP we
+    # stop recording new keys and only increment existing ones, so Counter /
+    # first_t cannot grow unboundedly.
+    DISTINCT_CAP = max(200, max_items * 50)
     counts: Counter = Counter()
     first_t: dict[str, float] = {}
     for start, _end, s in sentences:
@@ -238,8 +250,12 @@ def _extract_names(sentences: list[tuple[float, float, str]], max_items: int) ->
                 continue
             if len(first_word) < 3:
                 continue
-            counts[nm] += 1
-            first_t.setdefault(nm, start)
+            if nm in counts:
+                counts[nm] += 1
+            elif len(counts) < DISTINCT_CAP:
+                counts[nm] = 1
+                first_t[nm] = start
+            # else: cap reached — new names past the cap are dropped silently
     out = []
     for nm, c in counts.most_common(max_items * 2):
         # multi-word names kept always; single-word names need either a repeat

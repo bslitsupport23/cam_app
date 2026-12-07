@@ -160,6 +160,26 @@ class Library:
     def set_title(self, mid: str, title: str):
         self._update(mid, title=title.strip()[:120])
 
+    def set_title_if_empty(self, mid: str, title: str) -> bool:
+        """Set the title only if no user-chosen title exists yet. Atomic:
+        the read+write happens under a single lock acquisition so a user
+        rename cannot race with the auto-title suggestion.
+
+        Returns True if the row was updated, False otherwise."""
+        t = (title or "").strip()[:120]
+        if not t:
+            return False
+        with self._lock:
+            cur = self.db.execute(
+                "UPDATE meetings SET title=? WHERE id=? "
+                "AND (title IS NULL OR title='')",
+                (t, mid))
+            self.db.commit()
+            if cur.rowcount:
+                self._save()
+                return True
+            return False
+
     def set_status(self, mid: str, status: str, note: str | None = None):
         if note is None:
             self._update(mid, status=status)

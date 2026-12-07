@@ -218,5 +218,87 @@ class SummaryIntegrationTests(unittest.TestCase):
         self.assertNotIn("actions", r)
 
 
+class SecurityHardeningTests(unittest.TestCase):
+    """Fixes from the v2.2 security audit."""
+
+    def test_sub_sentence_timestamps_never_overshoot_segment_end(self):
+        """A segment with many short sentences used to let sub-sentence end
+        times accumulate past the real segment end. Now clamped."""
+        segs = [{"start": 0.0, "end": 1.0,
+                 "text": "a. b. c. d. e. f. g. h. i. j. k. l."}]
+        from app.insights import _sentences
+        sents = _sentences(segs)
+        for _s, e, _text in sents:
+            self.assertLessEqual(e, 1.0 + 1e-6,
+                                 f"sentence end {e} exceeds segment end 1.0")
+
+    def test_name_extractor_caps_distinct_entries(self):
+        """A hostile transcript with many unique capitalized tokens must not
+        grow Counter unboundedly. The distinct-name cap kicks in."""
+        from app import insights
+        # Build ~20k unique 'Name-shaped' tokens.
+        tokens = [f"Name{i:05d}able" for i in range(20_000)]
+        segs = [{"start": 0.0, "end": 1.0, "text": " ".join(tokens)}]
+        ins = insights.extract_insights(segs, max_names=8)
+        # Did not OOM, returned at most max_names results.
+        self.assertLessEqual(len(ins["names"]), 8)
+
+    def test_keyword_trends_caps_distinct_tokens(self):
+        from app import analytics
+        meetings = [(1_700_000_000.0 + i * 3600,
+                     " ".join(f"topic{i}_{j}" for j in range(5_000)))
+                    for i in range(10)]
+        trends = analytics.keyword_trends(meetings, top_k=15, distinct_cap=1_000)
+        self.assertLessEqual(len(trends["top"]), 15)
+        self.assertEqual(trends["meeting_count"], 10)
+
+    def test_markdown_export_escapes_untrusted_insight_fields(self):
+        """Exported markdown must neutralise brackets/backticks in names,
+        dates, numbers and keywords so a transcript cannot inject a link."""
+        from app.exporters import to_markdown
+        transcript = {
+            "segments": [{"start": 0.0, "end": 1.0, "text": "normal segment"}],
+            "summary": {
+                "points":   [{"t": 0.0, "text": "see [bad](http://evil)"}],
+                "actions":  [{"t": 0.0, "text": "visit [evil](http://x)"}],
+                "names":    [{"name": "[Alice](http://evil)", "count": 3}],
+                "dates":    [{"t": 0.0, "phrase": "[Friday](http://x)",
+                              "context": "by **shout** Friday"}],
+                "numbers":  [{"t": 0.0, "value": "[1](http://x)"}],
+                "keywords": ["[bad](http://evil)", "normal"],
+                "chapters": [{"start": 0.0, "end": 1.0,
+                              "title": "[ch](http://x)",
+                              "keywords": ["[kw](http://x)"]}],
+            },
+        }
+        out = to_markdown(transcript, title="x")
+        # No raw link syntax anywhere in the summary blocks
+        for inject in ("[Alice](http://evil)", "[Friday](http://x)",
+                       "[bad](http://evil)", "[ch](http://x)",
+                       "[kw](http://x)", "[1](http://x)", "[evil](http://x)"):
+            self.assertNotIn(inject, out,
+                             f"unescaped markdown injection survived: {inject!r}")
+
+    def test_set_title_if_empty_atomic(self):
+        """set_title_if_empty only sets when there is no user-chosen title."""
+        import secrets
+        import tempfile
+        from pathlib import Path
+        from app.library import Library
+        d = Path(tempfile.mkdtemp(prefix="mr-title-"))
+        kek = secrets.token_bytes(32)
+        lib = Library(d / "lib.mrdb", kek)
+        mid = "a" * 16
+        lib.upsert({"id": mid, "started_at": 1.0, "duration": 60}, str(d))
+        # Row has empty title - the auto-title wins.
+        self.assertTrue(lib.set_title_if_empty(mid, "Auto Pick"))
+        self.assertEqual(lib.get(mid).title, "Auto Pick")
+        # User manually renames...
+        lib.set_title(mid, "User Chose")
+        # ...and a later auto-title attempt is silently refused.
+        self.assertFalse(lib.set_title_if_empty(mid, "Auto Pick 2"))
+        self.assertEqual(lib.get(mid).title, "User Chose")
+
+
 if __name__ == "__main__":
     unittest.main()

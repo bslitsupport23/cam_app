@@ -188,23 +188,37 @@ def nearest_neighbors(target_text: str, others: list[tuple[str, str]], k: int = 
 
 # --------------------------------------------------------------------------- cross-meeting trends
 
-def keyword_trends(meetings: list[tuple[float, str]], top_k: int = 15) -> dict:
+def keyword_trends(meetings: list[tuple[float, str]], top_k: int = 15,
+                   *, distinct_cap: int = 20_000) -> dict:
     """meetings: list of (unix_time, transcript_text). Returns:
        { "top": [{word, count}], "weekly": {"YYYY-Www": {word: count}} }
+
+    Caps the distinct-term set at `distinct_cap` per bucket so a hostile or
+    multilingual archive cannot grow Counters to arbitrary size. Terms past
+    the cap keep incrementing if they are already present; truly new terms
+    are dropped once the cap is reached.
     """
     import time
     total: Counter = Counter()
     weekly: dict = {}
+
+    def _bounded_update(dst: Counter, toks):
+        for t in toks:
+            if t in dst:
+                dst[t] += 1
+            elif len(dst) < distinct_cap:
+                dst[t] = 1
+
     for ts, text in meetings:
         toks = _tokens(text or "")
-        total.update(toks)
+        _bounded_update(total, toks)
         try:
             lt = time.localtime(float(ts))
             key = time.strftime("%Y-W%W", lt)
         except (TypeError, ValueError, OSError):
             key = "unknown"
         wk = weekly.setdefault(key, Counter())
-        wk.update(toks)
+        _bounded_update(wk, toks)
     return {
         "top": [{"word": w, "count": c} for w, c in total.most_common(top_k)],
         "weekly": {k: dict(v.most_common(top_k)) for k, v in sorted(weekly.items())},

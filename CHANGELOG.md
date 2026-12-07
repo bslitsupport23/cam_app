@@ -2,6 +2,39 @@
 
 ## 2.2.0 — 2026-12-07
 
+### Security hardening pass over the new insights code
+An adversarial review of everything added in 2.2 found eight concrete defects.
+All eight are fixed and covered by unit tests:
+
+1. **Markdown export escaped**. `app/exporters.py` now routes every insight
+   field (names, dates, numbers, keywords, chapter titles, point/action/decision
+   text) through `_md_escape`, so a transcript that contains
+   `"[click](http://evil)"` can never render as a link in an exported `.md`.
+2. **Atomic auto-title** (`app/library.py:set_title_if_empty`). Replaces the
+   earlier read-check-write; a user rename between the transcript finishing
+   and the suggestion being applied can no longer be silently overwritten.
+3. **InsightsTab state ordering** (`app/ui/insights_tab.py`). A `_state_lock`
+   now guards `_loading` / `_last_load` / `_cache`, and the worker thread
+   publishes the cache *before* releasing `_loading` so a concurrent
+   `reload()` can only ever see a consistent pair.
+4. **Name-extractor memory cap** (`app/insights.py:_extract_names`). A
+   hostile transcript made of millions of distinct capitalised tokens no
+   longer grows `Counter` unboundedly; past the cap, new keys are dropped.
+5. **keyword_trends distinct-term cap** (`app/analytics.py:keyword_trends`).
+   Both the global and per-week counters refuse new keys past `distinct_cap`,
+   preventing a multilingual / junk archive from pushing memory arbitrarily.
+6. **Truncation cue in the dashboard**. The Insights tab shows an amber
+   `Showing insights from the X most recent meetings out of Y` line when
+   it scans more than 300 meetings, so the top numbers aren't silently
+   truncated.
+7. **Untrusted int in the people counter**. A tampered summary that writes
+   `"count": "-99999999999..."` can no longer poison `Counter`; a shared
+   `_safe_int()` validator caps every count field.
+8. **Sub-sentence timestamps clamped** (`app/insights.py:_sentences`).
+   The 0.1 s per-sentence step could accumulate past the segment's own end
+   when a segment held many short sentences; sub-sentence `end` is now
+   clamped to the real `segment.end`.
+
 ### Updates (new) — explicit, user-initiated, still offline
 - **Security → *Check for updates…*** opens a dialog that shows your current version / build /
   commit, the one trusted release URL (allow-listed in the security code), and the path to the

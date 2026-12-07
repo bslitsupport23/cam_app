@@ -189,13 +189,14 @@ class Transcriber(threading.Thread):
         self.store.save_json(mid, TRANSCRIPT, doc, m.root)
         self.lib.set_transcript(mid, full, detected)
         # auto-title untitled meetings using the suggestion (user can still rename).
+        # Atomic read-modify-write via set_title_if_empty so a title typed by
+        # the user between the transcript finishing and this call is never
+        # silently overwritten.
         if self.s.get("auto_title", True):
             try:
-                current = self.lib.get(mid)
-                if current is not None and not (current.title or "").strip():
-                    suggested = (summary.get("suggested_title") or "").strip()
-                    if suggested:
-                        self.lib.set_title(mid, suggested)
+                suggested = (summary.get("suggested_title") or "").strip()
+                if suggested:
+                    self.lib.set_title_if_empty(mid, suggested)
             except Exception:
                 log.exception("auto-title update failed")
         if self.on_done:

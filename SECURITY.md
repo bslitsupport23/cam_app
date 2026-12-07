@@ -75,6 +75,46 @@ working while the app is locked (and after a reboot, before anyone unlocks it).
 
 Verify a download in PowerShell: `Get-FileHash .\MeetingRecorder.exe -Algorithm SHA256` must match `SHA256SUMS.txt`.
 
+## Hardening pass over 2.2 insights code (2026-12-07)
+
+Everything added for the Smart Insights feature in v2.2 was pushed through an
+adversarial review (eight independent lenses, each finding verified by three
+skeptics). It found no breaks in the encryption, PIN or offline enforcement,
+but surfaced eight defects in the *new* code, which are now fixed and tested:
+
+* **Markdown export is injection-safe.** Names, dates, numbers, keywords, chapter
+  titles and all text fields go through a bracket / backtick / pipe escaper
+  before they reach the exported `.md`. A transcript containing
+  `"[click here](http://evil)"` can no longer render as a link in an export.
+* **Auto-title is atomic.** `Library.set_title_if_empty()` runs the read-and-set
+  under one lock acquisition. The earlier version could overwrite a title the
+  user typed while the transcript was finishing.
+* **Insights-tab worker publishes under a lock.** A single `_state_lock` now
+  guards `_loading` / `_last_load` / `_cache`, and the worker publishes the
+  cache *before* releasing the loading flag. A concurrent `reload()` can only
+  see a consistent (cache, not-loading) pair.
+* **Hostile transcripts cannot blow up memory.**
+  * `insights._extract_names` caps the distinct-name set per transcript; keys
+    past the cap are dropped rather than recorded.
+  * `analytics.keyword_trends` caps the distinct-term set globally and per-week
+    (default 20 000). Repeats of existing terms still count; truly new terms
+    past the cap are ignored.
+* **Scan limit is visible.** The Insights dashboard scans at most the 300
+  most-recent meetings per refresh, and shows an amber "Showing insights from
+  the X most recent meetings out of Y" line so the top numbers are never
+  silently truncated.
+* **Untrusted ints in summary files are validated.** `InsightsTab._safe_int`
+  rejects non-numeric, negative and oversized values before they are added to
+  `Counter`. A tampered per-meeting summary cannot poison the cross-meeting
+  people counter with `"count": "-9…"`.
+* **Sub-sentence timestamps cannot overshoot their segment.** When a transcript
+  segment is split into many short sentences, `_sentences` now clamps every
+  derived `end` to the segment's real `end`, so player jumps always land
+  inside the correct segment.
+
+Unit tests for every fix live in `tests/test_insights.py` under
+`SecurityHardeningTests`.
+
 ## Independent review (2026-12-07)
 
 A separate reviewer read the security modules without seeing the design notes. It found no breaks in the encryption

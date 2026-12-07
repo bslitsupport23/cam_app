@@ -40,6 +40,7 @@ class InsightsTab(QWidget):
         self.app = app_state
         self._sig = _Sig()
         self._sig.loaded.connect(self._render)
+        self._state_lock = threading.Lock()
         self._loading = False
         self._last_load = 0.0
         self._cache: dict = {}
@@ -125,12 +126,18 @@ class InsightsTab(QWidget):
 
     def reload(self, force: bool = False):
         now = time.monotonic()
-        if self._loading:
+        with self._state_lock:
+            if self._loading:
+                return
+            if not force and (now - self._last_load) < self.REFRESH_MIN_S and self._cache:
+                cached = self._cache
+                in_cache = True
+            else:
+                self._loading = True
+                in_cache = False
+        if in_cache:
+            self._render(cached)
             return
-        if not force and (now - self._last_load) < self.REFRESH_MIN_S and self._cache:
-            self._render(self._cache)
-            return
-        self._loading = True
         self.lbl_status.setText("Loading insights from the encrypted vault…")
         self.progress.setVisible(True)
         threading.Thread(target=self._worker, daemon=True, name="InsightsLoad").start()
@@ -140,14 +147,35 @@ class InsightsTab(QWidget):
             data = self._collect()
         except Exception as e:
             data = {"error": str(e)}
-        self._last_load = time.monotonic()
-        self._loading = False
-        self._cache = data
+        # Publish cache BEFORE releasing the loading flag so another reload()
+        # can only see a consistent (new_cache, not_loading) state.
+        with self._state_lock:
+            self._cache = data
+            self._last_load = time.monotonic()
+            self._loading = False
         self._sig.loaded.emit(data)
+
+    MAX_SCAN = 300          # hard cap on meetings scanned per refresh
+    MAX_NAMES_PER_MEETING = 8
+
+    @staticmethod
+    def _safe_int(v, default=1, cap=1_000_000) -> int:
+        """Convert possibly-untrusted `count`/`t` fields. Rejects anything that
+        is not a small non-negative integer-ish value."""
+        try:
+            n = int(v)
+        except (TypeError, ValueError):
+            return default
+        if n < 0:
+            return default
+        return min(n, cap)
 
     # ----- data gathering ---------------------------------------------------
     def _collect(self) -> dict:
         meetings = self.app.lib.all()
+        total_meetings = len(meetings)
+        scanned = meetings[:self.MAX_SCAN]
+        truncated = total_meetings > self.MAX_SCAN
         texts: list[tuple[float, str]] = []
         actions: list[dict] = []
         decisions: list[dict] = []
@@ -155,7 +183,7 @@ class InsightsTab(QWidget):
         people_counts: Counter = Counter()
         durations = 0.0
         word_total = 0
-        for m in meetings[:300]:                 # cap so huge libraries don't block
+        for m in scanned:
             try:
                 doc = self.app.store.load_json(m.id, TRANSCRIPT, m.root)
             except Exception:
@@ -163,8 +191,10 @@ class InsightsTab(QWidget):
             if not doc:
                 continue
             summary = doc.get("summary") or {}
-            texts.append((m.started_at, doc.get("full_text") or ""))
-            word_total += int((summary.get("stats") or {}).get("words") or len(doc.get("full_text", "").split()))
+            full_text = doc.get("full_text") or ""
+            texts.append((m.started_at, full_text))
+            stats_words = (summary.get("stats") or {}).get("words")
+            word_total += self._safe_int(stats_words, default=len(full_text.split()), cap=10_000_000)
             durations += float(m.duration or 0.0)
             for a in (summary.get("actions") or [])[:4]:
                 actions.append({"id": m.id, "stamp": m.stamp, "t": a.get("t"), "text": a.get("text")})
@@ -172,11 +202,18 @@ class InsightsTab(QWidget):
                 decisions.append({"id": m.id, "stamp": m.stamp, "t": d.get("t"), "text": d.get("text")})
             for q in (summary.get("questions") or [])[:3]:
                 questions.append({"id": m.id, "stamp": m.stamp, "t": q.get("t"), "text": q.get("text")})
-            for n in (summary.get("names") or []):
-                people_counts[n.get("name")] += int(n.get("count") or 1)
+            # Cap names per meeting and validate the count so a tampered summary
+            # cannot poison the cross-meeting Counter.
+            for n in (summary.get("names") or [])[:self.MAX_NAMES_PER_MEETING]:
+                name = n.get("name")
+                if not isinstance(name, str) or not name.strip():
+                    continue
+                people_counts[name[:120]] += self._safe_int(n.get("count"), default=1, cap=10_000)
         trends = analytics.keyword_trends(texts, top_k=20) if texts else {"top": [], "meeting_count": 0}
         return {
-            "meetings": len(meetings),
+            "meetings": total_meetings,
+            "scanned": len(scanned),
+            "truncated": truncated,
             "transcribed": len(texts),
             "duration_s": durations,
             "words_total": word_total,
@@ -193,11 +230,17 @@ class InsightsTab(QWidget):
         if data.get("error"):
             self.lbl_status.setText(f"Could not load insights: {data['error']}")
             return
+        total_m = int(data.get("meetings", 0))
+        scanned = int(data.get("scanned", total_m))
         totals = (
-            f"<b>{data['meetings']}</b> meetings · "
+            f"<b>{total_m}</b> meetings · "
             f"<b>{data['transcribed']}</b> with transcripts · "
             f"<b>{_fmt_dur(data['duration_s'])}</b> recorded · "
             f"<b>{data['words_total']}</b> spoken words")
+        if data.get("truncated"):
+            totals += (f"<br><span style='color:#b36b00;'>Showing insights from the "
+                       f"<b>{scanned}</b> most recent meetings out of <b>{total_m}</b> "
+                       f"(older ones were skipped for performance).</span>")
         self.lbl_totals.setText(totals)
         self.lbl_status.setText("All computed on this PC. "
                                 f"Last refreshed {time.strftime('%H:%M:%S')}.")
