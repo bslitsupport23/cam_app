@@ -35,9 +35,8 @@ jobs:
           pip install -r requirements.txt
           pip install pyinstaller pip-audit huggingface_hub
 
-      - name: Vulnerability scan of bundled packages (pip-audit)
-        continue-on-error: true
-        run: pip-audit --progress-spinner off
+      - name: Security scan + auto-upgrade vulnerable packages (pip-audit)
+        run: python tools/audit_deps.py
 
       - name: Fetch offline models (build server only)
         run: python tools/fetch_models.py
@@ -58,7 +57,7 @@ jobs:
 
       - name: Upload artifact
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: MeetingRecorder-${{ github.run_number }}
           path: |
@@ -70,7 +69,7 @@ jobs:
 
       - name: Attach to release (tags only)
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: |
             dist/MeetingRecorder.exe
