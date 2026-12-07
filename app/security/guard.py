@@ -142,10 +142,17 @@ def _hook(event: str, args):
         if not _is_allowed(exe):
             blocked = ("process", f"launch of {exe!r}")
     elif event == "_winapi.CreateProcess":
-        # raised by subprocess on Windows AND by direct _winapi / multiprocessing use
-        exe = args[0] if args and args[0] else _first_arg(args[1] if len(args) > 1 else None)
-        if not _is_allowed(exe):
-            blocked = ("process", f"CreateProcess {exe!r}")
+        # Raised by subprocess on Windows AND by direct _winapi / multiprocessing use.
+        # A NULL application name is reported as a junk control-character string,
+        # so only treat it as a real program when it looks like one. If it IS
+        # real, Windows runs it (not the command line), so it must be allowed too.
+        app = args[0] if args else None
+        if not isinstance(app, str) or not app or any(ord(c) < 32 for c in app):
+            app = None
+        cmd_exe = _first_arg(args[1] if len(args) > 1 else None)
+        targets = [t for t in (app, cmd_exe) if t]
+        if not targets or not all(_is_allowed(t) for t in targets):
+            blocked = ("process", f"CreateProcess {(app or cmd_exe)!r}")
     elif event == "ctypes.dlopen":
         name = str(args[0] if args else "").lower()
         if any(d in name for d in _NET_DLLS):
