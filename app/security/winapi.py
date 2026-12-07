@@ -368,3 +368,59 @@ def find_processes(name_prefix: str) -> list[int]:
         if img and Path(img).name.lower().startswith(name_prefix.lower()):
             out.append(int(pid))
     return out
+
+
+# ---------------------------------------------------------------- child-process lifetime
+
+_job_handle = None
+
+
+def kill_children_with_me() -> bool:
+    """Put this process in a Job Object with KILL_ON_JOB_CLOSE: every child it
+    starts (ffmpeg for recording/playback/transcription) is ended by Windows the
+    moment this process exits - normally, by Quit, or by a crash."""
+    global _job_handle
+    if not IS_WINDOWS or _job_handle:
+        return bool(_job_handle)
+
+    class IO_COUNTERS(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_ulonglong) for n in ("ReadOperationCount", "WriteOperationCount",
+                    "OtherOperationCount", "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+    class BASIC(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_longlong), ("PerJobUserTimeLimit", ctypes.c_longlong),
+                    ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD)]
+
+    class EXTENDED(ctypes.Structure):
+        _fields_ = [("BasicLimitInformation", BASIC), ("IoInfo", IO_COUNTERS),
+                    ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+    k = _kernel32
+    k.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    k.CreateJobObjectW.restype = wintypes.HANDLE
+    k.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    k.SetInformationJobObject.restype = wintypes.BOOL
+    k.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    k.AssignProcessToJobObject.restype = wintypes.BOOL
+    k.GetCurrentProcess.restype = wintypes.HANDLE
+
+    job = k.CreateJobObjectW(None, None)
+    if not job:
+        return False
+    info = EXTENDED()
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+    info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    JobObjectExtendedLimitInformation = 9
+    if not k.SetInformationJobObject(job, JobObjectExtendedLimitInformation, ctypes.byref(info),
+                                     ctypes.sizeof(info)):
+        k.CloseHandle(job)
+        return False
+    if not k.AssignProcessToJobObject(job, k.GetCurrentProcess()):
+        k.CloseHandle(job)
+        return False
+    _job_handle = job        # kept open for the life of the process; closing it kills the children
+    return True

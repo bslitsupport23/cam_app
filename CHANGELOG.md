@@ -7,7 +7,9 @@
   (after the PIN) instead of only showing a message.
 - If an older version, or a process stuck while exiting, is still running in the background, the app offers to
   close it and start (it checks that the process really is Meeting Recorder before ending it).
-- Quitting now always ends the process completely, so no hidden process keeps the app "running".
+- **Quit really quits**: the tray icon disappears immediately, the process always ends, and every helper
+  process (ffmpeg for recording / playback / transcription) is ended by Windows together with the app - also
+  after a crash (Windows Job Object). A 60 s watchdog guarantees the exit never hangs.
 
 ## 2.1.0 — 2026-12-07
 

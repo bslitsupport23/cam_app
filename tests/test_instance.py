@@ -35,6 +35,27 @@ class InstanceTests(unittest.TestCase):
         name = "MeetingRecorder.Test." + str(os.getpid())
         self.assertIsNone(winapi.open_event(name))
 
+    def test_helper_processes_die_with_the_app(self):
+        import subprocess
+        import textwrap
+        import time
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        code = textwrap.dedent("""
+            import os, sys, subprocess
+            sys.path.insert(0, sys.argv[1])
+            from app.security import winapi
+            assert winapi.kill_children_with_me()
+            child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+            print(child.pid, flush=True)
+            os._exit(0)                      # app quits (or crashes) without stopping its child
+        """)
+        out = subprocess.run([sys.executable, "-c", code, root], capture_output=True, text=True, timeout=60)
+        child_pid = int(out.stdout.strip().splitlines()[-1])
+        deadline = time.time() + 10
+        while time.time() < deadline and winapi.process_image(child_pid):
+            time.sleep(0.2)
+        self.assertIsNone(winapi.process_image(child_pid), "helper process survived the app")
+
     def test_process_lookup(self):
         exe = os.path.basename(sys.executable).lower()
         pids = winapi.find_processes(exe.split(".")[0])

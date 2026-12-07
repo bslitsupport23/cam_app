@@ -181,6 +181,9 @@ def main():
         splash_message(splash, "Starting securely...")
         app.processEvents()
 
+    # every helper process (ffmpeg) ends automatically when the app ends - even after a crash
+    if not winapi.kill_children_with_me():
+        log.warning("could not create job object; helper processes are stopped manually on exit")
     for tool in ("netsh.exe", "icacls.exe", "whoami.exe"):
         guard.allow_executable(winapi.SYSTEM32 / tool)
     guard.allow_startfile_dir(paths.TMP_DIR)
@@ -269,6 +272,17 @@ def main():
 
     code = app.exec()
     show_timer.stop()
+    if window.tray:
+        window.tray.hide()                 # disappears from the tray immediately
+    window.hide()
+    import threading
+
+    def _watchdog():                       # never hang on exit: hard stop after 60 s
+        import time as _t
+        _t.sleep(60)
+        log.error("shutdown took too long - forcing exit")
+        os._exit(1)
+    threading.Thread(target=_watchdog, daemon=True, name="ExitWatchdog").start()
     try:
         state.shutdown()
     except Exception:
