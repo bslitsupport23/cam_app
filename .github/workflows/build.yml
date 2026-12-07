@@ -1,69 +1,79 @@
-name: Build Standalone EXE
+name: Build secure EXE
 
 on:
   push:
-    branches: [ main, master ]
-    tags: [ 'v*' ]
-  workflow_dispatch:  # Allow manual trigger
+    branches: [main, master]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write   # needed only to attach the exe to a tagged release
+
+env:
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: "utf-8"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
 
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 75
 
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v5
 
-    - name: Set up Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: '3.11'
-        cache: 'pip'
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          cache: pip
 
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip setuptools wheel
-        pip install -r requirements.txt
-        pip install pyinstaller
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller pip-audit huggingface_hub
 
-    - name: Create empty models folder
-      run: |
-        mkdir -p models
-        echo "Models folder created (optional - transcription disabled in first .exe)"
+      - name: Vulnerability scan of bundled packages (pip-audit)
+        continue-on-error: true
+        run: pip-audit --progress-spinner off
 
-    - name: Build standalone EXE
-      run: python build_app.py
+      - name: Fetch offline models (build server only)
+        run: python tools/fetch_models.py
 
-    - name: Create release
-      uses: softprops/action-gh-release@v1
-      if: startsWith(github.ref, 'refs/tags/')
-      with:
-        files: dist/MeetingRecorder.exe
-        generate_release_notes: true
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Test-suite (real Windows DPAPI, named pipes, ffmpeg, encryption)
+        run: python -m unittest discover -s tests -t . -v
 
-    - name: Upload artifact (non-tag builds)
-      if: '!startsWith(github.ref, ''refs/tags/'')'
-      uses: actions/upload-artifact@v4
-      with:
-        name: MeetingRecorder-${{ github.run_number }}
-        path: dist/MeetingRecorder.exe
-        retention-days: 30
+      - name: Build single-file exe
+        run: python build_app.py
 
-    - name: Create README for download
-      run: |
-        echo "# MeetingRecorder.exe" > DOWNLOAD_INFO.md
-        echo "" >> DOWNLOAD_INFO.md
-        echo "Built on: $(Get-Date)" >> DOWNLOAD_INFO.md
-        echo "" >> DOWNLOAD_INFO.md
-        echo "✓ Ready to download and use!" >> DOWNLOAD_INFO.md
-        echo "✓ No Python installation needed" >> DOWNLOAD_INFO.md
-        echo "✓ No Visual C++ redistribution needed" >> DOWNLOAD_INFO.md
-        echo "✓ 100% offline" >> DOWNLOAD_INFO.md
-        echo "" >> DOWNLOAD_INFO.md
-        echo "## Quick Start" >> DOWNLOAD_INFO.md
-        echo "1. Download MeetingRecorder.exe" >> DOWNLOAD_INFO.md
-        echo "2. Double-click to run" >> DOWNLOAD_INFO.md
-        echo "3. Grant camera/mic permissions" >> DOWNLOAD_INFO.md
-        echo "4. Done!" >> DOWNLOAD_INFO.md
+      - name: Checksums and dependency list
+        shell: pwsh
+        run: |
+          $h = (Get-FileHash dist/MeetingRecorder.exe -Algorithm SHA256).Hash.ToLower()
+          "$h  MeetingRecorder.exe" | Out-File -Encoding ascii dist/SHA256SUMS.txt
+          pip freeze | Out-File -Encoding ascii dist/build-dependencies.txt
+          Get-Content dist/SHA256SUMS.txt
+
+      - name: Upload artifact
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/upload-artifact@v5
+        with:
+          name: MeetingRecorder-${{ github.run_number }}
+          path: |
+            dist/MeetingRecorder.exe
+            dist/SHA256SUMS.txt
+            dist/build-dependencies.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach to release (tags only)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/MeetingRecorder.exe
+            dist/SHA256SUMS.txt
+            dist/build-dependencies.txt
+          generate_release_notes: true

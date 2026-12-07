@@ -1,87 +1,386 @@
-"""Main window: tabbed UI with Live / Library / Settings."""
+"""Main window: Live / Library / Settings / Security, with PIN lock."""
 from __future__ import annotations
 
 import logging
+import shutil
+import threading
+import time
+from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QAction, QCloseEvent, QIcon
-from PySide6.QtWidgets import (QApplication, QMainWindow, QSystemTrayIcon,
-                               QTabWidget, QMenu, QMessageBox)
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QCloseEvent, QColor, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
+from PySide6.QtWidgets import (QApplication, QDialog, QLabel, QMainWindow, QMenu, QMessageBox, QStyle,
+                               QSystemTrayIcon, QTabWidget)
 
-from .live_tab import LiveTab
+from ..security import winapi
 from .library_tab import LibraryTab
+from .live_tab import LiveTab
+from .lock_dialog import UnlockDialog
+from .security_tab import SecurityTab
 from .settings_tab import SettingsTab
 
 log = logging.getLogger(__name__)
+
+
+def _tray_pixmap(recording: bool, locked: bool = False) -> QPixmap:
+    size = 32
+    pm = QPixmap(size, size)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor("#c0392b") if recording else QColor("#2c7fb8"))
+    p.drawRoundedRect(2, 2, size - 4, size - 4, 6, 6)
+    p.setPen(QColor("#ffffff"))
+    f = p.font()
+    f.setBold(True)
+    f.setPointSize(14 if recording else 16)
+    p.setFont(f)
+    p.drawText(pm.rect(), Qt.AlignmentFlag.AlignCenter, "●" if recording else "M")
+    if locked:
+        p.setBrush(QColor("#222"))
+        p.drawEllipse(18, 18, 13, 13)
+        p.setPen(QColor("#fff"))
+        f.setPointSize(7)
+        p.setFont(f)
+        p.drawText(18, 18, 13, 13, Qt.AlignmentFlag.AlignCenter, "🔒")
+    p.end()
+    return pm
+
+
+class _ActivityFilter(QObject):
+    """Counts any keyboard/mouse input in the app as activity (for auto-lock)."""
+
+    def __init__(self, win):
+        super().__init__()
+        self.win = win
+
+    def eventFilter(self, obj, ev):
+        if ev.type() in (QEvent.Type.KeyPress, QEvent.Type.MouseButtonPress,
+                         QEvent.Type.MouseMove, QEvent.Type.Wheel):
+            self.win.last_activity = time.monotonic()
+        return False
+
+
+class _Sig(QObject):
+    migrated = Signal(int, int)
 
 
 class MainWindow(QMainWindow):
     def __init__(self, app_state):
         super().__init__()
         self.app = app_state
-        self.setWindowTitle("Meeting Recorder")
-        self.resize(1100, 700)
+        self._base_title = "Meeting Recorder"
+        self._was_recording = False
+        self._tray_key = None
+        self._tray_hint_shown = False
+        self.locked = True                  # unlocked explicitly after PIN entry
+        self._unlocking = False
+        self._legacy_checked = False
+        self.last_activity = time.monotonic()
+        self._sig = _Sig()
+        self._sig.migrated.connect(self._migrated)
 
-        # Tabs
+        self.setWindowTitle(self._base_title)
+        self.setWindowIcon(QIcon(_tray_pixmap(False)))
+        self.resize(1120, 740)
+
         self.tabs = QTabWidget()
         self.live_tab = LiveTab(app_state)
         self.library_tab = LibraryTab(app_state)
         self.settings_tab = SettingsTab(app_state, self)
-
-        self.tabs.addTab(self.live_tab, "Live")
-        self.tabs.addTab(self.library_tab, "Library")
-        self.tabs.addTab(self.settings_tab, "Settings")
+        self.security_tab = SecurityTab(app_state, self)
+        st = self.style()
+        self.tabs.addTab(self.live_tab, st.standardIcon(QStyle.StandardPixmap.SP_MediaPlay), "Live")
+        self.tabs.addTab(self.library_tab, st.standardIcon(QStyle.StandardPixmap.SP_DirIcon), "Library")
+        self.tabs.addTab(self.settings_tab, st.standardIcon(QStyle.StandardPixmap.SP_FileDialogDetailedView),
+                         "Settings")
+        self.tabs.addTab(self.security_tab, st.standardIcon(QStyle.StandardPixmap.SP_VistaShield), "Security")
         self.setCentralWidget(self.tabs)
 
-        # System tray
+        self._setup_statusbar()
         self.tray = None
         self._setup_tray()
+        self._setup_shortcuts()
 
-        # Periodic UI refresh
+        self._filter = _ActivityFilter(self)
+        QApplication.instance().installEventFilter(self._filter)
+
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._update)
-        self.timer.start(100)  # 10 Hz
+        self.timer.start(100)
+        self.lock_timer = QTimer(self)
+        self.lock_timer.timeout.connect(self._check_idle)
+        self.lock_timer.start(10_000)
+        self._sb_tick = 0
 
-        # Restore window position
-        if self.app.s["start_minimized"]:
-            self.hide()
+    # ================================================================= locking
+    def lock(self, reason: str = "manual"):
+        if self.locked:
+            return
+        self.locked = True
+        for dlg in self.findChildren(QDialog):
+            if dlg.isVisible() and not isinstance(dlg, UnlockDialog):
+                dlg.reject()
+        self.hide()
+        self.app.audit.append("app_locked", reason=reason)
+        self._refresh_tray()
+        if self.tray and reason == "idle":
+            self.tray.showMessage("Meeting Recorder", "Locked after inactivity. Recording continues.",
+                                  QSystemTrayIcon.MessageIcon.Information, 3000)
 
+    def unlock(self, reason: str = "") -> bool:
+        if not self.locked:
+            return True
+        if self._unlocking:
+            return False
+        self._unlocking = True
+        try:
+            dlg = UnlockDialog(self.app.vault, self.app.audit, None, reason)
+            if dlg.exec() != QDialog.DialogCode.Accepted:
+                return False
+            self.locked = False
+            self.last_activity = time.monotonic()
+            self._refresh_tray()
+            self.schedule_legacy_check()
+            return True
+        finally:
+            self._unlocking = False
+
+    def show_unlocked(self, reason: str = "") -> bool:
+        if not self.unlock(reason):
+            return False
+        self.show()
+        self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.raise_()
+        self.activateWindow()
+        self.apply_capture_block()
+        return True
+
+    def _check_idle(self):
+        mins = int(self.app.s["auto_lock_minutes"])
+        if not self.locked and mins > 0 and time.monotonic() - self.last_activity > mins * 60:
+            self.lock("idle")
+
+    def apply_capture_block(self):
+        try:
+            winapi.exclude_from_capture(int(self.winId()), bool(self.app.s["block_screen_capture"]))
+        except Exception:
+            pass
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if self.locked:                    # never show content while locked
+            QTimer.singleShot(0, self.hide)
+            return
+        self.apply_capture_block()
+
+    def changeEvent(self, e):
+        if e.type() == QEvent.Type.WindowStateChange and self.isMinimized() \
+                and self.app.s["lock_on_hide"] and self.tray is not None:
+            QTimer.singleShot(0, lambda: self.lock("minimised"))
+        super().changeEvent(e)
+
+    # ================================================================= status bar
+    def _setup_statusbar(self):
+        self.sb_state = QLabel("● Idle")
+        self.sb_cam = QLabel("● Cam —")
+        self.sb_mic = QLabel("● Mic —")
+        self.sb_disk = QLabel("● Disk —")
+        self.sb_sec = QLabel("🔒 Encrypted · Offline")
+        self.sb_sec.setStyleSheet("color:#2ecc71;")
+        self.sb_sec.setToolTip("All recordings are encrypted with AES-256. Network access is blocked.")
+        bar = self.statusBar()
+        bar.addWidget(self.sb_state)
+        bar.addPermanentWidget(self.sb_cam)
+        bar.addPermanentWidget(self.sb_mic)
+        bar.addPermanentWidget(self.sb_disk)
+        bar.addPermanentWidget(self.sb_sec)
+
+    def _update_statusbar(self):
+        frame, _ = self.app.cam.latest()
+        fps = getattr(self.app.cam, "fps_measured", 0.0)
+        ok = frame is not None and fps >= 1.0
+        self.sb_cam.setText(f"● Cam {fps:.1f} fps" if ok else "● Cam —")
+        self.sb_cam.setStyleSheet("color:#2ecc71;" if ok else "color:#e74c3c;")
+        mic = getattr(self.app.aud, "stream", None) is not None
+        self.sb_mic.setText(f"● Mic {int(self.app.aud.voice_ratio * 100)}%" if mic else "● Mic —")
+        self.sb_mic.setStyleSheet("color:#2ecc71;" if mic else "color:#e74c3c;")
+        if self._sb_tick % 20 == 0:
+            try:
+                free_gb = shutil.disk_usage(str(self.app.store.root)).free / 1e9
+                self.sb_disk.setText(f"● Disk {free_gb:.1f} GB free")
+                self.sb_disk.setStyleSheet("color:%s;" % ("#e74c3c" if free_gb < 2 else
+                                                          "#f39c12" if free_gb < 10 else "#2ecc71"))
+            except OSError:
+                self.sb_disk.setText("● Disk ?")
+        stn = self.app.sm.state.name
+        colors = {"IDLE": "#888", "WARMING": "#f39c12", "RECORDING": "#e74c3c", "COOLDOWN": "#3498db"}
+        extra = ""
+        if self.app.sm.finalizing:
+            extra = "  · saving…"
+        elif self.app.trans.current:
+            extra = f"  · transcribing {int(self.app.trans.progress * 100)}%"
+        self.sb_state.setText(f"● {stn.capitalize()}{extra}")
+        self.sb_state.setStyleSheet(f"color:{colors.get(stn, '#888')};")
+
+    # ================================================================= tray
     def _setup_tray(self):
         if not QSystemTrayIcon.isSystemTrayAvailable():
             return
-        self.tray = QSystemTrayIcon(QIcon(), self)  # TODO: add icon
+        self.tray = QSystemTrayIcon(QIcon(_tray_pixmap(False, True)), self)
         menu = QMenu()
-        show_action = QAction("Show", self)
-        show_action.triggered.connect(self.show)
-        menu.addAction(show_action)
-        quit_action = QAction("Quit", self)
-        quit_action.triggered.connect(self._quit_app)
-        menu.addAction(quit_action)
+        a_show = QAction("Open (PIN)", self)
+        a_show.triggered.connect(lambda: self.show_unlocked())
+        a_rec = QAction("Start / stop recording (F9)", self)
+        a_rec.triggered.connect(self._tray_toggle)
+        a_lock = QAction("Lock now", self)
+        a_lock.triggered.connect(lambda: self.lock("manual"))
+        a_quit = QAction("Quit", self)
+        a_quit.triggered.connect(self._quit_app)
+        for a in (a_show, a_rec, a_lock):
+            menu.addAction(a)
+        menu.addSeparator()
+        menu.addAction(a_quit)
         self.tray.setContextMenu(menu)
         self.tray.activated.connect(self._tray_clicked)
         self.tray.show()
+        self._refresh_tray()
 
     def _tray_clicked(self, reason):
-        if reason == QSystemTrayIcon.ActivationReason.Trigger:
-            if self.isVisible():
-                self.hide()
+        if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
+            if self.isVisible() and not self.locked:
+                self.hide_to_tray()
             else:
-                self.show()
-                self.activateWindow()
+                self.show_unlocked()
 
+    def _tray_toggle(self):
+        if self.unlock("Unlock to start or stop recording"):
+            self.live_tab.toggle_record()
+
+    def _refresh_tray(self):
+        if self.tray is None:
+            return
+        rec = self.app.sm.is_recording()
+        key = (rec, self.locked)
+        if key == self._tray_key:
+            return
+        self._tray_key = key
+        self.tray.setIcon(QIcon(_tray_pixmap(rec, self.locked)))
+        self.tray.setToolTip("Meeting Recorder - " + ("RECORDING" if rec else "idle") +
+                             (" (locked)" if self.locked else ""))
+
+    def hide_to_tray(self):
+        self.hide()
+        if self.app.s["lock_on_hide"]:
+            self.lock("hidden")
+
+    # ================================================================= shortcuts
+    def _setup_shortcuts(self):
+        def sc(keys, fn):
+            s = QShortcut(QKeySequence(keys), self)
+            s.activated.connect(fn)
+        for i in range(4):
+            sc(f"Ctrl+{i + 1}", lambda i=i: self.tabs.setCurrentIndex(i))
+        sc("Ctrl+,", lambda: self.tabs.setCurrentIndex(2))
+        sc("Ctrl+L", lambda: self.lock("manual"))
+        sc("Ctrl+Q", self._quit_app)
+        sc("Esc", lambda: self.hide_to_tray() if self.tray else None)
+        f9 = QShortcut(QKeySequence("F9"), self)
+        f9.setContext(Qt.ShortcutContext.ApplicationShortcut)
+        f9.activated.connect(lambda: None if self.locked else self.live_tab.toggle_record())
+
+    # ================================================================= periodic
     def _update(self):
-        self.live_tab.update_ui()
+        self._sb_tick += 1
+        if self.isVisible() and not self.locked:
+            self.live_tab.update_ui()
+            self._update_statusbar()
+            if self._sb_tick % 30 == 0:
+                self.library_tab.maybe_refresh()
+        is_rec = self.app.sm.is_recording()
+        if is_rec:
+            d = int(self.app.sm.current_duration())
+            t = f"{d // 3600}:{d % 3600 // 60:02d}:{d % 60:02d}" if d >= 3600 else f"{d // 60:02d}:{d % 60:02d}"
+            self.setWindowTitle(f"● REC {t} - {self._base_title}")
+        elif self._was_recording:
+            self.setWindowTitle(self._base_title)
+        self._was_recording = is_rec
+        self._refresh_tray()
+        if self._sb_tick % 10 == 0:
+            for text in self.app.pop_notices():
+                if self.tray:
+                    self.tray.showMessage("Meeting Recorder", text, QSystemTrayIcon.MessageIcon.Information, 5000)
+                else:
+                    self.statusBar().showMessage(text, 8000)
 
+    # ================================================================= legacy migration
+    def schedule_legacy_check(self):
+        if not self._legacy_checked:
+            self._legacy_checked = True
+            QTimer.singleShot(1500, self.check_legacy)
+
+    def check_legacy(self):
+        old_default = Path.home() / "Videos" / "MeetingRecorder"
+        folders = {old_default, self.app.store.root}
+        found = self.app.store.find_legacy(list(folders))
+        if not found:
+            return
+        r = QMessageBox.question(
+            self, "Unencrypted recordings found",
+            f"{len(found)} recording(s) from the previous version are stored WITHOUT encryption.\n\n"
+            "Encrypt them into the vault now? The unencrypted originals will be securely deleted.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        if r != QMessageBox.StandardButton.Yes:
+            self.app.audit.append("legacy_migration_declined", count=len(found))
+            return
+
+        def work():
+            ok = 0
+            for folder in found:
+                try:
+                    meta = self.app.store.migrate_legacy(folder)
+                    self.app.lib.upsert(meta, str(self.app.store.root))
+                    tr = self.app.store.load_json(meta["id"], "transcript.mrv")
+                    if tr:
+                        self.app.lib.set_transcript(meta["id"], tr.get("full_text", ""), tr.get("language"))
+                    self.app.audit.append("legacy_recording_encrypted", meeting=meta["id"])
+                    ok += 1
+                except Exception as e:
+                    log.error("migration of %s failed: %s", folder.name, e)
+            self._sig.migrated.emit(ok, len(found))
+
+        threading.Thread(target=work, daemon=True, name="Migrate").start()
+        self.statusBar().showMessage("Encrypting old recordings in the background…", 10000)
+
+    def _migrated(self, ok: int, total: int):
+        self.library_tab.refresh()
+        QMessageBox.information(self, "Old recordings",
+                                f"{ok} of {total} old recording(s) were encrypted into the vault."
+                                + ("" if ok == total else "\nSee the log for the ones that failed."))
+
+    # ================================================================= lifecycle
     def closeEvent(self, event: QCloseEvent):
         if self.tray and self.tray.isVisible():
-            self.hide()
             event.ignore()
+            self.hide_to_tray()
+            if not self._tray_hint_shown:
+                self.tray.showMessage("Meeting Recorder",
+                                      "Still running in the tray (auto-record stays on). "
+                                      "Right-click the icon to quit.",
+                                      QSystemTrayIcon.MessageIcon.Information, 4000)
+                self._tray_hint_shown = True
         else:
+            event.ignore()
             self._quit_app()
 
     def _quit_app(self):
-        reply = QMessageBox.question(self, "Quit", "Stop all recordings and quit?",
-                                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-        if reply == QMessageBox.StandardButton.Yes:
-            self.app.shutdown()
-            QApplication.quit()
+        if not self.unlock("Unlock to quit"):
+            return
+        if self.app.sm.is_recording():
+            if QMessageBox.question(self, "Quit", "A recording is in progress. Save it and quit?",
+                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+                                    ) != QMessageBox.StandardButton.Yes:
+                return
+        self.library_tab.flush()
+        QApplication.quit()

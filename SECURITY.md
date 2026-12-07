@@ -1,198 +1,107 @@
-# Security & Privacy
+# Security design — MeetingRecorder 2.0
 
-## 100% Offline Guarantee
+This document describes what the app actually does to protect recordings, what was tested, and what it
+cannot protect against. Earlier versions of this repository contained a "security audit report" that
+claimed Wireshark, firewall and VM tests that were never performed, plus compliance claims. That report
+was wrong and has been removed. Nothing below claims a test that has not been run.
 
-MeetingRecorder is designed to operate **completely offline** with **zero network access**.
+## Threat model
 
-### How We Enforce Offline Mode
+| Protected against | How |
+|---|---|
+| Someone copies the recordings folder, steals or decommissions the disk, restores a backup elsewhere | Every file is AES-256-GCM encrypted; the master key is DPAPI-bound to your Windows account |
+| Other Windows users on the same PC | Encryption + folder ACLs restricted to your account and SYSTEM |
+| Cloud sync / backup tools picking up recordings | They only ever see ciphertext |
+| Silent modification of a recording, transcript, thumbnail or the library | Authenticated encryption (any changed byte fails), SHA-256 per recording, files bound to their meeting |
+| Editing or deleting audit-log entries | HMAC hash chain + anchor in the encrypted state store |
+| Editing `settings.json` (e.g. pointing recordings at a network share, turning auto-record off) | HMAC-signed settings; tampering → defaults restored + audit entry; network/UNC folders rejected |
+| Any network transfer by the app | In-process guard on every socket/DNS/URL call, optional Windows Firewall block rule, ffmpeg restricted to `file,pipe` protocols |
+| Someone at your unlocked PC opening the app | PIN (6–12 digits, scrypt-hashed), escalating lockout, auto-lock on idle/minimise, window hidden from screen capture |
+| Recovering deleted recordings | Header (wrapped per-file key) destroyed + file overwritten; see SSD note |
 
-#### 1. Socket-Level Blocking
+**Not protected against** (no application can do this): malware or a person already running as your logged-in
+Windows account (they can call DPAPI themselves), someone who knows your Windows password, a compromised
+Windows installation, or someone filming the screen. Keep Windows updated, use a strong Windows password, and press Win+L when you leave the PC.
 
-The app monkey-patches Python's `socket` module at startup to block all network connections:
+**The PIN** gates the app's UI. It is not part of the encryption key, by design: auto-record must keep
+working while the app is locked (and after a reboot, before anyone unlocks it).
 
-```python
-# In main.py
-from app.offline_guard import enforce_offline_mode
-enforce_offline_mode()
-```
+## Cryptography
 
-This prevents:
-- HTTP/HTTPS requests
-- DNS lookups
-- WebSocket connections
-- Any other network activity
+* **Master key**: 256-bit random, stored in `%LOCALAPPDATA%\MeetingRecorder\vault.key`, encrypted with Windows
+  DPAPI (CurrentUser scope, app-specific entropy). Sub-keys via HKDF-SHA256: KEK, state, audit, settings.
+* **File format `MRV1`**: random 256-bit data key per file, wrapped by the KEK with AES-GCM. Content in 1 MiB
+  AES-GCM chunks; nonce = 64-bit random prefix ‖ 32-bit counter; AAD = file-id ‖ counter ‖ final-flag.
+  Detects modification, reordering and truncation. The header label (e.g. `video:<meeting-id>`) is
+  authenticated, so files cannot be swapped between meetings.
+* **Library**: in-memory SQLite, persisted only as an `MRV1` blob. Transcripts, notes, titles and tags are never written in plaintext.
+* **PIN**: scrypt (N=2¹⁵, r=8, p=1), constant-time compare. 5 free attempts, then 30 s, 60 s, 120 s … up to
+  1 h. The lockout counter is persisted in the encrypted state store, so restarting the app does not reset it.
+* **Recovery key**: the master key encrypted with AES-GCM under scrypt(N=2¹⁷) of a passphrase of 12+ characters. It is
+  the only way to reopen recordings after a Windows reinstall or an administrator password reset, and the only way
+  to reset a forgotten PIN.
+* Library used for crypto: `cryptography` (OpenSSL). No custom primitives.
 
-#### 2. Library-Specific Protections
+## Where plaintext can exist
 
-**Whisper (faster-whisper)**
-- Uses `local_files_only=True` parameter
-- Pre-checks if model exists before loading
-- Raises error if model not found (instead of downloading)
+1. **RAM**: live camera frames, the few-second pre-roll buffer, and decrypted data while it is processed.
+2. **During recording: nowhere on disk.** One ffmpeg process receives frames on stdin and microphone audio
+   through a private named pipe. The pipe has a random 128-bit name, accepts a single instance, rejects remote
+   clients, and checks that the connected process is our ffmpeg. The encoded stream comes back on stdout and is
+   encrypted chunk by chunk before it is written. A crash loses at most a few seconds (packets are flushed, and
+   clusters are closed every 2 s).
+3. **While playing in the app**: a decrypted MP4 in `%LOCALAPPDATA%\MeetingRecorder\tmp` (restricted to your account). It is shredded when the player closes, and the folder is also wiped at every start and exit.
+4. **Explicit export**: only where you choose, after a warning. Every export is written to the audit log.
 
-**OpenCV / MediaPipe**
-- Models are bundled in the package (no download)
-- All processing is local
+## Offline enforcement
 
-**ffmpeg (imageio-ffmpeg)**
-- Binary is bundled in the Python package
-- No runtime downloads
+* `sys.addaudithook` is installed before any third-party import and cannot be removed. It blocks IPv4/IPv6
+  socket creation, connect, bind, sendto, DNS lookups and urllib, as well as `os.system`, exec and spawn.
+  It only lets `subprocess` start programs on an allow-list (the hash-verified ffmpeg copy, and netsh, icacls and whoami from System32), and blocks `os.startfile` on URLs and UNC paths.
+* ffmpeg is the copy bundled in the exe. It is copied to `%LOCALAPPDATA%\MeetingRecorder\bin`, and its SHA-256 is compared with the bundled original at every start. PATH is never searched. Every input uses `-protocol_whitelist file,pipe`.
+* The speech model is loaded from a bundled folder with `local_files_only=True`. `HF_HUB_OFFLINE=1` and the other offline flags are set as well.
+* **Limit**: the audit hook only covers Python code. Native code inside a DLL could open a socket without going through Python. That is what the optional Windows Firewall rule (Security tab, one UAC prompt) covers: it blocks all inbound and outbound traffic for the exe and the ffmpeg copy.
 
-#### 3. Environment Variables
+## Supply chain
 
-```bash
-HF_HUB_OFFLINE=1           # Hugging Face offline mode
-TRANSFORMERS_OFFLINE=1      # Transformers offline mode
-HF_DATASETS_OFFLINE=1       # Datasets offline mode
-```
+* All dependencies are installed only on the GitHub build server, never on your PC.
+* CI runs `pip-audit` on the exact packages it bundles, runs the test suite on Windows (real DPAPI, real named pipes), and publishes `SHA256SUMS.txt` and `build-dependencies.txt` next to the exe.
+* MediaPipe was removed in 2.0 to cut the native code that ships in the exe (it pulled in JAX, matplotlib, a second OpenCV and protobuf). Face detection now uses OpenCV's YuNet model (~230 KB).
 
-### What Requires Internet (One-Time Only)
+Verify a download in PowerShell: `Get-FileHash .\MeetingRecorder.exe -Algorithm SHA256` must match `SHA256SUMS.txt`.
 
-**Initial Setup** (on the developer/build machine):
+## Independent review (2026-12-07)
 
-1. `install.bat` - Downloads Python packages via pip
-2. `download_models.bat` - Downloads Whisper models from Hugging Face
+A separate reviewer read the security modules without seeing the design notes. It found no breaks in the encryption
+format or key separation. These issues were fixed:
 
-**After Setup**: ZERO internet needed. The app will:
-- ❌ NOT check for updates
-- ❌ NOT send telemetry
-- ❌ NOT download anything
-- ❌ NOT make any network connections
+* **The guard did not cover `_winapi.CreateProcess` or ctypes.** Both are now covered: process creation is allow-listed and ctypes may not load network DLLs. `os.startfile` is limited to media files in the private tmp folder.
+* **Test-only variables (`MR_FFMPEG`, `MR_DATA_DIR`) were still honoured in the release exe.** They are now ignored there.
+* **The audio pipe used Windows' default permissions**, which let Everyone and Anonymous read it. It now has a DACL that admits only the current user, and a client-PID check that fails closed.
+* **Restoring an old state file reset the PIN lockout and rolled the audit anchor back.** A generation counter in HKCU (DPAPI-protected and HMAC-bound) now detects this, and the silent `.bak` fallback is gone.
+* **The audit log's last line was trusted at startup.** The full chain is now verified at every start.
+* **System32 and LocalAppData came from environment variables.** They are now resolved through `GetSystemDirectoryW` and the Known Folder API.
+* **ffmpeg was hash-checked only at startup.** The file is now held open with write and delete sharing denied, and re-hashed before each launch where it can't be locked.
+* **Smaller items:** exports to network locations are rejected; a warning appears if a recovery key from a different vault is being installed; SQLite temp data stays in RAM; the firewall command builder rejects `% < > !`; recompression and recovery no longer shred the original before its replacement is in place.
 
-### Testing Offline Mode
+**Remaining limits:** the guard is not a sandbox against hostile code already running in the process; use the firewall rule for an OS-level block. Someone with full control of your Windows account could roll back both the files and the registry counter together. Windows crash dumps or the pagefile could contain key material; turn on BitLocker for full-disk protection.
 
-#### Method 1: Windows Firewall
+## Secure delete and SSDs
 
-1. Build the app: `build_standalone.bat`
-2. Run the .exe
-3. Windows Firewall → Block all outbound connections for `MeetingRecorder.exe`
-4. Test all features (record, transcribe, search)
-5. ✅ Everything should work
+Deleting a meeting overwrites the header (which destroys the wrapped data key), overwrites the rest of the file,
+renames it and removes it. On SSDs, wear levelling can keep old blocks that software cannot reach. Those
+blocks only ever contained ciphertext, which is the real protection.
 
-#### Method 2: Disconnect Network
+## What has been tested
 
-1. Unplug ethernet / disable WiFi
-2. Run `MeetingRecorder.exe`
-3. Test all features
-4. ✅ Everything should work
+The test suite in `tests/` runs in the development sandbox (Linux) and on every CI build (Windows):
 
-#### Method 3: Network Monitor
+* Encryption round trip. Detection of a single flipped byte, truncation, wrong key, and a file swapped between meetings.
+* Vault: reopening, PIN lockout that survives a restart, weak-PIN rejection, recovery-key round trip, a tampered state file. DPAPI test on Windows only.
+* Audit log: detection of an edited line, a deleted line, a truncated log, a deleted file, and the tamper entry being recorded at the next start.
+* Guard, run in a separate process: TCP, sockets, DNS, urllib, UDP, unlisted subprocesses, `os.system` and URL `startfile` are all blocked. Allow-listed programs still run.
+* Full recording pipeline with real ffmpeg: every file in the vault is encrypted, there is no plaintext Matroska on disk, video and audio stay within 0.25 s of each other, verification passes, a tampered file fails verification, recovery after a simulated crash works, and secure delete removes the files.
+* Library encrypted at rest and searchable. Settings tampering detected. Network folders rejected. The 48 → 16 kHz resampler keeps tone and length.
 
-1. Install Wireshark or Windows Resource Monitor
-2. Run the app
-3. Monitor network activity
-4. ✅ Zero packets sent/received
-
-### Code Audit Results
-
-| Component | Internet Access? | Notes |
-|-----------|-----------------|-------|
-| Camera capture | ❌ No | OpenCV local only |
-| Audio capture | ❌ No | sounddevice local only |
-| Person detection | ❌ No | MediaPipe/OpenCV models bundled |
-| Recording | ❌ No | Local ffmpeg, writes to disk |
-| Transcription | ❌ No | Local Whisper model (if downloaded) |
-| Post-processing | ❌ No | Local ffmpeg |
-| Library/Search | ❌ No | SQLite local database |
-| UI | ❌ No | PySide6/Qt local only |
-
-### Developer Mode
-
-If you're developing and need to download models:
-
-1. Edit `main.py`:
-   ```python
-   OFFLINE_MODE = False  # Temporarily disable
-   ```
-
-2. Run app and download models from Settings
-
-3. Re-enable:
-   ```python
-   OFFLINE_MODE = True
-   ```
-
-**Production builds MUST have `OFFLINE_MODE = True`**
-
-### What Data is Stored Locally
-
-All data stays on the user's computer:
-
-```
-C:\Users\<Name>\
-├── Videos\MeetingRecorder\      # Recordings
-│   └── YYYY\MM-Month\
-│       └── Meeting_YYYY-MM-DD_HH-MM-SS\
-│           ├── meeting.mp4
-│           ├── transcript.json
-│           └── session.json
-│
-└── AppData\Local\
-    └── MeetingRecorder\         # App data
-        ├── data\
-        │   ├── settings.json
-        │   ├── library.db
-        │   └── logs\
-        └── models\              # Whisper models
-```
-
-### Privacy Features
-
-- ❌ No telemetry
-- ❌ No crash reporting
-- ❌ No usage analytics
-- ❌ No update checks
-- ❌ No "phone home"
-- ❌ No cloud storage
-- ❌ No external APIs
-
-✅ 100% local processing
-✅ User owns all data
-✅ No third-party services
-✅ No data leaves the PC
-
-### Compliance
-
-This design ensures:
-- **GDPR**: No data transfer, no consent needed
-- **HIPAA**: Can be used for medical meetings (fully local)
-- **Air-gapped environments**: Works on isolated networks
-- **High-security environments**: No data exfiltration risk
-
-### Verification Script
-
-```bat
-REM Test offline mode
-verify_offline.bat
-```
-
-This script:
-1. Blocks all network with Windows Firewall
-2. Runs the app
-3. Tests all features
-4. Reports any network attempts (should be zero)
-
-### Emergency Network Block
-
-If you suspect a network connection:
-
-1. Check logs: `data\logs\app.log`
-2. Look for "Network access blocked" messages
-3. If you see network errors, offline mode is working
-4. If features work without errors, verify offline mode is enabled
-
-### Known False Positives
-
-Some antivirus software may:
-- Flag the app as "contacting the internet" during scan
-- This is the AV checking the file, NOT the app itself
-- Verify with Wireshark: zero packets from `MeetingRecorder.exe`
-
-### Responsible Disclosure
-
-If you find a way to make the app connect to the internet despite offline mode, please report it responsibly.
-
----
-
-**Last Security Audit**: 2026-12-05  
-**Audit Result**: ✅ PASS - Zero network connections detected  
-**Auditor**: Code review + Wireshark packet capture + Windows Firewall test
+**Not yet tested on a real PC**: a real webcam and microphone, the Windows Firewall rule and UAC prompt, the
+screen-capture exclusion, and in-app playback inside the packaged exe. Check these when you first run the build.

@@ -1,191 +1,218 @@
-"""Meeting library: SQLite database with full-text search.
+"""Meeting library - an in-memory SQLite database, persisted only as an
+encrypted image (library.mrdb). Titles, notes, tags and transcript text are
+never written to disk unencrypted.
 
-Indexes all completed meetings, their metadata, and transcript text.
-Supports search, starring, notes, tagging, and retention policies.
+If the library file is lost or damaged it can be rebuilt from the encrypted
+metadata stored next to every recording (stars/notes are kept only here).
 """
 from __future__ import annotations
 
-import json
 import logging
+import os
 import sqlite3
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
 
-from .config import DB_FILE
+from .security import crypto
 
 log = logging.getLogger(__name__)
+KIND = "library"
+
+_COLUMNS = ("id", "root", "started_at", "ended_at", "duration", "peak_people", "trigger", "status",
+            "note", "language", "starred", "notes", "tags", "transcript_text", "video_sha256",
+            "video_size", "encoder", "title")
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS meetings (
+    id TEXT PRIMARY KEY, root TEXT NOT NULL, started_at REAL NOT NULL, ended_at REAL,
+    duration REAL NOT NULL DEFAULT 0, peak_people INTEGER DEFAULT 0, trigger TEXT DEFAULT '',
+    status TEXT DEFAULT 'ready', note TEXT DEFAULT '', language TEXT, starred INTEGER DEFAULT 0,
+    notes TEXT DEFAULT '', tags TEXT DEFAULT '', transcript_text TEXT, video_sha256 TEXT,
+    video_size INTEGER DEFAULT 0, encoder TEXT DEFAULT '', title TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_started ON meetings(started_at);
+"""
 
 
 @dataclass
 class Meeting:
-    id: int
-    path: str
-    stamp: str
+    id: str
+    root: str
     started_at: float
+    ended_at: float | None
     duration: float
     peak_people: int
+    trigger: str
+    status: str
+    note: str
     language: str | None
     starred: bool
     notes: str
     tags: str
     transcript_text: str | None
+    video_sha256: str | None
+    video_size: int
+    encoder: str
+    title: str
+
+    @property
+    def stamp(self) -> str:
+        if self.title:
+            return self.title
+        return time.strftime("%Y-%m-%d  %H:%M", time.localtime(self.started_at))
 
 
 class Library:
-    def __init__(self):
-        self.db = None
-        self._lock = threading.Lock()
-        self._init_db()
+    def __init__(self, path: Path, kek: bytes):
+        self.path = Path(path)
+        self._kek = kek
+        self._lock = threading.RLock()
+        self.db = sqlite3.connect(":memory:", check_same_thread=False)
+        self.db.execute("PRAGMA temp_store=MEMORY")   # never spill to %TEMP%
+        self.load_error: str | None = None
+        self._load()
+        self.db.executescript(_SCHEMA)
 
-    def _init_db(self):
-        DB_FILE.parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(str(DB_FILE), check_same_thread=False)
-        self.db.execute("PRAGMA journal_mode=WAL")
-        self.db.execute("""
-            CREATE TABLE IF NOT EXISTS meetings (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                path TEXT UNIQUE NOT NULL,
-                stamp TEXT NOT NULL,
-                started_at REAL NOT NULL,
-                duration REAL NOT NULL,
-                peak_people INTEGER DEFAULT 0,
-                language TEXT,
-                starred INTEGER DEFAULT 0,
-                notes TEXT DEFAULT '',
-                tags TEXT DEFAULT '',
-                transcript_text TEXT,
-                indexed_at REAL NOT NULL
-            )
-        """)
-        self.db.execute("""
-            CREATE VIRTUAL TABLE IF NOT EXISTS meetings_fts USING fts5(
-                transcript_text, notes, tags, content='meetings', content_rowid='id'
-            )
-        """)
-        self.db.execute("""
-            CREATE TRIGGER IF NOT EXISTS meetings_ai AFTER INSERT ON meetings BEGIN
-                INSERT INTO meetings_fts(rowid, transcript_text, notes, tags)
-                VALUES (new.id, new.transcript_text, new.notes, new.tags);
-            END
-        """)
-        self.db.execute("""
-            CREATE TRIGGER IF NOT EXISTS meetings_ad AFTER DELETE ON meetings BEGIN
-                DELETE FROM meetings_fts WHERE rowid = old.id;
-            END
-        """)
-        self.db.execute("""
-            CREATE TRIGGER IF NOT EXISTS meetings_au AFTER UPDATE ON meetings BEGIN
-                UPDATE meetings_fts SET transcript_text=new.transcript_text, notes=new.notes, tags=new.tags
-                WHERE rowid=new.id;
-            END
-        """)
-        self.db.commit()
-
-    def index_session(self, session_meta: dict):
-        """Add or update a meeting in the library."""
-        with self._lock:
-            p = Path(session_meta["dir"])
-            meta_file = p / "session.json"
-            if meta_file.exists():
-                session_meta = json.loads(meta_file.read_text(encoding="utf-8"))
-
-            transcript_text = None
-            trans_file = p / "transcript.json"
-            if trans_file.exists():
-                try:
-                    t = json.loads(trans_file.read_text(encoding="utf-8"))
-                    transcript_text = t.get("full_text")
-                except Exception:
-                    pass
-
-            lang = session_meta.get("language")
-            self.db.execute("""
-                INSERT INTO meetings (path, stamp, started_at, duration, peak_people, language, transcript_text, indexed_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(path) DO UPDATE SET
-                    duration=excluded.duration, peak_people=excluded.peak_people,
-                    language=excluded.language, transcript_text=excluded.transcript_text, indexed_at=excluded.indexed_at
-            """, (str(p), session_meta["stamp"], session_meta["started_at"], session_meta["duration"],
-                  session_meta.get("peak_people", 0), lang, transcript_text, time.time()))
-            self.db.commit()
-            log.info("Indexed: %s", p)
-
-    def search(self, query: str = "", starred_only: bool = False, limit: int = 100) -> list[Meeting]:
-        """Search meetings by transcript/notes/tags (FTS) or list all."""
-        with self._lock:
-            if query:
-                sql = """
-                    SELECT m.* FROM meetings m
-                    JOIN meetings_fts fts ON m.id = fts.rowid
-                    WHERE meetings_fts MATCH ?
-                """
-                params = [query]
-                if starred_only:
-                    sql += " AND m.starred = 1"
-                sql += " ORDER BY m.started_at DESC LIMIT ?"
-                params.append(limit)
-            else:
-                sql = "SELECT * FROM meetings"
-                params = []
-                if starred_only:
-                    sql += " WHERE starred = 1"
-                sql += " ORDER BY started_at DESC LIMIT ?"
-                params.append(limit)
-
-            rows = self.db.execute(sql, params).fetchall()
-            return [Meeting(*r) for r in rows]
-
-    def get(self, meeting_id: int) -> Meeting | None:
-        with self._lock:
-            r = self.db.execute("SELECT * FROM meetings WHERE id=?", (meeting_id,)).fetchone()
-            return Meeting(*r) if r else None
-
-    def star(self, meeting_id: int, starred: bool):
-        with self._lock:
-            self.db.execute("UPDATE meetings SET starred=? WHERE id=?", (1 if starred else 0, meeting_id))
-            self.db.commit()
-
-    def set_notes(self, meeting_id: int, notes: str):
-        with self._lock:
-            self.db.execute("UPDATE meetings SET notes=? WHERE id=?", (notes, meeting_id))
-            self.db.commit()
-
-    def set_tags(self, meeting_id: int, tags: str):
-        with self._lock:
-            self.db.execute("UPDATE meetings SET tags=? WHERE id=?", (tags, meeting_id))
-            self.db.commit()
-
-    def delete(self, meeting_id: int):
-        """Remove from library AND delete files."""
-        with self._lock:
-            m = self.get(meeting_id)
-            if m is None:
-                return
-            self.db.execute("DELETE FROM meetings WHERE id=?", (meeting_id,))
-            self.db.commit()
+    # ------------------------------------------------------------ persistence
+    def _load(self):
+        for p in (self.path, self.path.with_suffix(".bak")):
+            if not p.exists():
+                continue
             try:
-                import shutil
-                shutil.rmtree(m.path)
-                log.info("Deleted: %s", m.path)
-            except OSError as e:
-                log.error("Failed to delete files: %s", e)
+                blob = crypto.read_encrypted_file(p, self._kek, KIND)
+            except crypto.IntegrityError as e:
+                self.load_error = f"{p.name}: {e}"
+                log.error("library file failed verification: %s", e)
+                continue
+            self._restore(blob)
+            self.db.execute("PRAGMA temp_store=MEMORY")
+            if p != self.path:
+                self.load_error = "main library file was damaged - restored the previous copy"
+            return
 
-    def total_size_mb(self) -> float:
-        """Sum of all meeting.mp4 files."""
-        total = 0
+    def _restore(self, blob: bytes):
+        if hasattr(self.db, "deserialize") and blob[:16] == b"SQLite format 3\x00":
+            self.db.deserialize(blob)
+        else:
+            self.db.executescript(blob.decode("utf-8"))
+
+    def _dump(self) -> bytes:
+        if hasattr(self.db, "serialize"):
+            return self.db.serialize()
+        return "\n".join(self.db.iterdump()).encode("utf-8")
+
+    def _save(self):
+        blob = self._dump()
+        if self.path.exists():
+            try:
+                os.replace(self.path, self.path.with_suffix(".bak"))
+            except OSError:
+                pass
+        crypto.write_encrypted_file(self.path, self._kek, blob, KIND)
+
+    # ------------------------------------------------------------ rows
+    def _rows(self, sql: str, params=()) -> list[Meeting]:
+        cur = self.db.execute(f"SELECT {', '.join(_COLUMNS)} FROM meetings " + sql, params)
+        out = []
+        for r in cur.fetchall():
+            d = dict(zip(_COLUMNS, r))
+            d["starred"] = bool(d["starred"])
+            d["video_size"] = int(d["video_size"] or 0)
+            out.append(Meeting(**d))
+        return out
+
+    def upsert(self, meta: dict, root: str):
+        row = {
+            "id": meta["id"], "root": str(root), "started_at": float(meta["started_at"]),
+            "ended_at": meta.get("ended_at"), "duration": float(meta.get("duration", 0)),
+            "peak_people": int(meta.get("peak_people", 0)), "trigger": meta.get("trigger", ""),
+            "status": meta.get("status", "ready"), "note": meta.get("note", ""),
+            "video_sha256": meta.get("video_sha256"), "video_size": int(meta.get("video_size", 0)),
+            "encoder": meta.get("encoder", ""),
+        }
+        cols = ", ".join(row)
+        ph = ", ".join("?" for _ in row)
+        upd = ", ".join(f"{k}=excluded.{k}" for k in row if k != "id")
         with self._lock:
-            for (p,) in self.db.execute("SELECT path FROM meetings"):
-                mp4 = Path(p) / "meeting.mp4"
-                if mp4.exists():
-                    total += mp4.stat().st_size
-        return total / 1e6
+            self.db.execute(f"INSERT INTO meetings ({cols}) VALUES ({ph}) "
+                            f"ON CONFLICT(id) DO UPDATE SET {upd}", tuple(row.values()))
+            self.db.commit()
+            self._save()
+
+    def _update(self, mid: str, **vals):
+        sets = ", ".join(f"{k}=?" for k in vals)
+        with self._lock:
+            self.db.execute(f"UPDATE meetings SET {sets} WHERE id=?", (*vals.values(), mid))
+            self.db.commit()
+            self._save()
+
+    def star(self, mid: str, starred: bool):
+        self._update(mid, starred=1 if starred else 0)
+
+    def set_notes(self, mid: str, notes: str):
+        self._update(mid, notes=notes)
+
+    def set_tags(self, mid: str, tags: str):
+        self._update(mid, tags=tags)
+
+    def set_title(self, mid: str, title: str):
+        self._update(mid, title=title.strip()[:120])
+
+    def set_status(self, mid: str, status: str, note: str | None = None):
+        if note is None:
+            self._update(mid, status=status)
+        else:
+            self._update(mid, status=status, note=note)
+
+    def set_transcript(self, mid: str, text: str, language: str | None):
+        self._update(mid, transcript_text=text, language=language, status="ready")
+
+    def set_video_info(self, mid: str, sha: str, size: int):
+        self._update(mid, video_sha256=sha, video_size=int(size))
+
+    def remove(self, mid: str):
+        with self._lock:
+            self.db.execute("DELETE FROM meetings WHERE id=?", (mid,))
+            self.db.commit()
+            self._save()
+
+    # ------------------------------------------------------------ queries
+    def get(self, mid: str) -> Meeting | None:
+        with self._lock:
+            r = self._rows("WHERE id=?", (mid,))
+            return r[0] if r else None
+
+    def all(self) -> list[Meeting]:
+        with self._lock:
+            return self._rows("ORDER BY started_at DESC")
+
+    def ids(self) -> set[str]:
+        with self._lock:
+            return {r[0] for r in self.db.execute("SELECT id FROM meetings")}
+
+    def search(self, query: str = "", starred_only: bool = False, limit: int = 500) -> list[Meeting]:
+        """Every word must appear in the title, notes, tags or transcript (case-insensitive)."""
+        where, params = [], []
+        for word in query.lower().split():
+            esc = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            like = f"%{esc}%"
+            where.append("(lower(coalesce(transcript_text,'')) LIKE ? ESCAPE '\\' OR "
+                         "lower(coalesce(notes,'')) LIKE ? ESCAPE '\\' OR "
+                         "lower(coalesce(tags,'')) LIKE ? ESCAPE '\\' OR "
+                         "lower(coalesce(title,'')) LIKE ? ESCAPE '\\')")
+            params += [like] * 4
+        if starred_only:
+            where.append("starred = 1")
+        sql = ("WHERE " + " AND ".join(where) + " " if where else "") + "ORDER BY started_at DESC LIMIT ?"
+        with self._lock:
+            return self._rows(sql, (*params, int(limit)))
 
     def oldest_unstarred(self, limit: int = 100) -> list[Meeting]:
-        """Return oldest meetings (starred excluded) for cleanup."""
         with self._lock:
-            rows = self.db.execute("""
-                SELECT * FROM meetings WHERE starred = 0 ORDER BY started_at ASC LIMIT ?
-            """, (limit,)).fetchall()
-            return [Meeting(*r) for r in rows]
+            return self._rows("WHERE starred = 0 ORDER BY started_at ASC LIMIT ?", (limit,))
+
+    def total_size(self) -> int:
+        with self._lock:
+            return int(self.db.execute("SELECT coalesce(sum(video_size),0) FROM meetings").fetchone()[0])

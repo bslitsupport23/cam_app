@@ -1,61 +1,58 @@
-"""Simple PyInstaller build script - cross-platform compatible."""
-import subprocess
-import sys
+"""Build the single-file MeetingRecorder.exe (run on the build server)."""
+from __future__ import annotations
+
+import importlib.util
 import os
+import shutil
+import sys
+from pathlib import Path
 
-def build_exe():
-    """Build standalone MeetingRecorder.exe"""
+ROOT = Path(__file__).resolve().parent
 
-    print("=" * 60)
-    print("Building MeetingRecorder.exe")
-    print("=" * 60)
-    print()
 
-    # PyInstaller arguments
+def have(mod: str) -> bool:
+    return importlib.util.find_spec(mod) is not None
+
+
+def main() -> int:
     args = [
-        'pyinstaller',
-        '--clean',
-        '--noconfirm',
-        '--name=MeetingRecorder',
-        '--windowed',
-        '--onefile',
-        '--add-data=models;models',
-        '--hidden-import=cv2',
-        '--hidden-import=numpy',
-        '--hidden-import=PySide6.QtCore',
-        '--hidden-import=PySide6.QtGui',
-        '--hidden-import=PySide6.QtWidgets',
-        '--hidden-import=sounddevice',
-        '--hidden-import=soundfile',
-        '--hidden-import=mediapipe',
-        '--hidden-import=webrtcvad',
-        'main.py'
+        "--clean", "--noconfirm", "--onefile", "--windowed",
+        "--name", "MeetingRecorder",
+        "--hidden-import", "PySide6.QtMultimedia",
+        "--hidden-import", "PySide6.QtMultimediaWidgets",
+        # never needed, keep the attack surface and size down
+        "--exclude-module", "tkinter", "--exclude-module", "matplotlib",
+        "--exclude-module", "IPython", "--exclude-module", "pytest",
+        "--exclude-module", "PySide6.QtWebEngineCore",
     ]
-
-    print("Running PyInstaller...")
-    print(" ".join(args))
-    print()
-
-    result = subprocess.run(args, cwd=os.getcwd())
-
-    if result.returncode != 0:
-        print("\nERROR: Build failed!")
-        sys.exit(1)
-
-    # Check if .exe was created
-    exe_path = os.path.join('dist', 'MeetingRecorder.exe')
-    if os.path.exists(exe_path):
-        size_mb = os.path.getsize(exe_path) / (1024 * 1024)
-        print()
-        print("=" * 60)
-        print("SUCCESS!")
-        print("=" * 60)
-        print(f"MeetingRecorder.exe created: {size_mb:.1f} MB")
-        print(f"Location: {os.path.abspath(exe_path)}")
-        return 0
+    for pkg, how in (("imageio_ffmpeg", "--collect-data"), ("faster_whisper", "--collect-all"),
+                     ("ctranslate2", "--collect-binaries"), ("onnxruntime", "--collect-binaries"),
+                     ("webrtcvad", "--hidden-import"), ("sounddevice", "--collect-binaries")):
+        if have(pkg):
+            args += [how, pkg]
+        else:
+            print(f"[build] note: {pkg} not installed - skipped")
+    models = ROOT / "models"
+    if models.exists() and any(p.is_file() for p in models.rglob("*")):
+        args += ["--add-data", f"{models}{os.pathsep}models"]
+        print("[build] bundling offline models")
     else:
-        print("\nERROR: .exe not found after build!")
-        sys.exit(1)
+        print("[build] WARNING: no models folder - transcription will be unavailable")
+    args.append(str(ROOT / "main.py"))
 
-if __name__ == '__main__':
-    sys.exit(build_exe())
+    for d in ("build", "dist"):
+        shutil.rmtree(ROOT / d, ignore_errors=True)
+    print("[build] pyinstaller " + " ".join(args))
+    import PyInstaller.__main__
+    PyInstaller.__main__.run(args)
+
+    exe = ROOT / "dist" / ("MeetingRecorder.exe" if os.name == "nt" else "MeetingRecorder")
+    if not exe.exists():
+        print("[build] ERROR: exe was not produced")
+        return 1
+    print(f"[build] OK {exe.name} {exe.stat().st_size / 1e6:.0f} MB")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

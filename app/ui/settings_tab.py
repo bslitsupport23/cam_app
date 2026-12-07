@@ -1,9 +1,44 @@
 """Settings tab: all configuration options grouped logically."""
 from __future__ import annotations
 
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QFormLayout, QSpinBox,
-                               QDoubleSpinBox, QCheckBox, QComboBox, QPushButton,
-                               QLineEdit, QFileDialog, QGroupBox, QScrollArea, QMessageBox)
+import os
+from copy import deepcopy
+
+from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
+                               QSpinBox, QDoubleSpinBox, QCheckBox, QComboBox,
+                               QPushButton, QLineEdit, QFileDialog, QGroupBox,
+                               QScrollArea, QMessageBox, QApplication)
+
+from ..config import DEFAULTS, recordings_dir_problem
+from ..transcribe import available_models
+
+
+WHISPER_MODEL_HINTS = {
+    "tiny":     "tiny (~75 MB — fastest, OK quality)",
+    "base":     "base (~140 MB — fast, good balance)",
+    "small":    "small (~460 MB — recommended)",
+    "medium":   "medium (~1.4 GB — high accuracy, slow)",
+    "large-v3": "large-v3 (~2.9 GB — best, very slow on CPU)",
+}
+
+TOOLTIPS = {
+    "video_crf": "Quality: 18 = visually lossless, 23 = default, 32 = small file",
+    "live_preset": "CPU encoder speed (only used when no GPU encoder is found). Faster = less CPU, bigger files",
+    "vad_aggressiveness": "0 = permissive (catches more), 3 = strict (fewer false positives)",
+    "noise_reduction_strength": "0 = off, 1 = heavy denoise; 0.85 is a good default",
+    "framing_smoothness": "Lower = snappier camera moves, higher = calmer",
+    "framing_max_zoom": "Maximum digital zoom (2.0 = 2× in)",
+    "camera_backend": "dshow = DirectShow (most webcams), msmf = Media Foundation, any = auto",
+    "preroll_seconds": "Seconds of buffered video kept before the trigger (never miss the first words)",
+    "start_after_seconds": "Activity must persist this long before auto-record starts",
+    "stop_after_idle_minutes": "No activity for this long → stop recording",
+    "min_meeting_seconds": "Meetings shorter than this are discarded",
+    "compress_after_days": "Re-encode to smaller file after N days (0 = never)",
+    "delete_after_days": "Auto-delete meetings older than N days (0 = never)",
+    "max_storage_gb": "Delete oldest when total exceeds this (0 = no limit)",
+    "whisper_model": "Bigger model = better transcript, slower, more disk",
+    "theme": "Light / dark / follow system (changes apply instantly)",
+}
 
 
 class SettingsTab(QWidget):
@@ -11,7 +46,7 @@ class SettingsTab(QWidget):
         super().__init__()
         self.app = app_state
         self.parent_win = parent
-        self.controls = {}
+        self.controls: dict = {}
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -48,7 +83,7 @@ class SettingsTab(QWidget):
         det_box = QGroupBox("Detection & Auto-Recording")
         det_layout = QFormLayout()
         self._add_check(det_layout, "auto_record", "Auto-Record (Enable Detection)")
-        self._add_combo(det_layout, "detector", "Detector", ["auto", "mediapipe", "opencv"])
+        self._add_combo(det_layout, "detector", "Detector", ["auto", "yunet", "opencv"])
         self._add_spin(det_layout, "min_people", "Min People to Trigger", 1, 10)
         self._add_check(det_layout, "require_voice", "Require Voice Activity")
         self._add_spin(det_layout, "start_after_seconds", "Start After (seconds)", 1, 60)
@@ -69,21 +104,21 @@ class SettingsTab(QWidget):
         layout.addWidget(frame_box)
 
         # Output
-        out_box = QGroupBox("Output")
+        out_box = QGroupBox("Output (always encrypted)")
         out_layout = QFormLayout()
         path_row = QWidget()
-        path_layout = QVBoxLayout()
+        path_layout = QHBoxLayout()
         path_layout.setContentsMargins(0, 0, 0, 0)
         self.txt_recordings_dir = QLineEdit(self.app.s["recordings_dir"])
-        btn_browse = QPushButton("Browse...")
+        btn_browse = QPushButton("Browse…")
         btn_browse.clicked.connect(self._browse_folder)
         path_layout.addWidget(self.txt_recordings_dir)
         path_layout.addWidget(btn_browse)
         path_row.setLayout(path_layout)
         out_layout.addRow("Recordings Folder:", path_row)
-        self._add_spin(out_layout, "video_crf", "Video CRF (lower=better)", 18, 32)
-        self._add_combo(out_layout, "video_preset", "Video Preset", ["ultrafast", "veryfast", "fast", "medium", "slow"])
-        self._add_check(out_layout, "keep_raw_files", "Keep Raw Files")
+        self._add_spin(out_layout, "video_crf", "Video quality (CRF, lower = better)", 18, 32)
+        self._add_combo(out_layout, "live_preset", "CPU encoder speed",
+                        ["ultrafast", "superfast", "veryfast", "faster", "fast"])
         out_box.setLayout(out_layout)
         layout.addWidget(out_box)
 
@@ -91,9 +126,14 @@ class SettingsTab(QWidget):
         trans_box = QGroupBox("Transcription (Whisper)")
         trans_layout = QFormLayout()
         self._add_check(trans_layout, "transcribe", "Enable Transcription")
-        self._add_combo(trans_layout, "whisper_model", "Model", ["tiny", "base", "small", "medium", "large-v3"])
+        have = set(available_models())
+        self._add_combo(trans_layout, "whisper_model", "Model",
+                        list(WHISPER_MODEL_HINTS.keys()),
+                        display=[v + ("" if k in have else "  - not included in this build")
+                                 for k, v in WHISPER_MODEL_HINTS.items()])
         self._add_combo(trans_layout, "whisper_language", "Language", ["auto", "en", "hi"])
         self._add_combo(trans_layout, "whisper_device", "Device", ["auto", "cpu", "cuda"])
+        self._add_check(trans_layout, "keep_speech_track", "Keep the encrypted speech track after transcribing")
         trans_box.setLayout(trans_layout)
         layout.addWidget(trans_box)
 
@@ -111,29 +151,49 @@ class SettingsTab(QWidget):
         # App
         app_box = QGroupBox("Application")
         app_layout = QFormLayout()
+        self._add_combo(app_layout, "theme", "Theme", ["system", "light", "dark"])
         self._add_check(app_layout, "start_minimized", "Start Minimized")
         self._add_check(app_layout, "start_with_windows", "Start with Windows")
         app_box.setLayout(app_layout)
         layout.addWidget(app_box)
 
-        # Save button
-        btn_save = QPushButton("Save Settings")
-        btn_save.clicked.connect(self._save)
-        layout.addWidget(btn_save)
-
         layout.addStretch()
         content.setLayout(layout)
         scroll.setWidget(content)
 
+        # Sticky footer (outside scroll area)
+        footer = QHBoxLayout()
+        btn_reset = QPushButton("Reset to Defaults")
+        btn_reset.clicked.connect(self._reset_defaults)
+        btn_save = QPushButton("Save Settings")
+        btn_save.setStyleSheet(
+            "QPushButton{background:#0a84ff;color:white;padding:8px 18px;"
+            "border:none;border-radius:5px;font-weight:600;}"
+            "QPushButton:hover{background:#0969d9;}"
+        )
+        btn_save.clicked.connect(self._save)
+        footer.addWidget(btn_reset)
+        footer.addStretch()
+        footer.addWidget(btn_save)
+
         main_layout = QVBoxLayout()
         main_layout.addWidget(scroll)
+        main_layout.addLayout(footer)
         self.setLayout(main_layout)
+
+    # ----------------- control helpers -----------------
+
+    def _apply_tooltip(self, key, widget):
+        tip = TOOLTIPS.get(key)
+        if tip:
+            widget.setToolTip(tip)
 
     def _add_spin(self, layout, key, label, min_val, max_val, step=1):
         w = QSpinBox()
         w.setRange(min_val, max_val)
         w.setSingleStep(step)
         w.setValue(int(self.app.s[key]))
+        self._apply_tooltip(key, w)
         self.controls[key] = w
         layout.addRow(label + ":", w)
 
@@ -142,26 +202,83 @@ class SettingsTab(QWidget):
         w.setRange(min_val, max_val)
         w.setSingleStep(step)
         w.setValue(float(self.app.s[key]))
+        self._apply_tooltip(key, w)
         self.controls[key] = w
         layout.addRow(label + ":", w)
 
     def _add_check(self, layout, key, label):
         w = QCheckBox(label)
         w.setChecked(bool(self.app.s[key]))
+        self._apply_tooltip(key, w)
         self.controls[key] = w
         layout.addRow(w)
 
-    def _add_combo(self, layout, key, label, options):
+    def _add_combo(self, layout, key, label, options, display=None):
         w = QComboBox()
-        w.addItems(options)
-        w.setCurrentText(str(self.app.s[key]))
+        # store the raw value in UserRole, show display text in the item
+        for i, opt in enumerate(options):
+            w.addItem(display[i] if display else opt, opt)
+        current = str(self.app.s[key])
+        idx = options.index(current) if current in options else 0
+        w.setCurrentIndex(idx)
+        self._apply_tooltip(key, w)
         self.controls[key] = w
         layout.addRow(label + ":", w)
 
+    def _combo_value(self, w: QComboBox):
+        data = w.currentData()
+        return data if data is not None else w.currentText()
+
+    # ----------------- actions -----------------
+
     def _browse_folder(self):
-        folder = QFileDialog.getExistingDirectory(self, "Select Recordings Folder")
-        if folder:
-            self.txt_recordings_dir.setText(folder)
+        folder = QFileDialog.getExistingDirectory(
+            self, "Select Recordings Folder", self.txt_recordings_dir.text()
+        )
+        if not folder:
+            return
+        try:
+            os.makedirs(folder, exist_ok=True)
+        except OSError as e:
+            QMessageBox.warning(self, "Folder error", f"Could not create folder:\n{e}")
+            return
+        if not os.access(folder, os.W_OK):
+            QMessageBox.warning(self, "Folder not writable",
+                                "The selected folder is not writable. Pick another location.")
+            return
+        problem = recordings_dir_problem(folder)
+        if problem:
+            QMessageBox.warning(self, "Folder not allowed", problem)
+            return
+        # Never take over an existing personal folder: use a dedicated sub-folder
+        if any(os.scandir(folder)) and not os.path.exists(os.path.join(folder, ".mrvault")):
+            folder = os.path.join(folder, "MeetingRecorder Vault")
+        self.txt_recordings_dir.setText(folder)
+
+    def _reset_defaults(self):
+        if QMessageBox.question(
+            self, "Reset to defaults",
+            "Restore every setting to its default value?\n(Your recordings and notes are kept.)",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        for key, w in self.controls.items():
+            if key not in DEFAULTS:
+                continue
+            v = DEFAULTS[key]
+            if isinstance(w, QSpinBox):
+                w.setValue(int(v))
+            elif isinstance(w, QDoubleSpinBox):
+                w.setValue(float(v))
+            elif isinstance(w, QCheckBox):
+                w.setChecked(bool(v))
+            elif isinstance(w, QComboBox):
+                idx = w.findData(v)
+                if idx < 0:
+                    idx = w.findText(str(v))
+                if idx >= 0:
+                    w.setCurrentIndex(idx)
+        self.txt_recordings_dir.setText(str(DEFAULTS["recordings_dir"]))
 
     def _save(self):
         updates = {}
@@ -173,14 +290,42 @@ class SettingsTab(QWidget):
             elif isinstance(widget, QCheckBox):
                 updates[key] = widget.isChecked()
             elif isinstance(widget, QComboBox):
-                updates[key] = widget.currentText()
+                updates[key] = self._combo_value(widget)
         updates["recordings_dir"] = self.txt_recordings_dir.text()
-        self.app.s.update(updates)
+        if updates.get("camera_fps", 0) <= 0:
+            updates["camera_fps"] = DEFAULTS["camera_fps"]
+        if updates.get("sample_rate", 0) <= 0:
+            updates["sample_rate"] = DEFAULTS["sample_rate"]
 
-        # Apply changes that need a restart
-        if self.app.cam:
-            self.app.cam.restart()
-        if self.app.aud:
-            self.app.aud.restart()
+        old_theme = self.app.s.get("theme", "system")
+        try:
+            changed = self.app.s.update(updates)
+        except ValueError as e:
+            QMessageBox.warning(self, "Not saved", str(e))
+            return
+        if changed:
+            self.app.audit.append("settings_changed", keys=",".join(sorted(changed)),
+                                  security=",".join(self.app.s.security_relevant(changed)))
 
-        QMessageBox.information(self, "Settings Saved", "Settings have been saved and applied.")
+        if updates.get("theme", old_theme) != old_theme:
+            try:
+                from .theme import apply_theme
+                apply_theme(QApplication.instance(), updates["theme"])
+            except Exception:
+                pass
+
+        msgs = ["Settings saved."]
+        cam_keys = {k for k in changed if k.startswith("camera_") or k in ("low_light_enhance", "denoise_video",
+                                                                         "software_autofocus")}
+        mic_keys = {k for k in changed if k in ("mic_device", "sample_rate", "channels", "vad_aggressiveness")}
+        if (cam_keys or mic_keys) and self.app.sm.is_recording():
+            msgs.append("Camera/microphone changes will apply after the current recording.")
+        else:
+            if cam_keys:
+                self.app.cam.restart()
+            if mic_keys:
+                self.app.aud.restart()
+        if "recordings_dir" in changed:
+            msgs.append("New recordings will be saved to the new folder after you restart the app. "
+                        "Existing recordings stay where they are and remain in the library.")
+        QMessageBox.information(self, "Settings", "\n\n".join(msgs))

@@ -1,0 +1,272 @@
+"""Thin ctypes wrappers around the Windows APIs we rely on.
+
+Only standard Windows system DLLs are used (crypt32, kernel32, shell32,
+user32) - these are serviced by Windows Update, nothing extra is installed.
+"""
+from __future__ import annotations
+
+import ctypes
+import os
+import subprocess
+from pathlib import Path
+
+IS_WINDOWS = os.name == "nt"
+CREATE_NO_WINDOW = 0x08000000 if IS_WINDOWS else 0
+
+if IS_WINDOWS:
+    from ctypes import wintypes
+
+    _crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+    _user32 = ctypes.WinDLL("user32", use_last_error=True)
+
+    class DATA_BLOB(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+    _crypt32.CryptProtectData.argtypes = [
+        ctypes.POINTER(DATA_BLOB), wintypes.LPCWSTR, ctypes.POINTER(DATA_BLOB),
+        ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(DATA_BLOB)]
+    _crypt32.CryptProtectData.restype = wintypes.BOOL
+    _crypt32.CryptUnprotectData.argtypes = [
+        ctypes.POINTER(DATA_BLOB), ctypes.c_void_p, ctypes.POINTER(DATA_BLOB),
+        ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(DATA_BLOB)]
+    _crypt32.CryptUnprotectData.restype = wintypes.BOOL
+    _kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    _kernel32.LocalFree.restype = ctypes.c_void_p
+    _kernel32.GetDriveTypeW.argtypes = [wintypes.LPCWSTR]
+    _kernel32.GetDriveTypeW.restype = wintypes.UINT
+    _kernel32.FlushFileBuffers.argtypes = [wintypes.HANDLE]
+    _kernel32.FlushFileBuffers.restype = wintypes.BOOL
+    _kernel32.GetNamedPipeClientProcessId.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.ULONG)]
+    _kernel32.GetNamedPipeClientProcessId.restype = wintypes.BOOL
+    _kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+    _kernel32.CreateMutexW.restype = wintypes.HANDLE
+    _kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    _kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    _kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    _kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+    _kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    _kernel32.CloseHandle.restype = wintypes.BOOL
+    _user32.SetWindowDisplayAffinity.argtypes = [wintypes.HWND, wintypes.DWORD]
+    _user32.SetWindowDisplayAffinity.restype = wintypes.BOOL
+
+    class SHELLEXECUTEINFOW(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD), ("fMask", wintypes.ULONG), ("hwnd", wintypes.HWND),
+            ("lpVerb", wintypes.LPCWSTR), ("lpFile", wintypes.LPCWSTR),
+            ("lpParameters", wintypes.LPCWSTR), ("lpDirectory", wintypes.LPCWSTR),
+            ("nShow", ctypes.c_int), ("hInstApp", wintypes.HINSTANCE),
+            ("lpIDList", ctypes.c_void_p), ("lpClass", wintypes.LPCWSTR),
+            ("hkeyClass", wintypes.HKEY), ("dwHotKey", wintypes.DWORD),
+            ("hIconOrMonitor", wintypes.HANDLE), ("hProcess", wintypes.HANDLE)]
+
+    _shell32.ShellExecuteExW.argtypes = [ctypes.POINTER(SHELLEXECUTEINFOW)]
+    _shell32.ShellExecuteExW.restype = wintypes.BOOL
+
+    _advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+
+    class SECURITY_ATTRIBUTES(ctypes.Structure):
+        _fields_ = [("nLength", wintypes.DWORD), ("lpSecurityDescriptor", ctypes.c_void_p),
+                    ("bInheritHandle", wintypes.BOOL)]
+
+    _advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(wintypes.ULONG)]
+    _advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.restype = wintypes.BOOL
+    _kernel32.CreateNamedPipeW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+                                           wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+                                           ctypes.POINTER(SECURITY_ATTRIBUTES)]
+    _kernel32.CreateNamedPipeW.restype = wintypes.HANDLE
+    _kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                                      wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    _kernel32.CreateFileW.restype = wintypes.HANDLE
+    _kernel32.GetSystemDirectoryW.argtypes = [wintypes.LPWSTR, wintypes.UINT]
+    _kernel32.GetSystemDirectoryW.restype = wintypes.UINT
+    _INVALID_HANDLE = ctypes.c_void_p(-1).value
+
+    def _system_dir() -> Path:
+        buf = ctypes.create_unicode_buffer(260)
+        n = _kernel32.GetSystemDirectoryW(buf, 260)
+        return Path(buf.value) if 0 < n < 260 else Path(r"C:\Windows\System32")
+
+    SYSTEM32 = _system_dir()
+else:
+    SYSTEM32 = Path("/usr/bin")
+
+
+CRYPTPROTECT_UI_FORBIDDEN = 0x1
+DRIVE_REMOVABLE, DRIVE_FIXED, DRIVE_REMOTE = 2, 3, 4
+ERROR_ALREADY_EXISTS = 183
+ERROR_CANCELLED = 1223
+
+
+def _blob(data: bytes):
+    buf = ctypes.create_string_buffer(data, len(data))
+    return DATA_BLOB(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char))), buf
+
+
+def dpapi_protect(data: bytes, entropy: bytes, description: str = "MeetingRecorder") -> bytes:
+    """Encrypt with the current Windows user's DPAPI key."""
+    if not IS_WINDOWS:
+        raise OSError("DPAPI is only available on Windows")
+    in_b, _k1 = _blob(data)
+    ent_b, _k2 = _blob(entropy)
+    out = DATA_BLOB()
+    if not _crypt32.CryptProtectData(ctypes.byref(in_b), description, ctypes.byref(ent_b),
+                                     None, None, CRYPTPROTECT_UI_FORBIDDEN, ctypes.byref(out)):
+        raise OSError(ctypes.get_last_error(), "CryptProtectData failed")
+    try:
+        return ctypes.string_at(out.pbData, out.cbData)
+    finally:
+        _kernel32.LocalFree(out.pbData)
+
+
+def dpapi_unprotect(data: bytes, entropy: bytes) -> bytes:
+    if not IS_WINDOWS:
+        raise OSError("DPAPI is only available on Windows")
+    in_b, _k1 = _blob(data)
+    ent_b, _k2 = _blob(entropy)
+    out = DATA_BLOB()
+    if not _crypt32.CryptUnprotectData(ctypes.byref(in_b), None, ctypes.byref(ent_b),
+                                       None, None, CRYPTPROTECT_UI_FORBIDDEN, ctypes.byref(out)):
+        raise OSError(ctypes.get_last_error(), "CryptUnprotectData failed")
+    try:
+        return ctypes.string_at(out.pbData, out.cbData)
+    finally:
+        _kernel32.LocalFree(out.pbData)
+
+
+def drive_type(path: str) -> int:
+    """Windows drive type of the volume holding `path` (0 on non-Windows)."""
+    if not IS_WINDOWS:
+        return DRIVE_FIXED
+    p = os.path.abspath(path)
+    if p.startswith("\\\\"):
+        return DRIVE_REMOTE
+    root = os.path.splitdrive(p)[0] + "\\"
+    return int(_kernel32.GetDriveTypeW(root))
+
+
+def flush_handle(handle: int) -> bool:
+    if not IS_WINDOWS:
+        return True
+    return bool(_kernel32.FlushFileBuffers(handle))
+
+
+def pipe_client_pid(handle: int) -> int | None:
+    if not IS_WINDOWS:
+        return None
+    pid = wintypes.ULONG(0)
+    if _kernel32.GetNamedPipeClientProcessId(handle, ctypes.byref(pid)):
+        return int(pid.value)
+    return None
+
+
+_mutex_handle = None
+
+
+def acquire_single_instance(name: str) -> bool:
+    """True if this is the only running instance for the current user session."""
+    global _mutex_handle
+    if not IS_WINDOWS:
+        return True
+    h = _kernel32.CreateMutexW(None, False, f"Local\\{name}")
+    if not h:
+        return True
+    if ctypes.get_last_error() == ERROR_ALREADY_EXISTS:
+        _kernel32.CloseHandle(h)
+        return False
+    _mutex_handle = h  # keep open for the process lifetime
+    return True
+
+
+def run_elevated(exe: str, params: str, timeout_ms: int = 120_000) -> int:
+    """Run a program through a UAC prompt and return its exit code.
+    Returns -1223 if the user declined the prompt."""
+    if not IS_WINDOWS:
+        raise OSError("elevation is only available on Windows")
+    SEE_MASK_NOCLOSEPROCESS = 0x00000040
+    sei = SHELLEXECUTEINFOW()
+    sei.cbSize = ctypes.sizeof(SHELLEXECUTEINFOW)
+    sei.fMask = SEE_MASK_NOCLOSEPROCESS
+    sei.lpVerb = "runas"
+    sei.lpFile = exe
+    sei.lpParameters = params
+    sei.nShow = 0  # SW_HIDE
+    if not _shell32.ShellExecuteExW(ctypes.byref(sei)):
+        err = ctypes.get_last_error()
+        if err == ERROR_CANCELLED:
+            return -ERROR_CANCELLED
+        raise OSError(err, "ShellExecuteExW failed")
+    if not sei.hProcess:
+        return -1
+    try:
+        if _kernel32.WaitForSingleObject(sei.hProcess, timeout_ms) != 0:  # WAIT_OBJECT_0
+            return -2  # timed out
+        code = wintypes.DWORD(0)
+        _kernel32.GetExitCodeProcess(sei.hProcess, ctypes.byref(code))
+        return int(code.value)
+    finally:
+        _kernel32.CloseHandle(sei.hProcess)
+
+
+_sid_cache: str | None = None
+
+
+def create_private_pipe(name: str, open_mode: int, pipe_mode: int, out_size: int) -> int:
+    """CreateNamedPipeW with a protected DACL that grants access ONLY to the
+    current user (the default DACL lets Everyone/Anonymous read)."""
+    global _sid_cache
+    _sid_cache = _sid_cache or current_user_sid()
+    who = _sid_cache or "OW"  # OW = owner rights
+    sddl = f"D:P(A;;GA;;;{who})"
+    sd = ctypes.c_void_p()
+    if not _advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, ctypes.byref(sd), None):
+        raise OSError(ctypes.get_last_error(), "security descriptor")
+    try:
+        sa = SECURITY_ATTRIBUTES(ctypes.sizeof(SECURITY_ATTRIBUTES), sd, False)
+        h = _kernel32.CreateNamedPipeW(name, open_mode, pipe_mode, 1, out_size, 0, 0, ctypes.byref(sa))
+        if not h or h == _INVALID_HANDLE:
+            raise OSError(ctypes.get_last_error(), "CreateNamedPipeW failed")
+        return int(h)
+    finally:
+        _kernel32.LocalFree(sd)
+
+
+def lock_file_readonly(path) -> int | None:
+    """Open `path` denying write+delete sharing for the life of the process,
+    so the file cannot be modified or replaced while the app uses it."""
+    if not IS_WINDOWS:
+        return None
+    GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING = 0x80000000, 0x1, 3
+    h = _kernel32.CreateFileW(str(path), GENERIC_READ, FILE_SHARE_READ, None, OPEN_EXISTING, 0, None)
+    if not h or h == _INVALID_HANDLE:
+        return None
+    _held_handles.append(h)
+    return int(h)
+
+
+_held_handles: list = []
+
+
+def exclude_from_capture(hwnd: int, enable: bool = True) -> bool:
+    """Ask Windows to hide this window from screenshots / screen recorders
+    (WDA_EXCLUDEFROMCAPTURE, Windows 10 2004+)."""
+    if not IS_WINDOWS:
+        return False
+    WDA_NONE, WDA_EXCLUDEFROMCAPTURE = 0x0, 0x11
+    return bool(_user32.SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE if enable else WDA_NONE))
+
+
+def current_user_sid() -> str | None:
+    if not IS_WINDOWS:
+        return None
+    try:
+        out = subprocess.run([str(SYSTEM32 / "whoami.exe"), "/user", "/fo", "csv", "/nh"],
+                             capture_output=True, text=True, timeout=10,
+                             creationflags=CREATE_NO_WINDOW).stdout.strip()
+        # "domain\\user","S-1-5-21-..."
+        sid = out.split(",")[-1].strip().strip('"')
+        return sid if sid.startswith("S-1-") else None
+    except Exception:
+        return None

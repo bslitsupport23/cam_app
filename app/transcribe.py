@@ -1,146 +1,163 @@
-"""Offline speech-to-text using faster-whisper (CPU or CUDA).
+"""Offline speech-to-text (faster-whisper) from the encrypted speech track.
 
-Models are downloaded once to `models/` by download_models.py and stay local.
-Supports Hindi, English, and auto-detection.
+* The model is loaded from a local folder only (bundled in the exe, or
+  %LOCALAPPDATA%\\MeetingRecorder\\models) with local_files_only=True; the
+  offline guard additionally blocks any network attempt.
+* Audio is decrypted into RAM in 10-minute windows - never to disk.
+* The transcript is stored encrypted; after success the speech track is
+  shredded (configurable).
 """
 from __future__ import annotations
 
-import json
 import logging
+import queue
 import threading
 import time
 from pathlib import Path
 
+import numpy as np
+
+from .paths import MODEL_DIRS
+from .store import SPEECH, SPEECH_SR, TRANSCRIPT, MeetingStore
+from .security import shred
+
 log = logging.getLogger(__name__)
-
-try:
-    from faster_whisper import WhisperModel
-except Exception:
-    WhisperModel = None
+WINDOW_S = 600
 
 
-class Transcriber:
-    def __init__(self, settings):
-        self.s = settings
-        self.model = None
-        self.queue = []
-        self.busy = False
-        self.current = None
-        self._lock = threading.Lock()
-        self._worker = threading.Thread(target=self._loop, daemon=True, name="Transcriber")
-        self._worker.start()
+def find_model_dir(name: str) -> Path | None:
+    for base in MODEL_DIRS:
+        for cand in (base / f"faster-whisper-{name}", base / name):
+            if (cand / "model.bin").exists():
+                return cand
+    return None
 
-    def enqueue(self, session_meta: dict):
-        """Add a completed meeting to the transcription queue."""
-        with self._lock:
-            self.queue.append(session_meta)
 
-    def _loop(self):
+def available_models() -> list[str]:
+    found = []
+    for name in ("tiny", "base", "small", "medium", "large-v3"):
+        if find_model_dir(name):
+            found.append(name)
+    return found
+
+
+class Transcriber(threading.Thread):
+    def __init__(self, settings, store: MeetingStore, library, audit):
+        super().__init__(daemon=True, name="Transcriber")
+        self.s, self.store, self.lib, self.audit = settings, store, library, audit
+        self._q: queue.Queue = queue.Queue()
+        self._model = None
+        self._model_name = None
+        self.current: str | None = None
+        self.progress = 0.0
+        self.unavailable: str | None = None
+
+    def enqueue(self, mid: str):
+        self._q.put(mid)
+
+    @property
+    def pending(self) -> int:
+        return self._q.qsize() + (1 if self.current else 0)
+
+    def run(self):
         while True:
-            with self._lock:
-                if not self.queue:
-                    self.busy = False
-                    self.current = None
-                else:
-                    self.busy = True
-                    self.current = self.queue.pop(0)
-            if self.current:
-                try:
-                    self._transcribe(self.current)
-                except Exception:
-                    log.exception("Transcription failed for %s", self.current.get("dir"))
+            mid = self._q.get()
+            if mid is None:
+                return
+            self.current, self.progress = mid, 0.0
+            try:
+                self._process(mid)
+            except Exception as e:
+                log.exception("transcription of %s failed", mid)
+                self.lib.set_status(mid, "ready", note=f"transcription failed: {e}")
+            finally:
                 self.current = None
+
+    def stop(self):
+        self._q.put(None)
+
+    def _load(self):
+        name = self.s["whisper_model"]
+        if self._model is not None and self._model_name == name:
+            return
+        path = find_model_dir(name)
+        if path is None:
+            others = available_models()
+            if others:
+                name, path = others[0], find_model_dir(others[0])
             else:
-                threading.Event().wait(2)
-
-    def _transcribe(self, meta: dict):
-        if not self.s["transcribe"]:
-            return
-        if WhisperModel is None:
-            log.warning("faster-whisper not installed - skipping transcription")
-            return
-        final = Path(meta.get("final") or "")
-        if not final.exists():
-            log.warning("Meeting file missing: %s", final)
-            return
-
-        log.info("Transcribing: %s", meta["dir"])
-        t0 = time.time()
-
-        if self.model is None:
-            self._load_model()
-
-        lang = None if self.s["whisper_language"] == "auto" else self.s["whisper_language"]
-        task = "translate" if self.s["transcribe_translate_to_english"] else "transcribe"
-
-        segments, info = self.model.transcribe(
-            str(final), language=lang, task=task, beam_size=5, vad_filter=True,
-            vad_parameters={"threshold": 0.5, "min_speech_duration_ms": 250})
-
-        transcript = []
-        full_text = []
-        for seg in segments:
-            transcript.append({
-                "start": round(seg.start, 2),
-                "end": round(seg.end, 2),
-                "text": seg.text.strip(),
-            })
-            full_text.append(seg.text.strip())
-
-        out_path = Path(meta["dir"]) / "transcript.json"
-        out_path.write_text(json.dumps({
-            "language": info.language,
-            "language_probability": round(info.language_probability, 3),
-            "duration": round(info.duration, 2),
-            "segments": transcript,
-            "full_text": " ".join(full_text),
-        }, ensure_ascii=False, indent=2), encoding="utf-8")
-
-        elapsed = time.time() - t0
-        log.info("Transcription complete (%.0fs, lang=%s): %s", elapsed, info.language, out_path)
-
-        # update session meta
-        meta_path = Path(meta["dir"]) / "session.json"
-        if meta_path.exists():
-            m = json.loads(meta_path.read_text(encoding="utf-8"))
-            m["transcript"] = str(out_path)
-            m["language"] = info.language
-            meta_path.write_text(json.dumps(m, indent=2), encoding="utf-8")
-
-    def _load_model(self):
-        from .config import MODELS_DIR
-        model_name = self.s["whisper_model"]
+                raise FileNotFoundError("no speech model is bundled with this build")
+        from faster_whisper import WhisperModel
         device = self.s["whisper_device"]
         if device == "auto":
+            device = "cpu"
             try:
-                import torch
-                device = "cuda" if torch.cuda.is_available() else "cpu"
+                import ctranslate2
+                if ctranslate2.get_cuda_device_count() > 0:
+                    device = "cuda"
             except Exception:
-                device = "cpu"
+                pass
+        log.info("Loading speech model %s on %s", name, device)
+        self._model = WhisperModel(str(path), device=device,
+                                   compute_type="int8" if device == "cpu" else "float16",
+                                   local_files_only=True)
+        self._model_name = name
 
-        # SECURITY: Check if model exists locally BEFORE loading
-        # This prevents automatic internet download by faster-whisper
-        model_path = MODELS_DIR / model_name
-        if not model_path.exists():
-            # Also check ctranslate2 format paths
-            ct2_paths = [
-                MODELS_DIR / f"faster-whisper-{model_name}",
-                MODELS_DIR / f"{model_name}",
-            ]
-            found = any(p.exists() and (p / "model.bin").exists() for p in ct2_paths)
-            if not found:
-                raise FileNotFoundError(
-                    f"Whisper model '{model_name}' not found in {MODELS_DIR}. "
-                    f"Run download_models.bat first (requires internet once). "
-                    f"Transcription will be disabled until model is downloaded."
-                )
+    def _process(self, mid: str):
+        m = self.lib.get(mid)
+        if m is None or not self.store.has(mid, SPEECH, m.root):
+            return
+        if not self.s["transcribe"]:
+            return
+        try:
+            self._load()
+        except Exception as e:
+            self.unavailable = str(e)
+            self.lib.set_status(mid, "ready", note="no transcript: " + str(e))
+            return
+        self.lib.set_status(mid, "transcribing")
+        lang = None if self.s["whisper_language"] == "auto" else self.s["whisper_language"]
+        task = "translate" if self.s["transcribe_translate_to_english"] else "transcribe"
+        segments, detected = [], None
+        t0 = time.time()
+        offset = 0.0
+        total = max(1.0, m.duration)
+        for window in self._windows(mid, m.root):
+            audio = window.astype(np.float32) / 32768.0
+            try:
+                segs, info = self._model.transcribe(audio, language=lang, task=task, beam_size=5,
+                                                    vad_filter=True, condition_on_previous_text=False)
+                segs = list(segs)
+            except Exception as e:  # VAD model missing in some builds
+                log.warning("VAD transcription failed (%s) - retrying without VAD", e)
+                segs, info = self._model.transcribe(audio, language=lang, task=task, beam_size=5)
+                segs = list(segs)
+            detected = detected or getattr(info, "language", None)
+            for s in segs:
+                text = s.text.strip()
+                if text:
+                    segments.append({"start": round(offset + s.start, 2),
+                                     "end": round(offset + s.end, 2), "text": text})
+            offset += len(window) / SPEECH_SR
+            self.progress = min(1.0, offset / total)
+        full = " ".join(s["text"] for s in segments)
+        doc = {"language": detected, "model": self._model_name, "segments": segments,
+               "full_text": full, "created": time.time()}
+        self.store.save_json(mid, TRANSCRIPT, doc, m.root)
+        self.lib.set_transcript(mid, full, detected)
+        self.audit.append("transcript_created", meeting=mid, segments=len(segments),
+                          seconds=round(time.time() - t0, 1))
+        if not self.s["keep_speech_track"]:
+            shred.shred_file(self.store.dir(mid, m.root) / SPEECH)
 
-        log.info("Loading Whisper model: %s on %s (from local cache)", model_name, device)
-        # local_files_only=True ensures NO internet connection is made
-        self.model = WhisperModel(
-            model_name,
-            device=device,
-            compute_type="int8" if device == "cpu" else "float16",
-            download_root=str(MODELS_DIR),
-            local_files_only=True  # CRITICAL: Prevents any network access
-        )
+    def _windows(self, mid: str, root):
+        need = WINDOW_S * SPEECH_SR * 2
+        buf = bytearray()
+        for block in self.store.iter_file(mid, SPEECH, root):
+            buf += block
+            while len(buf) >= need:
+                yield np.frombuffer(bytes(buf[:need]), dtype="<i2")
+                del buf[:need]
+        if len(buf) >= 2 * SPEECH_SR // 2:   # at least half a second left
+            n = len(buf) // 2 * 2
+            yield np.frombuffer(bytes(buf[:n]), dtype="<i2")

@@ -133,7 +133,8 @@ class AudioEngine:
         with self._sink_lock:
             if self._sink is not None:
                 try:
-                    self._sink.put_nowait(block)
+                    # (capture time of the END of the block, samples)
+                    self._sink.put_nowait((now, block))
                 except queue.Full:
                     log.warning("audio sink full - dropping block")
         try:
@@ -171,14 +172,15 @@ class AudioEngine:
         return (sum(h) / len(h)) if h else 0.0
 
     def attach_sink(self, q: queue.Queue, include_preroll: bool = True) -> float:
-        """Start forwarding audio to `q`. Returns the timestamp of the first
-        forwarded sample (used for A/V alignment)."""
+        """Start forwarding (timestamp, block) tuples to `q`, beginning with the
+        pre-roll buffer. Returns the timestamp of the first forwarded sample."""
         with self._sink_lock:
             start_ts = time.time()
             if include_preroll and self._preroll:
-                start_ts = self._preroll[0][0] - self.block / self.sr
-                for _, b in list(self._preroll):
-                    q.put(b)
+                first_ts, first_b = self._preroll[0]
+                start_ts = first_ts - len(first_b) / self.sr
+                for ts, b in list(self._preroll):
+                    q.put((ts, b))
             self._sink = q
         return start_ts
 

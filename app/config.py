@@ -1,19 +1,22 @@
-"""Settings management. All settings are stored in a local JSON file (no cloud)."""
+"""Settings (local JSON file, integrity-protected).
+
+settings.json contains no secrets, but changing it could weaken the app
+(e.g. turn auto-record off, or point recordings at a network share). It is
+therefore signed with an HMAC derived from the vault key: if someone edits it
+outside the app, the change is rejected, defaults are used, and the event is
+written to the audit log.
+"""
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import threading
 from copy import deepcopy
 from pathlib import Path
 
-APP_NAME = "MeetingRecorder"
-APP_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = APP_DIR / "data"
-MODELS_DIR = APP_DIR / "models"
-LOG_DIR = DATA_DIR / "logs"
-SETTINGS_FILE = DATA_DIR / "settings.json"
-DB_FILE = DATA_DIR / "library.db"
+from .paths import DEFAULT_RECORDINGS_DIR, SETTINGS_FILE
+from .security import winapi
 
 DEFAULTS: dict = {
     # ---- Camera ----
@@ -23,93 +26,158 @@ DEFAULTS: dict = {
     "camera_fps": 30,
     "camera_backend": "dshow",          # dshow | msmf | any
     "camera_autofocus": True,
-    "software_autofocus": True,         # hill-climb focus when the driver supports manual focus
-    "low_light_enhance": True,          # CLAHE brightness boost in dark rooms
-    "denoise_video": False,             # light temporal denoise (costs CPU)
+    "software_autofocus": True,
+    "low_light_enhance": True,
+    "denoise_video": False,
 
     # ---- Audio ----
-    "mic_device": None,                 # None = Windows default input
+    "mic_device": None,
     "sample_rate": 48000,
     "channels": 1,
-    "vad_aggressiveness": 2,            # 0..3 (webrtcvad), higher = stricter speech detection
-    "noise_reduction": True,            # post-process noise reduction
-    "noise_reduction_strength": 0.85,   # 0..1
+    "vad_aggressiveness": 2,
+    "noise_reduction": True,
+    "noise_reduction_strength": 0.85,
     "loudness_normalize": True,
 
     # ---- Detection / auto session ----
     "auto_record": True,
-    "detector": "auto",                 # auto | mediapipe | opencv
+    "detector": "auto",                 # auto | yunet | opencv
     "min_people": 1,
-    "require_voice": True,              # trigger = people AND voice
-    "start_after_seconds": 8,           # activity must persist this long to start
-    "stop_after_idle_minutes": 3,       # no people+voice for this long -> stop
-    "preroll_seconds": 5,               # keep N seconds before trigger
-    "min_meeting_seconds": 30,          # shorter sessions are discarded
-    "max_meeting_minutes": 240,         # safety split
-    "voice_ratio_threshold": 0.15,      # fraction of recent audio frames that are speech
+    "require_voice": True,
+    "start_after_seconds": 8,
+    "stop_after_idle_minutes": 3,
+    "preroll_seconds": 5,
+    "min_meeting_seconds": 30,
+    "max_meeting_minutes": 240,
+    "voice_ratio_threshold": 0.15,
 
     # ---- Framing ----
     "auto_framing": True,
     "framing_max_zoom": 2.0,
-    "framing_smoothness": 0.08,         # 0..1, lower = smoother/slower camera movement
-    "record_framed": True,              # record the framed view (else full frame)
+    "framing_smoothness": 0.08,
+    "record_framed": True,
 
-    # ---- Output / processing ----
-    "recordings_dir": str(Path.home() / "Videos" / "MeetingRecorder"),
-    "video_crf": 23,                    # x264 quality (lower = better/bigger)
-    "video_preset": "medium",
+    # ---- Output ----
+    "recordings_dir": str(DEFAULT_RECORDINGS_DIR),
+    "video_crf": 23,
+    "live_preset": "veryfast",          # x264 speed when no GPU encoder is present
     "audio_bitrate": "128k",
-    "keep_raw_files": False,
 
     # ---- Transcription ----
     "transcribe": True,
-    "whisper_model": "small",           # tiny | base | small | medium | large-v3
+    "whisper_model": "base",
     "whisper_language": "auto",         # auto | hi | en
-    "whisper_device": "auto",           # auto | cpu | cuda
+    "whisper_device": "auto",
     "transcribe_translate_to_english": False,
+    "keep_speech_track": False,
 
     # ---- Cleanup ----
     "cleanup_enabled": True,
-    "compress_after_days": 30,          # re-encode smaller after N days (0 = never)
+    "compress_after_days": 30,
     "compress_crf": 30,
     "compress_max_height": 480,
-    "delete_after_days": 180,           # 0 = never
-    "max_storage_gb": 100,              # oldest deleted first when exceeded (0 = no limit)
-    "protect_starred": True,            # starred meetings are never auto-deleted
+    "delete_after_days": 180,
+    "max_storage_gb": 100,
+    "protect_starred": True,
+
+    # ---- Security ----
+    "auto_lock_minutes": 5,             # 0 = never
+    "lock_on_hide": True,               # lock when minimised to the tray
+    "block_screen_capture": True,       # hide the window from screenshots/recorders
 
     # ---- App ----
     "start_minimized": False,
     "start_with_windows": False,
-    "show_preview": True,
+    "theme": "system",
 }
+
+_SECURITY_RELEVANT = {"recordings_dir", "auto_record", "auto_lock_minutes", "lock_on_hide",
+                      "block_screen_capture", "delete_after_days", "max_storage_gb", "protect_starred"}
+
+
+def recordings_dir_problem(path: str) -> str | None:
+    """Recordings must stay on a local fixed disk (never a network share)."""
+    if not path:
+        return "Choose a folder."
+    raw = str(path).strip()
+    if raw.startswith(("\\\\", "//")) or "://" in raw:
+        return "Network folders are not allowed - recordings must stay on this PC."
+    p = os.path.abspath(raw)
+    if p.startswith(("\\\\", "//")):
+        return "Network folders are not allowed - recordings must stay on this PC."
+    try:
+        real = os.path.realpath(p)
+    except OSError:
+        real = p
+    if real.startswith(("\\\\", "//")):
+        return "That folder links to a network location - not allowed."
+    t = winapi.drive_type(real)
+    if t == winapi.DRIVE_REMOTE:
+        return "Mapped network drives are not allowed - recordings must stay on this PC."
+    if t not in (winapi.DRIVE_FIXED,):
+        return "Choose a folder on an internal (fixed) drive."
+    return None
+
+
+def network_path_problem(path: str) -> str | None:
+    """Exports may go to local or USB drives, never to a network location."""
+    raw = str(path).strip()
+    if raw.startswith(("\\\\", "//")) or "://" in raw:
+        return "Exporting to a network location is not allowed."
+    try:
+        real = os.path.realpath(os.path.abspath(raw))
+    except OSError:
+        real = raw
+    if real.startswith(("\\\\", "//")) or winapi.drive_type(real) == winapi.DRIVE_REMOTE:
+        return "Exporting to a network drive is not allowed."
+    return None
+
+
+def _canon(d: dict) -> bytes:
+    return json.dumps(d, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
 
 
 class Settings:
-    """Thread-safe settings store backed by data/settings.json."""
-
-    def __init__(self, path: Path = SETTINGS_FILE):
-        self.path = path
+    def __init__(self, path: Path = SETTINGS_FILE, mac_fn=None):
+        self.path = Path(path)
+        self._mac = mac_fn
         self._lock = threading.RLock()
         self._data = deepcopy(DEFAULTS)
         self._listeners = []
+        self.tampered = False
+        self.rejected_dir: str | None = None
         self.load()
 
     def load(self):
         with self._lock:
-            if self.path.exists():
-                try:
-                    stored = json.loads(self.path.read_text(encoding="utf-8"))
-                    for k, v in stored.items():
-                        if k in DEFAULTS:
-                            self._data[k] = v
-                except (OSError, ValueError):
-                    pass  # corrupt file -> keep defaults
+            if not self.path.exists():
+                return
+            try:
+                stored = json.loads(self.path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                self.tampered = True
+                return
+            mac = stored.pop("_mac", None)
+            if self._mac is not None:
+                if mac is None or not hmac.compare_digest(str(mac), self._mac(_canon(stored))):
+                    self.tampered = True
+                    return
+            for k, v in stored.items():
+                if k in DEFAULTS:
+                    self._data[k] = v
+            problem = recordings_dir_problem(str(self._data["recordings_dir"]))
+            if problem:
+                self.rejected_dir = str(self._data["recordings_dir"])
+                self._data["recordings_dir"] = DEFAULTS["recordings_dir"]
 
     def save(self):
         with self._lock:
+            body = deepcopy(self._data)
+            if self._mac is not None:
+                body["_mac"] = self._mac(_canon(self._data))
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self._data, indent=2), encoding="utf-8")
+            tmp.write_text(json.dumps(body, indent=2), encoding="utf-8")
             os.replace(tmp, self.path)
         for cb in list(self._listeners):
             try:
@@ -124,12 +192,24 @@ class Settings:
     def __getitem__(self, key):
         return self.get(key)
 
-    def update(self, values: dict):
+    def update(self, values: dict) -> list[str]:
+        """Apply + save. Returns the keys that actually changed."""
+        changed = []
         with self._lock:
+            if "recordings_dir" in values:
+                problem = recordings_dir_problem(str(values["recordings_dir"]))
+                if problem:
+                    raise ValueError(problem)
             for k, v in values.items():
-                if k in DEFAULTS:
+                if k in DEFAULTS and self._data.get(k) != v:
                     self._data[k] = v
+                    changed.append(k)
         self.save()
+        return changed
+
+    @staticmethod
+    def security_relevant(keys) -> list[str]:
+        return [k for k in keys if k in _SECURITY_RELEVANT]
 
     def as_dict(self) -> dict:
         with self._lock:
@@ -143,8 +223,3 @@ class Settings:
         p = Path(self.get("recordings_dir"))
         p.mkdir(parents=True, exist_ok=True)
         return p
-
-
-def ensure_dirs():
-    for d in (DATA_DIR, MODELS_DIR, LOG_DIR):
-        d.mkdir(parents=True, exist_ok=True)

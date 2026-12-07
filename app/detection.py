@@ -1,9 +1,9 @@
 """Offline person / face detection + motion measurement.
 
-Backends (picked automatically):
-  * MediaPipe face detection (if `mediapipe` is installed) - accurate, fast, model bundled in the package
-  * OpenCV Haar (frontal + profile faces) + HOG full-body detector - ships inside opencv-python,
-    zero downloads, always available as fallback
+Backends (picked automatically), all running locally inside OpenCV:
+  * YuNet face detector - small (~230 KB) CNN bundled with the app, accurate
+  * OpenCV Haar (frontal + profile faces) + HOG full-body detector - ships inside opencv-python
+  * motion-only fallback if neither loads
 Detection runs at ~5 fps on a downscaled frame so it stays light on CPU.
 """
 from __future__ import annotations
@@ -29,21 +29,35 @@ class DetectionState:
     ts: float = 0.0
 
 
-class _MediaPipeBackend:
-    name = "mediapipe"
+class _YuNetBackend:
+    name = "yunet"
 
     def __init__(self):
-        import mediapipe as mp  # noqa: WPS433
-        self._fd = mp.solutions.face_detection.FaceDetection(model_selection=1, min_detection_confidence=0.5)
+        path = _find_yunet()
+        if path is None:
+            raise FileNotFoundError("YuNet model not bundled")
+        self._det = cv2.FaceDetectorYN.create(str(path), "", (320, 320), 0.7, 0.3, 5000)
+        self._size = None
 
     def detect(self, bgr):
         h, w = bgr.shape[:2]
-        res = self._fd.process(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
-        out = []
-        for d in (res.detections or []):
-            bb = d.location_data.relative_bounding_box
-            out.append((int(bb.xmin * w), int(bb.ymin * h), int(bb.width * w), int(bb.height * h)))
-        return out
+        if self._size != (w, h):
+            self._det.setInputSize((w, h))
+            self._size = (w, h)
+        _ok, faces = self._det.detect(bgr)
+        if faces is None:
+            return []
+        return [tuple(int(v) for v in f[:4]) for f in faces]
+
+
+def _find_yunet():
+    from .paths import MODEL_DIRS
+    for base in MODEL_DIRS:
+        if base.exists():
+            hits = sorted(base.glob("face_detection_yunet*.onnx"))
+            if hits:
+                return hits[-1]
+    return None
 
 
 class _OpenCVBackend:
@@ -107,16 +121,29 @@ def _nms(boxes, thr=0.3):
 
 
 def make_backend(pref: str):
-    if pref in ("auto", "mediapipe"):
+    if pref in ("auto", "yunet", "mediapipe"):
         try:
-            be = _MediaPipeBackend()
-            log.info("Detector: MediaPipe")
+            be = _YuNetBackend()
+            log.info("Detector: YuNet")
             return be
-        except Exception as e:  # not installed / new API without legacy solutions
-            if pref == "mediapipe":
-                log.warning("MediaPipe unavailable (%s) - falling back to OpenCV", e)
-    log.info("Detector: OpenCV Haar+HOG")
-    return _OpenCVBackend()
+        except Exception as e:
+            log.info("YuNet unavailable (%s) - using OpenCV Haar/HOG", e)
+    try:
+        be = _OpenCVBackend()
+        log.info("Detector: OpenCV Haar+HOG")
+        return be
+    except Exception as e:
+        log.error("No person detector available (%s) - auto-record will use voice + motion only", e)
+        return _NullBackend()
+
+
+class _NullBackend:
+    """Fallback when no detector loads: reports one 'person' whenever the
+    picture is moving, so voice-triggered auto-record still works."""
+    name = "motion-only"
+
+    def detect(self, bgr):
+        return []
 
 
 class Detector(threading.Thread):
@@ -168,7 +195,10 @@ class Detector(threading.Thread):
             motion = float((diff > 18).mean())
         self._prev_gray = g
 
-        self._counts.append(len(boxes))
+        n = len(boxes)
+        if isinstance(self.backend, _NullBackend) and motion > 0.01:
+            n = 1  # no detector: treat visible movement as presence
+        self._counts.append(n)
         people = int(np.median(self._counts)) if self._counts else 0
         with self._lock:
             self.state = DetectionState(people=people, boxes=boxes, motion=motion,

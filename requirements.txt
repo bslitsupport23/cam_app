@@ -1,23 +1,15 @@
-# Core dependencies
-opencv-python>=4.8.0
-numpy>=1.24.0
-PySide6>=6.6.0
-sounddevice>=0.4.6
-soundfile>=0.12.1
+# Everything below is installed ONLY on the GitHub build server and bundled
+# into MeetingRecorder.exe. Nothing is installed on the PC that runs the app.
+#
+# Lower bounds are security floors; CI resolves the newest compatible
+# versions, scans them with pip-audit, and publishes the exact list it used
+# (build-dependencies.txt) next to the exe.
 
-# Optional but recommended (comment out if you encounter issues)
-mediapipe>=0.10.0  # Better face detection (can fallback to opencv if not installed)
-webrtcvad>=2.0.10  # Better voice activity detection (can fallback to energy VAD)
-
-# Audio/video processing
-imageio-ffmpeg>=0.4.9  # Bundles ffmpeg binary for offline use
-
-# Transcription (offline Whisper)
-faster-whisper>=0.10.0  # CPU-optimized Whisper, downloads models once
-# Note: Models must be downloaded via download_models.bat BEFORE using transcription
-# The app will NOT auto-download models (enforced offline mode)
-
-# Optional GPU support for transcription (comment out if no NVIDIA GPU)
-# torch>=2.0.0  # Needed for CUDA support in faster-whisper
-# Note: install torch with CUDA separately if needed:
-# pip install torch --index-url https://download.pytorch.org/whl/cu118
+numpy>=1.26,<3
+opencv-python>=4.9,<5          # camera, face detection (YuNet/Haar), thumbnails
+PySide6>=6.7                   # UI + in-app encrypted playback (QtMultimedia)
+sounddevice>=0.4.6             # microphone (PortAudio)
+webrtcvad>=2.0.10              # voice activity detection
+cryptography>=43               # AES-256-GCM, HKDF (OpenSSL)
+imageio-ffmpeg>=0.5.1          # provides the ffmpeg binary that gets bundled + hash-pinned
+faster-whisper>=1.0.3          # offline speech-to-text (model is bundled, never downloaded at runtime)
