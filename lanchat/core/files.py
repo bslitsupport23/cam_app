@@ -72,9 +72,10 @@ MAX_NAME_LEN = 150
 def safe_name(name: str) -> str:
     """A file name that cannot escape the downloads folder, hit a device name, hide its
     real extension (right-to-left override etc.) or run code by being opened."""
-    name = P.clean_name(name if isinstance(name, str) else "", 1000)
+    name = name if isinstance(name, str) else ""
     name = name.replace("\\", "/").split("/")[-1]
-    name = _BAD.sub("_", name).strip(" .")
+    name = _BAD.sub("_", name)                 # before clean_name, which would turn < > into look-alikes
+    name = P.clean_name(name, 1000).strip(" .")
     if not name:
         name = "file"
     stem = name.split(".")[0].rstrip(" ").upper()

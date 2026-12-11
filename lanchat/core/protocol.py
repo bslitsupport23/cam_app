@@ -163,7 +163,14 @@ class FrameBuffer:
 
 DISCOVERY_PORT = 47801
 DEFAULT_TCP_PORT = 47800
-MIN_PEER_PORT = 1024                   # announced ports below this (printers: 9100...) are refused
+MIN_PEER_PORT = 1024
+# well-known services above 1024 that a fake announce could aim every client at
+BLOCKED_PEER_PORTS = {1433, 1521, 2049, 3306, 3389, 5432, 5900, 5985, 5986, 6379, 8080, 8443,
+                      9100, 9101, 9102, 27017}
+
+
+def allowed_peer_port(port) -> bool:
+    return type(port) is int and MIN_PEER_PORT <= port <= 65535 and port not in BLOCKED_PEER_PORTS
 MULTICAST_GROUP = "239.255.80.80"      # administratively scoped: never routed off-site
 ANNOUNCE_EVERY = 5.0
 PEER_TIMEOUT = 20.0
@@ -205,7 +212,7 @@ def parse_announce(data: bytes, max_age_ms: int = 120_000) -> dict | None:
         if not (otp.is_wire_mobile(mobile) and isinstance(name, str) and type(port) is int
                 and type(ts) is int):
             return None
-        if not (MIN_PEER_PORT <= port <= 65535) or name != clean_name(name) or not name:
+        if not allowed_peer_port(port) or name != clean_name(name) or not name:
             return None
         if abs(now_ms() - ts) > max_age_ms:
             return None
