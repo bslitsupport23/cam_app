@@ -68,6 +68,59 @@ DANGEROUS_EXT = {
 }
 MAX_NAME_LEN = 150
 
+# Office policy: only pictures, PDF and Word / Excel / PowerPoint can be shared.
+# No macro-enabled types (.docm, .xlsm, .pptm ...), no SVG (can carry script).
+# Each type must also START with the right bytes (see _MAGIC), so a renamed .exe
+# is refused even if it is called "report.pdf".
+_OLE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"   # old Office (.doc/.xls/.ppt)
+_ZIP = b"PK\x03\x04"                         # Office Open XML (.docx/.xlsx/.pptx)
+_MAGIC = {
+    ".jpg": (b"\xff\xd8\xff",), ".jpeg": (b"\xff\xd8\xff",),
+    ".png": (b"\x89PNG\r\n\x1a\n",),
+    ".gif": (b"GIF87a", b"GIF89a"),
+    ".bmp": (b"BM",),
+    ".webp": (b"RIFF",),                     # + "WEBP" at offset 8, checked below
+    ".tif": (b"II*\x00", b"MM\x00*"), ".tiff": (b"II*\x00", b"MM\x00*"),
+    ".pdf": (b"%PDF-",),
+    ".doc": (_OLE,), ".xls": (_OLE,), ".ppt": (_OLE,), ".pps": (_OLE,),
+    ".docx": (_ZIP,), ".xlsx": (_ZIP,), ".pptx": (_ZIP,), ".ppsx": (_ZIP,),
+}
+ALLOWED_EXT = frozenset(_MAGIC)
+ALLOWED_TEXT = "pictures (JPG, PNG, GIF, BMP, WEBP, TIFF), PDF, Word, Excel and PowerPoint"
+
+
+class BlockedType(ValueError):
+    """The file type is not on the office allowlist (or its content does not match)."""
+
+
+def ext_of(name: str) -> str:
+    return os.path.splitext(name if isinstance(name, str) else "")[1].lower()
+
+
+def is_allowed(name: str) -> bool:
+    return ext_of(name) in ALLOWED_EXT
+
+
+def content_matches(path: Path | str, name: str) -> bool:
+    """Do the first bytes of the file fit its extension?"""
+    sigs = _MAGIC.get(ext_of(name))
+    if not sigs:
+        return False
+    with open(path, "rb") as f:
+        head = f.read(16)
+    if not any(head.startswith(s) for s in sigs):
+        return False
+    if ext_of(name) == ".webp" and head[8:12] != b"WEBP":
+        return False
+    return True
+
+
+def check_type(path: Path | str, name: str) -> None:
+    if not is_allowed(name):
+        raise BlockedType(f"Only {ALLOWED_TEXT} files can be shared.")
+    if not content_matches(path, name):
+        raise BlockedType(f"\"{name}\" is not really a {ext_of(name)[1:].upper()} file, so it was blocked.")
+
 
 def safe_name(name: str) -> str:
     """A file name that cannot escape the downloads folder, hit a device name, hide its
@@ -168,11 +221,12 @@ def check_offer(offer: dict) -> None:
 
 class IncomingFile:
     def __init__(self, offer: dict, partial_dir: Path, downloads: Path, key: str | None = None,
-                 peer: str = ""):
+                 peer: str = "", strict: bool = False):
         """`key` names the partial file; the node passes a value bound to the sending
         peer, so two peers offering the same fid can never write into one file."""
         check_offer(offer)
         self.lock = threading.RLock()
+        self.strict = strict            # office allowlist + content check before saving
         self.peer = peer
         self.finished = False
         self.offer = offer
@@ -256,6 +310,12 @@ class IncomingFile:
         if sha256_file(self.part) != self.offer["sha256"]:
             self.part.unlink(missing_ok=True)
             raise IntegrityError("file failed the integrity check and was discarded")
+        if self.strict:
+            try:
+                check_type(self.part, safe_name(self.offer["name"]))
+            except BlockedType:
+                self.part.unlink(missing_ok=True)
+                raise
         self.downloads.mkdir(parents=True, exist_ok=True)
         dest = unique_path(self.downloads, safe_name(self.offer["name"]))   # reserved, empty
         try:

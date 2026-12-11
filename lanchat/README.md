@@ -33,19 +33,24 @@ after 5 wrong tries the login is locked for 30 s, doubling each time (max 15 min
 
 ## Daily use
 
-- **Contacts** tab: everybody running LAN Chat on the subnet (🟢 online).
+- **Contacts** tab: everybody running LAN Chat on the subnet (🟢 online), with
+  their mobile number and Windows login ID (`DOMAIN\user`, no PC name). The
+  login ID is sent only inside the encrypted channel, never in the clear.
   Click a contact to chat. *Add by IP* connects directly when the network
   blocks broadcast (e.g. different VLAN): `192.168.1.25` or `192.168.1.25:47800`.
 - **Chats** tab: conversations, newest first, with unread counts.
 - Messages to someone who is offline are kept (🕓) and delivered automatically
   when they come online. ✓ = sent, ✓✓ = delivered, ✓✓ ⬇ = file downloaded.
-- **📎** sends a file (any size). Transfers resume where they stopped if the
+- **📎** sends a file. **Only pictures (JPG, PNG, GIF, BMP, WEBP, TIFF), PDF,
+  Word (`.doc/.docx`), Excel (`.xls/.xlsx`) and PowerPoint (`.ppt/.pptx/.pps/.ppsx`)
+  are allowed.** Macro files (`.docm`, `.xlsm` …), programs, scripts, archives
+  and everything else are refused, on sending *and* on receiving. The content
+  must also match the type: a program renamed to `report.pdf` is blocked (⛔).
+  Transfers resume where they stopped if the
   connection or a PC drops. Received files go to `Downloads\LAN Chat`:
   files up to 25 MB download automatically, bigger ones only when you click
   **Download**. Received files are marked as coming from outside (Windows
-  SmartScreen / Office Protected View apply), and program or shortcut types
-  (`.exe`, `.lnk`, `.bat`, `.js`, macros …) are saved with `.unsafe` added so
-  they cannot run by accident.
+  SmartScreen / Office Protected View apply).
 - **👥 New group**: name + members. The creator is the group admin and can
   rename it and add/remove members (*Group info*). Removed members stop
   receiving messages.

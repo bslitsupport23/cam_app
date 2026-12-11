@@ -333,8 +333,8 @@ class NodeSecurityTests(unittest.TestCase):
         """S-5: big files are not downloaded until the user clicks Download."""
         a, b = self.peer(A, "Asha"), self.peer(B, "Bharat")
         b.node.auto_download = 10_000
-        src = self.base / "big.bin"
-        src.write_bytes(os.urandom(50_000))
+        src = self.base / "big.pdf"
+        src.write_bytes(b"%PDF-1.7 " + os.urandom(50_000))
         self.link(a, b)
         a.node.send_file(B, src)
 
@@ -352,8 +352,8 @@ class NodeSecurityTests(unittest.TestCase):
         self.link(a, b)
         g = a.node.create_group("Team", [B])
         self.assertTrue(wait(lambda: b.node.group(g["id"]) is not None))
-        src = self.base / "plan.txt"
-        src.write_bytes(b"secret plan" * 1000)
+        src = self.base / "plan.pdf"
+        src.write_bytes(b"%PDF-1.7 " + b"secret plan" * 1000)
         b.node.auto_download = 0                            # B does not fetch at once
         msg = a.node.send_file(group_conv(g["id"]), src)
         self.assertTrue(wait(lambda: any(m["kind"] == "file" for m in b.node.history(group_conv(g["id"])))))
@@ -387,8 +387,8 @@ class NodeSecurityTests(unittest.TestCase):
         """Self-review: crash after the last chunk but before the hash check -> finishes on reconnect."""
         a, b = self.peer(A, "Asha"), self.peer(B, "Bharat")
         b.node.auto_download = 0
-        src = self.base / "done.bin"
-        src.write_bytes(os.urandom(70_000))
+        src = self.base / "done.pdf"
+        src.write_bytes(b"%PDF-1.7 " + os.urandom(70_000))
         self.link(a, b)
         a.node.send_file(B, src)
 

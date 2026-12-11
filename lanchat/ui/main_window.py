@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFileDia
                                QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
 
 from .. import APP_NAME, VERSION
+from ..core import files
 from ..core import identity as ident
 from ..core import protocol as P
 from ..core.node import Node, group_conv, is_group_conv
@@ -123,7 +124,10 @@ class MessageWidget(QWidget):
                 parts.append("<span style='color:#c0392b'>⚠ This type of file can run programs or "
                              "contact other computers. It was saved with \".unsafe\" added. Only open it "
                              "if you asked for it.</span>")
-            if msg.get("status") == "failed":
+            if msg.get("status") == "blocked":
+                parts.append("<span style='color:#c0392b'>⛔ Blocked: only pictures, PDF, Word, Excel and "
+                             "PowerPoint files are allowed (and the content must match the type).</span>")
+            elif msg.get("status") == "failed":
                 parts.append("<span style='color:#c0392b'>Transfer failed the integrity check.</span>")
         else:
             text = html.escape(msg.get("text", "")).replace("\n", "<br>")
@@ -197,7 +201,8 @@ class KeyDialog(QDialog):
             c = node.contact(mobile) or {}
             pub = P.b64d(c["pub"]) if c.get("pub") else None
             theirs = self._fmt(ident.fingerprint(pub)) if pub else "not connected yet"
-            other = QLabel(f"<br><b>{html.escape(node.peer_name(mobile))}</b> ({mobile})<br>"
+            login = (", " + html.escape(c["login"])) if c.get("login") else ""
+            other = QLabel(f"<br><b>{html.escape(node.peer_name(mobile))}</b> ({mobile}{login})<br>"
                            f"<span style='{fp_style}'>{theirs}</span>")
             other.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             lay.addWidget(other)
@@ -372,7 +377,7 @@ class MainWindow(QMainWindow):
             mark = " ✔" if c.get("verified") else ""
             warn = " ⚠ key changed" if c.get("pending") else ""
             it = QListWidgetItem(f"{'🟢' if c['online'] else '⚪'} {c.get('name') or c['mobile']}{mark}{warn}"
-                                 f"\n      {c['mobile']}")
+                                 f"\n      {c['mobile']}" + (f"  ·  {c['login']}" if c.get("login") else ""))
             it.setData(Qt.ItemDataRole.UserRole, c["mobile"])
             self.contacts.addItem(it)
         self.tabs.setTabText(1, f"Contacts ({online} online)")
@@ -429,7 +434,8 @@ class MainWindow(QMainWindow):
             self.title.setText(self.node.peer_name(conv))
             state = "online" if self.node.is_online(conv) else "offline - messages will be delivered later"
             ver = "verified ✔" if c.get("verified") else "not verified"
-            self.subtitle.setText(f"{conv} · {state} · key {ver}")
+            login = f" · {c['login']}" if c.get("login") else ""
+            self.subtitle.setText(f"{conv}{login} · {state} · key {ver}")
             self.info_btn.setText("Verify key")
             for w in (self.input, self.send_btn, self.attach):
                 w.setEnabled(True)
@@ -469,7 +475,9 @@ class MainWindow(QMainWindow):
     def send_file(self):
         if not self.current:
             return
-        path, _ = QFileDialog.getOpenFileName(self, "Send a file")
+        patterns = " ".join("*" + e for e in sorted(files.ALLOWED_EXT))
+        path, _ = QFileDialog.getOpenFileName(self, "Send a file", "",
+                                              f"Pictures, PDF and Office files ({patterns})")
         if not path:
             return
         conv, node = self.current, self.node

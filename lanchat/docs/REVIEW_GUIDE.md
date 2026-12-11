@@ -110,8 +110,10 @@ threads; `ui/main_window.py` `Bridge` re-posts it to the Qt thread.
   - then `_apply_group`, plus system lines from `_describe_change`
 
 ### 2.5 File transfer
-- Send: `send_file` → `files.make_offer` (hashes the whole file) → stored as `xout:<fid>` → `file.offer` to targets.
+- Send: `send_file` → `files.check_type` (office allowlist + real content) → `files.make_offer` (hashes the whole file) → stored as `xout:<fid>` → `file.offer` to targets.
 - Receive: `_on_file_offer` → `check_offer` → record `xin:<peer>:<fid>`.
+  - A type not on the allowlist is stored as `blocked` and never downloaded.
+  - After download, `IncomingFile(strict=True)` checks that the first bytes match the type. If not, the file is deleted and marked `blocked`.
   - If size ≤ 25 MB, fewer than 4 active downloads and the disk has room → `accepted`.
   - Otherwise status `offered`, and the user clicks Download (`accept_file`).
 - `_start_download` → `_request` sends `file.req {idx, n}` (window of 16 × 256 KiB).
@@ -206,7 +208,8 @@ threads; `ui/main_window.py` `Bridge` re-posts it to the Qt thread.
 | `b64d` | 57 | strict base64 (raises `ProtocolError`) |
 | `encode` / `decode` | 74 / 80 | JSON; `decode` turns deep nesting (`RecursionError`) into `ProtocolError` |
 | `require` | 90 | field type check (bool is not int) |
-| `clean_name` | 105 | **security**: strips control/bidi/newline characters, `<>` → `‹›`, max 64 |
+| `clean_login` | 110 | Windows login id (`DOMAIN\user`): ASCII only, otherwise dropped |
+| `clean_name` | 121 | **security**: strips control/bidi/newline characters, `<>` → `‹›`, max 64 |
 | `pack_frame` / `read_frame` | 99 / 132 | 4-byte length + payload, size cap, deadline |
 | `BLOCKED_PEER_PORTS` / `allowed_peer_port` | 168 / 172 | announced ports must be ≥1024 and not printers/RDP/DB |
 | `announce_body` / `make_announce` / `parse_announce` | 184 / 190 / 199 | signed UDP announce; parse never raises |
@@ -237,7 +240,7 @@ Key-value prefixes used by node.py:
 
 | Prefix | Content |
 |---|---|
-| `contact:<mobile>` | name, pinned `pub`, `verified`, `pending` keys |
+| `contact:<mobile>` | name, pinned `pub`, `verified`, `pending` keys, `login` |
 | `group:<gid>` | id, nonce, name, admin, members, version, `placeholder`, `left` |
 | `conv:<conv>` | unread count, last text/time (conv = mobile or `g:<gid>`) |
 | `xout:<fid>` | a file we offered: path, offer, recipients |
@@ -247,7 +250,8 @@ Key-value prefixes used by node.py:
 | Function | Line | Does |
 |---|---|---|
 | `CHUNK` / `WINDOW` / `MAX_FILE` | 34-36 | 256 KiB chunks, 16 per request, 64 GiB max |
-| `safe_name` | 72 | **security**: path parts, bad characters, bidi, device names, long extension, `.unsafe` |
+| `_MAGIC` / `ALLOWED_EXT` / `check_type` | 77 / 88 / 118 | **office policy**: only pictures, PDF, Word, Excel, PowerPoint; the first bytes must match the type (`BlockedType`) |
+| `safe_name` | 125 | **security**: path parts, bad characters, bidi, device names, long extension, `.unsafe` |
 | `DANGEROUS_EXT` / `is_dangerous` | 60 / 93 | types that run code or leak NTLM |
 | `unique_path` | 97 | reserves a free name with O_EXCL (never overwrites) |
 | `mark_of_the_web` | 111 | `Zone.Identifier` ZoneId=3 |
@@ -269,7 +273,8 @@ Key-value prefixes used by node.py:
 | Connection | `_run_connection` 547, `_check_pin` 592, `_register` 616, `_on_closed` 639, `_on_connected` 650 | **security**: TOFU pin + registration under one lock |
 | Queue | `_flush_outbox` 667, `_send_or_queue` 678, `_send_now` 683 | outbox first, then send |
 | Upkeep | `_maintenance_loop` 688, `_prune` 714 | pings, dead links, reconnects; prunes the announce/rate tables |
-| Dispatch | `_dispatch` 737 | message type → handler; `handlers` for Phase 2 `call.*` |
+| Dispatch | `_dispatch` 741 | message type → handler; `handlers` for Phase 2 `call.*` |
+| Profile | `_on_profile` 770 | contact's login id, received only inside the encrypted channel (sent from `_on_connected`, never in the cleartext hello) |
 | Chat | `_touch_conv` 765, `conversations` 778, `mark_read` 799, `history` 810, `_in_id` 813, `_targets` 818, `send_text` 828, `_group_for_incoming` 852, `_on_msg` 880, `_on_ack` 901, `_mark_sent` 934 | see 2.3; `_state_lock` serialises message updates |
 | Groups | `group` 943, `_apply_group` 973, `_publish_group` 984, `_check_members` 991, `_admin_group` 1003, `create_group` 1011, `_change_group` 1023, `rename_group`/`add_members`/`remove_members` 1050-1056, `_on_group` 1059 | see 2.4 |
 | Files | `send_file` 1080, `_incoming_for` 1110, `_disk_ok` 1122, `_on_file_offer` 1136, `accept_file` 1175, `_start_download` 1192, `_on_file_req` 1201, `_request` 1233, `_progress` 1238, `_on_file_chunk` 1246, `_finish_incoming` 1271, `_finish_now` 1292 | see 2.5 |
@@ -310,6 +315,7 @@ Key-value prefixes used by node.py:
 | `test_account.py` | setup, login, reuse, lockout, recovery |
 | `test_node.py` | live nodes on 127.0.0.1: chat, offline queue, groups, file + resume, changed key, public IP |
 | `test_security.py` | one regression test per finding in `SECURITY_REVIEW.md`, plus the self-review fixes |
+| `test_policy.py` | allowed file types, renamed program blocked (send and receive), login id checks and exchange |
 | `test_sysuser.py` | name from Windows: order of sources, same-user check, cleaning, never empty, no AD calls |
 | `test_ui.py` | offscreen smoke test of the windows |
 
@@ -333,7 +339,7 @@ Key-value prefixes used by node.py:
 | 4 | Key pinning (TOFU), changed key refused | `node._check_pin`, `accept_new_key` |
 | 5 | Nobody but the admin changes a group | `node._on_group` (`make_gid` check + version) |
 | 6 | Ids scoped to the sender | `node._in_id`, `_xin_key`, `store.tag("part:"…)` |
-| 7 | Received files cannot run by accident | `files.safe_name`, `DANGEROUS_EXT`, `mark_of_the_web`, `MessageWidget._link` confirm |
+| 7 | Only pictures/PDF/Office files; received files cannot run by accident | `files.check_type` (send + receive, content checked), `files.safe_name`, `DANGEROUS_EXT`, `mark_of_the_web`, `MessageWidget._link` confirm |
 | 8 | No rich-text injection | `protocol.clean_name` + `Qt.PlainText` labels in `ui/` |
 | 9 | Resource limits | `node.py` constants, `Connection.send`, `_handshake`, `_on_file_req`, `_prune` |
 | 10 | Data at rest | `store.py` (AES-GCM + HMAC tags), `keystore.py` (DPAPI) |

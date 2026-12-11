@@ -72,8 +72,8 @@ class UiSmokeTests(unittest.TestCase):
         self.assertTrue(self.pump(lambda: len(self.b.history("8986870001")) == 1))
         self.b.send_text("8986870001", "reply")
         self.assertTrue(self.pump(lambda: win.messages.count() == 2))
-        src = Path(self.tmp.name) / "doc.txt"
-        src.write_bytes(b"x" * 300_000)
+        src = Path(self.tmp.name) / "doc.pdf"
+        src.write_bytes(b"%PDF-1.7 " + b"x" * 300_000)
         self.b.send_file("8986870001", src)
         self.assertTrue(self.pump(lambda: any(m.get("status") == "received"
                                               for m in self.a.history("8986870002"))))

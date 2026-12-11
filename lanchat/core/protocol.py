@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import socket
 import struct
 import time
@@ -40,10 +41,11 @@ FILE_CHUNK = "file.chunk"
 FILE_CANCEL = "file.cancel"
 PING = "ping"
 PONG = "pong"
+PROFILE = "profile"      # after the handshake, encrypted: {login} (Windows login id)
 # reserved for Phase 2 (see docs/PHASE2_MEETINGS.md)
 CALL_PREFIX = "call."
 
-KNOWN = {HELLO, PROOF, MSG, ACK, GROUP, FILE_OFFER, FILE_REQ, FILE_CHUNK, FILE_CANCEL, PING, PONG}
+KNOWN = {HELLO, PROOF, MSG, ACK, GROUP, FILE_OFFER, FILE_REQ, FILE_CHUNK, FILE_CANCEL, PING, PONG, PROFILE}
 
 
 class ProtocolError(Exception):
@@ -100,6 +102,17 @@ def pack_frame(payload: bytes) -> bytes:
     if len(payload) > MAX_FRAME:
         raise ProtocolError("frame too large")
     return struct.pack(">I", len(payload)) + payload
+
+
+_LOGIN = re.compile(r"[A-Za-z0-9._$-]{1,20}\\[A-Za-z0-9._$@-]{1,64}|[A-Za-z0-9._$@-]{1,64}")
+
+
+def clean_login(login) -> str:
+    """Windows login id shown next to a contact ("CORP\\asha.s"). ASCII only, so no
+    look-alike letters; anything else is dropped (shown as no login id)."""
+    if not isinstance(login, str) or not _LOGIN.fullmatch(login):
+        return ""
+    return login
 
 
 def clean_name(name, limit: int = MAX_NAME) -> str:

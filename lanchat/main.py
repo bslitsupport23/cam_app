@@ -78,7 +78,8 @@ def main(argv=None) -> int:
     store = Store(root / "history.db", profile.data_key())
     node = Node(profile.identity(), profile.name, store, root,
                 Path(args.downloads) if args.downloads else default_downloads(),
-                tcp_port=args.port, allow_loopback=args.loopback, discovery=not args.no_discovery)
+                tcp_port=args.port, allow_loopback=args.loopback, discovery=not args.no_discovery,
+                login=sysuser.sam_user())
     win = MainWindow(node, profile)
     win.show()
     try:

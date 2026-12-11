@@ -147,7 +147,7 @@ class NodeTests(unittest.TestCase):
     def test_file_transfer_with_resume(self):
         a, b = self.peer(A, "Asha"), self.peer(B, "Bharat")
         src = self.base / "plan.pdf"
-        data = os.urandom(3 * 1024 * 1024 + 77)
+        data = b"%PDF-1.7 " + os.urandom(3 * 1024 * 1024 + 77)
         src.write_bytes(data)
         self.link(a, b)
         # make B drop the link after its first chunks arrive, then reconnect

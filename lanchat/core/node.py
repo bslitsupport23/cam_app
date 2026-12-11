@@ -175,11 +175,13 @@ class Node:
     def __init__(self, me: Identity, name: str, store: Store, data_dir: Path, downloads: Path,
                  on_event=None, tcp_port: int = P.DEFAULT_TCP_PORT,
                  discovery_port: int = P.DISCOVERY_PORT, bind_host: str = "0.0.0.0",
-                 allow_loopback: bool = False, discovery: bool = True):
+                 allow_loopback: bool = False, discovery: bool = True,
+                 login: str = ""):
         if not otp.is_wire_mobile(me.mobile):
             raise ValueError("invalid mobile number")
         self.me = me
         self.name = P.clean_name(name) or me.mobile
+        self.login = P.clean_login(login)     # Windows login id, sent only inside the encrypted channel
         self.store = store
         self.data_dir = Path(data_dir)
         self.partial_dir = self.data_dir / "partial"
@@ -649,6 +651,8 @@ class Node:
 
     def _on_connected(self, conn: Connection):
         self._emit("peer", mobile=conn.mobile)
+        if self.login:
+            conn.send({"t": P.PROFILE, "login": self.login})
         # 1) offline queue, paced so a long backlog never overflows the send queue
         self._thread(self._flush_outbox, "lc-flush", conn)
         # 2) resume unfinished (accepted) downloads from this peer; a download whose last
@@ -755,11 +759,25 @@ class Node:
             self._on_file_chunk(conn, msg)
         elif t == P.FILE_CANCEL:
             pass
+        elif t == P.PROFILE:
+            self._on_profile(conn, msg)
         else:
             h = self.handlers.get(t) or (self.handlers.get(P.CALL_PREFIX) if t.startswith(P.CALL_PREFIX)
                                          else None)
             if h:
                 h(self, conn, msg)
+
+    def _on_profile(self, conn: Connection, msg: dict):
+        """Contact details sent inside the encrypted channel (never in the cleartext hello,
+        so a LAN sniffer cannot collect Windows login ids)."""
+        login = P.clean_login(msg.get("login"))
+        with self._state_lock:
+            c = self.contact(conn.mobile)
+            if c is None or c.get("login", "") == login:
+                return
+            c["login"] = login
+            self.store.put("contact:" + conn.mobile, c)
+        self._emit("peer", mobile=conn.mobile)
 
     # ------------------------------------------------------------------ chat
     def _touch_conv(self, conv: str, msg: dict | None, incoming: bool, active: bool = False):
@@ -1081,6 +1099,7 @@ class Node:
         path = Path(path)
         if not path.is_file():
             raise ValueError("file not found")
+        files.check_type(path, path.name)            # office allowlist + real content
         targets, g = self._targets(conv)
         mid = P.new_id()
         offer = files.make_offer(path, mid)
@@ -1113,7 +1132,7 @@ class Node:
             if inc is None:
                 try:
                     inc = files.IncomingFile(rec["offer"], self.partial_dir, self.downloads,
-                                             key=self.store.tag("part:" + key), peer=rec["peer"])
+                                             key=self.store.tag("part:" + key), peer=rec["peer"], strict=True)
                 except (OSError, P.ProtocolError):
                     return None
                 self._incoming[key] = inc
@@ -1152,7 +1171,12 @@ class Node:
                 rec = {"offer": {k: offer[k] for k in ("id", "fid", "name", "size", "sha256", "chunk")},
                        "peer": peer, "conv": conv, "msg_id": mid, "done": False, "accepted": False}
                 status = "offered"
-                if offer["size"] <= self.auto_download and self._active_downloads(peer) < MAX_ACTIVE_DOWNLOADS_PER_PEER:
+                if not files.is_allowed(files.safe_name(offer["name"])):
+                    rec.update(done=True, failed=True, blocked=True)   # never downloaded
+                    status = "blocked"
+                    self._emit("status", text=f"Blocked a file from {self.peer_name(peer)}: only "
+                                              f"{files.ALLOWED_TEXT} files are allowed.")
+                if status == "offered" and offer["size"] <= self.auto_download and self._active_downloads(peer) < MAX_ACTIVE_DOWNLOADS_PER_PEER:
                     if self._disk_ok(offer["size"]):
                         rec["accepted"] = True
                         status = "downloading"
@@ -1294,6 +1318,15 @@ class Node:
             return
         try:
             dest = inc.finish()
+        except files.BlockedType as e:              # content did not match its type
+            self._emit("status", text=str(e))
+            with self._lock:
+                self._incoming.pop(key, None)
+                self._req.pop(key, None)
+            rec.update(done=True, failed=True, blocked=True)
+            self.store.put(key, rec)
+            self._emit("message", msg=self.store.update_message(rec["msg_id"], status="blocked"))
+            return
         except files.IntegrityError as e:
             if inc.finished:
                 return
