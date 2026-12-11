@@ -1,0 +1,367 @@
+# LAN Chat: guide for human code review
+
+This guide is for a person reviewing LAN Chat 1.1. It covers:
+- where each file lives and what each function does
+- how data flows from login to message, group and file
+- where the security checks sit
+- what to check, in a suggested reading order
+
+Line numbers are for this version (they drift as the code changes; search for the function name).
+
+> **Short version (Hinglish):** Pura app `lanchat/` folder me hai. `core/` me
+> saara logic hai (Qt nahi). `ui/` sirf screens. `node.py` dil hai: discovery,
+> connection, chat, group aur file sab yahin. Security ka core
+> `crypto.py` (handshake + encryption), `netfilter.py` (sirf LAN IP) aur
+> `node.py` ke `_check_pin` / `_on_group` / `_on_file_*` me hai. Review
+> karne ka order neeche "Reading order" me diya hai.
+
+MeetingRecorder (`main.py`, `app/` at the repo root) is a separate app and
+is **not** touched by LAN Chat. The reviewer should confirm that `git diff main -- app main.py`
+is empty.
+
+---
+
+## 1. Big picture
+
+```
+ main.py ──► ui/login.py (SetupDialog / LoginDialog)   ── core/account.py (Profile: OTP, keys)
+    │
+    ├──► core/store.py   Store(history.db, data_key)    ── encrypted SQLite
+    ├──► core/node.py    Node(identity, store, ...)     ── all networking + chat logic
+    └──► ui/main_window.py MainWindow(node)             ── shows node events
+
+ node.py uses:
+   protocol.py  frames, JSON messages, signed UDP announce
+   crypto.py    handshake (X25519 + Ed25519) and ChaCha20-Poly1305 channel
+   netfilter.py "is this a private LAN address?"
+   files.py     chunked file transfer, safe file names, Mark-of-the-Web
+   otp.py       number format (898687xxxx)
+   identity.py  Ed25519 key pair, fingerprint
+```
+
+Threads (all daemon, started in `Node.start`):
+
+| Thread | Function | What it does |
+|---|---|---|
+| `lc-accept` | `_accept_loop` | accepts TCP connections, one handshake thread each |
+| `lc-disc` | `_discovery_loop` | receives UDP announces |
+| `lc-announce` | `_announce_loop` | sends our announce every 5 s |
+| `lc-maint` | `_maintenance_loop` | pings, drops dead links, reconnects, prunes tables |
+| `lc-rx-*` / `lc-tx-*` | `_run_connection` / `Connection._writer` | one reader and one writer per connection |
+| `lc-flush` | `_flush_outbox` | sends the offline queue after a connect |
+| `lc-verify` | `_finish_incoming` → `_finish_now` | final SHA-256 check of a received file |
+| `lc-send-file` | `MainWindow.send_file` | hashes a file to send, off the UI thread |
+
+The UI never touches sockets. Node calls `on_event(kind, data)` from network
+threads; `ui/main_window.py` `Bridge` re-posts it to the Qt thread.
+
+---
+
+## 2. Data flows (follow these when reviewing)
+
+### 2.1 First start and login
+1. `main.py:main`: parses flags, calls `netfilter.set_office_subnets`, locks the profile (`QLockFile`).
+2. No profile yet: `ui/login.py:SetupDialog`.
+   - It takes name and number (`otp.mobile_problem`), then shows the QR (`otp.provisioning_uri`).
+   - The user types the OTP (`otp.match_step`), then `Profile.create` makes the Ed25519 key, the data key and the recovery key.
+   - Everything goes into `account.bin` via `keystore.write_secret` (DPAPI).
+3. Profile exists: `LoginDialog`, then `Profile.verify_login`.
+   - Each OTP step is usable once (`last_step`).
+   - Lockout is in `_fail`.
+4. `Store(history.db, profile.data_key())`, then `Node(...)`, then `MainWindow`, then `node.start()`.
+
+### 2.2 Discovery to connection
+1. `_announce_loop`: `protocol.make_announce` signs (number, name, port, pub, ts) with Ed25519.
+2. `_discovery_loop`: drops datagrams from non-LAN IPs or of too-large size, then calls `parse_announce`.
+   - `parse_announce` never raises. It checks the signature, age (≤120 s), number format and port rules.
+3. `_on_announce`:
+   - drops replays (`_announce_ts`)
+   - ignores an announce whose key differs from the pinned key
+   - applies the new-identity rate limit
+   - stores the address in `_peers`, then calls `_try_connect`
+4. `_try_connect` (backoff), then `_connect` (thread, `MAX_CONNECTS`), then `_run_connection(initiator=True)`.
+5. Incoming side: `_accept_loop` → `_handshake` (limits: 64 total / 6 per IP) → `_run_connection(initiator=False)`.
+6. `_run_connection`:
+   - runs `crypto.client_handshake` / `server_handshake`
+   - `_check_pin`: TOFU pin, or refuse plus a "key changed" warning
+   - `_register`: one connection per peer, choosing `Connection.preferred` if both sides dialled
+   - then reads frames (`session.open`) and calls `_dispatch`
+7. `_on_connected`:
+   - flushes the outbox
+   - resumes accepted downloads
+   - re-sends any "downloaded" receipts that were not sent
+
+### 2.3 Text message
+- Send: `send_text` → `_targets(conv)` (1 peer or the group members) → store message → `_send_or_queue` per peer.
+  - `_send_or_queue` puts the frame in the outbox first, then sends it if the peer is online.
+- Receive: `_dispatch` → `_on_msg`.
+  - For a group message, `_group_for_incoming` checks membership or creates a placeholder.
+  - The local id comes from `_in_id` (scoped to the sender). `clamp_ts` fixes the time. Then `add_message`, then ACK.
+- ACK: `_on_ack` → `store.unqueue` → status `delivered` (✓✓). Receipts from non-recipients are ignored.
+
+### 2.4 Groups
+- `create_group`: random nonce, `make_gid(admin number, admin key, nonce)`, then `_publish_group` to every member.
+- `_change_group` (rename / add / remove): admin only (`_admin_group`), version+1, publish.
+- Receive, in `_on_group`:
+  - accepted only if the sender is the admin
+  - `make_gid(sender, sender's pinned key, nonce) == id`
+  - version higher than the one we have
+  - then `_apply_group`, plus system lines from `_describe_change`
+
+### 2.5 File transfer
+- Send: `send_file` → `files.make_offer` (hashes the whole file) → stored as `xout:<fid>` → `file.offer` to targets.
+- Receive: `_on_file_offer` → `check_offer` → record `xin:<peer>:<fid>`.
+  - If size ≤ 25 MB, fewer than 4 active downloads and the disk has room → `accepted`.
+  - Otherwise status `offered`, and the user clicks Download (`accept_file`).
+- `_start_download` → `_request` sends `file.req {idx, n}` (window of 16 × 256 KiB).
+- Sender `_on_file_req` checks, in order:
+  1. the file is ours and the peer is a recipient
+  2. the peer is still a group member
+  3. one window per file, at most 4 per connection
+  4. the file size is unchanged
+  - Then it sends `file.chunk` frames.
+- Receiver `_on_file_chunk` → `IncomingFile.accept_chunk`.
+  - It appends only the next whole chunk, then asks for the next window.
+- When complete, `_finish_incoming` starts a thread that runs `_finish_now` → `IncomingFile.finish`:
+  1. SHA-256 must match the offer
+  2. `safe_name`
+  3. `unique_path` (O_EXCL)
+  4. move the file
+  5. `mark_of_the_web` (Zone 3)
+  - After that, the message status is `received` and an `ack file_done` goes to the sender (✓✓ ⬇).
+- Resume: the `.part` file stays in `partial\`. After a reconnect, `_on_connected` → `_start_download` continues from `next_index()`.
+
+---
+
+## 3. File-by-file map
+
+### `lanchat/main.py`
+| Function | Line | Does |
+|---|---|---|
+| `parse_args` | 23 | flags: `--profile --port --loopback --downloads --subnets --no-discovery` |
+| `main` | 36 | Qt app, office subnets, profile lock, login, Store + Node + MainWindow, cleanup |
+
+### `core/otp.py` (numbers and TOTP)
+| Function | Line | Does |
+|---|---|---|
+| `normalize_mobile` | 29 | typed input → 10 digits (strips +91, spaces, dashes) |
+| `mobile_problem` | 41 | error text for a typed number, or `None`; ASCII digits only |
+| `is_wire_mobile` | 54 | **security**: a number from the network must be exactly `898687[0-9]{4}` |
+| `new_secret` / `pretty_secret` | 67 / 71 | 160-bit TOTP secret, shown in groups of 4 |
+| `code_at` / `current_step` | 80 / 87 | RFC 6238 code for a time step |
+| `match_step` | 91 | which step (±1) the code matches; constant-time compare |
+| `provisioning_uri` | 104 | `otpauth://` URI for the QR |
+
+### `core/netfilter.py` (LAN only)
+| Function | Line | Does |
+|---|---|---|
+| `LAN_NETWORKS` | 13 | 10/8, 172.16/12, 192.168/16, 169.254/16 |
+| `set_office_subnets` | 26 | `--subnets` / `LANCHAT_SUBNETS`: narrows to office networks; refuses public ranges |
+| `is_lan_ip` | 46 | **security**: the single check used on accept, connect and every datagram |
+| `require_lan` | 70 | raises `NotLanError` |
+| `local_lan_ips` | 76 | this PC's LAN addresses (for announce/multicast) |
+| `broadcast_targets` | 103 | 255.255.255.255 + the /24 broadcast |
+
+### `core/identity.py`
+| Function | Line | Does |
+|---|---|---|
+| `Identity` | 18 | Ed25519 key + number; `generate`, `from_bytes`, `sign`, `fingerprint` |
+| `verify` | 45 | signature check, returns bool, never raises |
+| `fingerprint` | 53 | 60 digits (12 groups of 5) from SHA-256 of the public key |
+
+### `core/keystore.py`
+| Function | Line | Does |
+|---|---|---|
+| `protect` / `unprotect` (Windows) | 41 / 53 | DPAPI CurrentUser with app entropy |
+| `protect` / `unprotect` (other OS) | 65 / 68 | plain, development only |
+| `write_secret` / `read_secret` | 74 / 83 | atomic write of `account.bin` |
+
+### `core/account.py` (login)
+| Function | Line | Does |
+|---|---|---|
+| `default_root` / `default_downloads` | 27 / 36 | `%LOCALAPPDATA%\LanChat\<profile>`, `Downloads\LAN Chat` |
+| `new_recovery_key` / `_recovery_hash` | 40 / 46 | about 100-bit recovery key, scrypt hash |
+| `Profile.create` | 68 | makes keys, OTP secret and recovery key; returns the recovery key |
+| `Profile.verify_login` | 122 | number + OTP, one use per step, lockout |
+| `Profile._fail` | 115 | 5 free tries, then 30 s doubling up to 15 min |
+| `Profile.check_recovery` / `relink` | 142 / 153 | lost phone: recovery key → new QR |
+
+### `core/protocol.py` (wire format)
+| Function | Line | Does |
+|---|---|---|
+| constants | 24-46 | `PROTO`, frame sizes, message types, `CALL_PREFIX` for Phase 2 |
+| `b64d` | 57 | strict base64 (raises `ProtocolError`) |
+| `encode` / `decode` | 74 / 80 | JSON; `decode` turns deep nesting (`RecursionError`) into `ProtocolError` |
+| `require` | 90 | field type check (bool is not int) |
+| `clean_name` | 105 | **security**: strips control/bidi/newline characters, `<>` → `‹›`, max 64 |
+| `pack_frame` / `read_frame` | 99 / 132 | 4-byte length + payload, size cap, deadline |
+| `BLOCKED_PEER_PORTS` / `allowed_peer_port` | 168 / 172 | announced ports must be ≥1024 and not printers/RDP/DB |
+| `announce_body` / `make_announce` / `parse_announce` | 184 / 190 / 199 | signed UDP announce; parse never raises |
+
+### `core/crypto.py` (handshake and channel)
+| Function | Line | Does |
+|---|---|---|
+| `hkdf` / `_transcript` | 44 / 48 | HKDF-SHA256; TH = SHA-256 of both hellos, length-prefixed |
+| `CipherState` | 56 | ChaCha20-Poly1305, 64-bit counter nonce, one per direction |
+| `Session` | 82 | `seal` / `open` frames; `export_key` (secret, for Phase 2 media) |
+| `_hello` / `_parse_hello` | 107 / 113 | hello frame; checks number format and key lengths |
+| `_proof` / `_check_proof` | 130 / 134 | Ed25519 signature over `"resp"`/`"init"` + TH |
+| `_keys` | 146 | X25519 → HKDF(salt=TH) → i2r, r2i, exporter; rejects an all-zero secret |
+| `client_handshake` / `server_handshake` | 157 / 176 | the 3-message SIGMA exchange; one deadline; refuses "peer is me" |
+| `Sealer` | 193 | AES-256-GCM for records at rest |
+
+### `core/store.py` (encrypted history)
+| Function | Line | Does |
+|---|---|---|
+| `Store.__init__` | 28 | tables `messages`, `outbox`, `kv`; WAL; secure_delete; migrates v1.0 `kv.grp` |
+| `tag` / `_grp` | 57 / 60 | HMAC tags (no plaintext number or chat id in the DB) |
+| `_seal` / `_open` | 64 / 69 | AES-GCM with AAD = table/key; pad to 128 bytes |
+| `put` / `get` / `delete` / `items` | 73-91 | encrypted key-value (contacts, groups, transfers, conversations) |
+| `add_message` / `update_message` / `get_message` / `history` | 109-143 | message rows; AAD binds id + chat + time |
+| `queue` / `pending` / `unqueue` | 158-175 | offline outbox, one row per (peer, frame id) |
+
+Key-value prefixes used by node.py:
+
+| Prefix | Content |
+|---|---|
+| `contact:<mobile>` | name, pinned `pub`, `verified`, `pending` keys |
+| `group:<gid>` | id, nonce, name, admin, members, version, `placeholder`, `left` |
+| `conv:<conv>` | unread count, last text/time (conv = mobile or `g:<gid>`) |
+| `xout:<fid>` | a file we offered: path, offer, recipients |
+| `xin:<peer>:<fid>` | a file offered to us: offer, accepted, done, failed, retries, notified |
+
+### `core/files.py` (file transfer)
+| Function | Line | Does |
+|---|---|---|
+| `CHUNK` / `WINDOW` / `MAX_FILE` | 34-36 | 256 KiB chunks, 16 per request, 64 GiB max |
+| `safe_name` | 72 | **security**: path parts, bad characters, bidi, device names, long extension, `.unsafe` |
+| `DANGEROUS_EXT` / `is_dangerous` | 60 / 93 | types that run code or leak NTLM |
+| `unique_path` | 97 | reserves a free name with O_EXCL (never overwrites) |
+| `mark_of_the_web` | 111 | `Zone.Identifier` ZoneId=3 |
+| `make_offer` / `OutgoingFile` | 126 / 135 | sender side; `chunk_frames` clamps the window |
+| `check_offer` | 159 | validates fid/sha256/size/chunk |
+| `IncomingFile` | 169 | `.part` file; `_trim` after a crash; `accept_chunk` (next chunk only, under lock); `finish` (once: hash, move, MOTW) |
+
+### `core/node.py` (the heart)
+| Area | Functions (line) | Notes for the reviewer |
+|---|---|---|
+| Limits | constants 49-71 | every resource the network can grow is capped here |
+| Helpers | `make_gid` 82, `clamp_ts` 92 | group id bound to the admin key; timestamps ≥ −7 days, ≤ +60 s |
+| `Connection` | `send` 123, `_writer` 142, `close` 157 | bounded queue (drops the peer when full); counts queued file chunks per fid |
+| Life cycle | `start` 219, `stop` 238 | binds TCP (falls back to a free port), starts threads |
+| Contacts / keys | `contacts` 279, `set_verified` 291, `pending_keys` 298, `accept_new_key` 303 | a new key is accepted only if it was seen in a handshake and the user picked that exact key |
+| Rate limit | `_allow_new_identity` 325 | 3 new numbers per IP per hour |
+| Discovery | `_discovery_loop` 344, `_announce_loop` 385, `_on_announce` 416 | see 2.2 |
+| Connect | `_try_connect` 450, `_connect` 466, `_accept_loop` 507, `_handshake` 528 | backoff; handshake limits |
+| Connection | `_run_connection` 547, `_check_pin` 592, `_register` 616, `_on_closed` 639, `_on_connected` 650 | **security**: TOFU pin + registration under one lock |
+| Queue | `_flush_outbox` 667, `_send_or_queue` 678, `_send_now` 683 | outbox first, then send |
+| Upkeep | `_maintenance_loop` 688, `_prune` 714 | pings, dead links, reconnects; prunes the announce/rate tables |
+| Dispatch | `_dispatch` 737 | message type → handler; `handlers` for Phase 2 `call.*` |
+| Chat | `_touch_conv` 765, `conversations` 778, `mark_read` 799, `history` 810, `_in_id` 813, `_targets` 818, `send_text` 828, `_group_for_incoming` 852, `_on_msg` 880, `_on_ack` 901, `_mark_sent` 934 | see 2.3; `_state_lock` serialises message updates |
+| Groups | `group` 943, `_apply_group` 973, `_publish_group` 984, `_check_members` 991, `_admin_group` 1003, `create_group` 1011, `_change_group` 1023, `rename_group`/`add_members`/`remove_members` 1050-1056, `_on_group` 1059 | see 2.4 |
+| Files | `send_file` 1080, `_incoming_for` 1110, `_disk_ok` 1122, `_on_file_offer` 1136, `accept_file` 1175, `_start_download` 1192, `_on_file_req` 1201, `_request` 1233, `_progress` 1238, `_on_file_chunk` 1246, `_finish_incoming` 1271, `_finish_now` 1292 | see 2.5 |
+
+### `ui/login.py`
+| Function | Line | Does |
+|---|---|---|
+| `SetupDialog` | 64 | page 1 name + number, page 2 QR + OTP, page 3 recovery key |
+| `LoginDialog` | 196 | number + OTP; `_tick` shows the lockout; `_forgot` runs the recovery-key relink |
+
+### `ui/groups.py`
+| Function | Line | Does |
+|---|---|---|
+| `GroupDialog` | 11 | create a group, or (admin) rename and tick members; others see it read-only |
+
+### `ui/main_window.py`
+| Function | Line | Does |
+|---|---|---|
+| `Bridge` | 46 | Qt signal: node thread → GUI thread |
+| `MessageWidget` | 62 | one bubble; `update_msg` sets status/links; `_link` handles Download / Open (asks first) / Show in folder |
+| `KeyDialog` | 182 | my and their fingerprint, pending keys, Mark as verified |
+| `MainWindow.__init__` | 227 | layout, menus, idle-lock filter |
+| `refresh_lists` / `open_conv` / `_update_header` | 347 / 393 / 409 | lists and header (header is **plain text**) |
+| `send_text` / `send_file` / `new_group` / `add_by_ip` | 456-491 | user actions (`send_file` hashes in a background thread) |
+| `_on_event` | 512 | handles node events |
+| `_key_changed` | 556 | warning with each candidate key's fingerprint; accept a specific one |
+| `eventFilter` / `_check_idle` / `lock` | 602 / 607 / 613 | auto-lock after 10 min |
+
+### Tests (`lanchat/tests/`, run by `python lanchat/run_tests.py`)
+| File | Covers |
+|---|---|
+| `test_otp.py` | number rules, TOTP vectors, step window |
+| `test_netfilter.py` | private/public/IPv6/mapped addresses |
+| `test_protocol.py` | frames, base64, announce sign/verify |
+| `test_crypto.py` | handshake, tamper/replay/reorder, wrong key |
+| `test_files.py` | chunking, resume, corrupt chunk, safe names |
+| `test_store.py` | encryption, outbox, kv items |
+| `test_account.py` | setup, login, reuse, lockout, recovery |
+| `test_node.py` | live nodes on 127.0.0.1: chat, offline queue, groups, file + resume, changed key, public IP |
+| `test_security.py` | one regression test per finding in `SECURITY_REVIEW.md`, plus the self-review fixes |
+| `test_ui.py` | offscreen smoke test of the windows |
+
+### Build and CI
+- `build_lanchat.py`: PyInstaller one-file `dist-lanchat/LanChat.exe`, which excludes WebEngine/Multimedia.
+- `.github/workflows/lanchat.yml` (repo root) runs on windows-latest with Python 3.11:
+  1. `pip-audit`
+  2. tests
+  3. build
+  4. upload `LanChat.exe` + `SHA256SUMS.txt` + `build-dependencies.txt`
+
+---
+
+## 4. Security checkpoints (where to look hardest)
+
+| # | Rule | Where it is enforced |
+|---|---|---|
+| 1 | Only private LAN addresses | `netfilter.is_lan_ip`, called in `_discovery_loop`, `_accept_loop`, `connect_ip`, `_connect` |
+| 2 | Numbers from the network in exact form | `otp.is_wire_mobile` in `_parse_hello`, `parse_announce`, group members (`_check_members`) |
+| 3 | Mutual authentication + forward secrecy | `crypto.client_handshake` / `server_handshake` |
+| 4 | Key pinning (TOFU), changed key refused | `node._check_pin`, `accept_new_key` |
+| 5 | Nobody but the admin changes a group | `node._on_group` (`make_gid` check + version) |
+| 6 | Ids scoped to the sender | `node._in_id`, `_xin_key`, `store.tag("part:"…)` |
+| 7 | Received files cannot run by accident | `files.safe_name`, `DANGEROUS_EXT`, `mark_of_the_web`, `MessageWidget._link` confirm |
+| 8 | No rich-text injection | `protocol.clean_name` + `Qt.PlainText` labels in `ui/` |
+| 9 | Resource limits | `node.py` constants, `Connection.send`, `_handshake`, `_on_file_req`, `_prune` |
+| 10 | Data at rest | `store.py` (AES-GCM + HMAC tags), `keystore.py` (DPAPI) |
+
+## 5. Reviewer checklist
+
+- [ ] `git diff main -- app main.py` is empty (MeetingRecorder untouched, `app/security/guard.py` unchanged).
+- [ ] Every socket `bind/connect/accept/recvfrom` path checks `is_lan_ip`.
+- [ ] No `eval`, `pickle`, `shell=True`, or `subprocess` with peer data. (`main_window._link` runs `explorer /select,` with a local path only.)
+- [ ] Every string from the network that reaches the UI goes through `clean_name` or plain text.
+- [ ] Every handler in `_dispatch` validates its fields with `P.require` before use.
+- [ ] Every dict or set that grows from network input has a cap or is pruned. (Check: `_peers` MAX_PEERS, `_announce_ts`/`_new_ids` `_prune`, placeholders MAX_PLACEHOLDERS, pending keys MAX_PENDING_KEYS, send queue MAX_QUEUE.)
+- [ ] Crypto uses only `cryptography` primitives, with no custom ciphers; nonces never repeat (counter / random 96-bit).
+- [ ] The file path written on disk is never taken from the peer (the `.part` name is an HMAC tag; the final name goes through `safe_name` + `unique_path`).
+- [ ] Tests pass in CI and `pip-audit` is clean.
+
+## 6. Self-review (v1.1, after the security review)
+
+Found and fixed in this pass:
+
+| Issue | Fix |
+|---|---|
+| `_announce_ts` (keyed by public key) and `_new_ids` (keyed by source IP, which UDP lets anyone spoof) grew forever: slow memory growth from fake announces | `_prune` in the maintenance loop: announce entries older than the announce max age, rate-limit entries older than 1 h, old reconnect/progress entries |
+| Crash after the last chunk but before the hash check: on reconnect the receiver asked for chunk `count` and the download never finished | `_on_connected` uses `_start_download`, which runs the final check when the file is already complete |
+| The final SHA-256 of a large download ran on the connection's reader thread; a multi-GB file could take longer than `DEAD_AFTER` (40 s) and drop the connection | Runs on its own `lc-verify` thread (`_finish_incoming` → `_finish_now`), guarded so it runs once per file |
+| The "downloaded" receipt (✓✓ ⬇) was lost if the sender went offline during the check | `notified` flag on the transfer; `_on_connected` re-sends it |
+| Sending a big file froze the window while it was hashed | `MainWindow.send_file` hashes in a background thread |
+| A damaged `account.bin` crashed the app at start | `main.py` also catches `ValueError` and shows a message |
+| Small: unused name `_HEX16`, an outdated store docstring, a broken path in the README | Fixed |
+
+Known and accepted (see `SECURITY_REVIEW.md` "Mitigated" and "Accepted"):
+- trust on first use
+- cleartext hellos
+- OTP gates only the UI
+- no message-count quota
+
+## 7. Reading order (about 2–3 hours)
+
+1. `README.md`, then `docs/SECURITY_REVIEW.md` (threat model).
+2. `core/protocol.py` → `core/crypto.py` (handshake). Compare with section 2.2.
+3. `core/netfilter.py`, `core/otp.py`, `core/identity.py` (short).
+4. `core/node.py`, in the order of section 2: discovery → connection → chat → groups → files.
+5. `core/files.py`, `core/store.py`, `core/account.py`, `core/keystore.py`.
+6. `ui/` (look for rich text and file opening), `main.py`.
+7. `tests/test_security.py` and `tests/test_node.py`, to see the attacks that are tested.

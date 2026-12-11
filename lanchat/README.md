@@ -88,7 +88,7 @@ Limits worth knowing (full list: [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.
 - Message content is end-to-end encrypted, but who talks to whom (number,
   name) is visible to someone sniffing the LAN, and `history.db` shows how many
   messages each (unnamed) chat has and when.
-- Downloaded files are ordinary files in `Downloadsan chat`.
+- Downloaded files are ordinary files in `Downloads\LAN Chat` (Mark-of-the-Web applies, see above).
 
 ## Development
 
@@ -101,3 +101,6 @@ python lanchat/build_lanchat.py        # LanChat.exe -> dist-lanchat/
 
 Layout: `core/` (no Qt: otp, netfilter, identity, crypto, protocol, store,
 files, node, account, keystore), `ui/` (PySide6), `tests/`, `docs/`.
+
+Reviewing the code? Start with [docs/REVIEW_GUIDE.md](docs/REVIEW_GUIDE.md):
+file and function map, data flows, security checkpoints and a checklist.

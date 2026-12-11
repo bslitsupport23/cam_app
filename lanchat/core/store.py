@@ -3,7 +3,9 @@
 Every record body is AES-256-GCM encrypted with the profile's data key; the
 only plaintext columns are random ids, timestamps and HMAC tags (so the
 database file reveals neither who you talk to nor what was said). The AAD of
-each record binds it to its table and id, so rows cannot be swapped.
+each record binds it to its table and id (messages: id + chat tag + time), so
+rows cannot be swapped, moved to another chat or re-dated. Bodies are padded to
+128 bytes so exact lengths do not show.
 
 Tables
   messages  one row per chat message (sent or received)

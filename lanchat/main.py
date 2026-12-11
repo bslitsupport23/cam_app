@@ -63,7 +63,7 @@ def main(argv=None) -> int:
 
     try:
         profile = Profile(root)
-    except OSError as e:
+    except (OSError, ValueError) as e:          # wrong Windows user, or a damaged account.bin
         QMessageBox.critical(None, APP_NAME, f"Cannot open the profile (wrong Windows user?):\n{e}")
         return 1
     dlg = LoginDialog(profile) if profile.exists() else SetupDialog(profile)

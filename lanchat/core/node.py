@@ -66,8 +66,9 @@ AUTO_DOWNLOAD = 25 * 1024 * 1024        # larger files wait for the user to clic
 DISK_RESERVE = 1024 ** 3                # always leave 1 GiB free
 MAX_ACTIVE_DOWNLOADS_PER_PEER = 4
 MAX_BACKDATE_MS = 7 * 24 * 3600 * 1000  # older sender timestamps are replaced by receive time
-_GID = re.compile(r"[0-9a-f]{32}")
-_HEX16 = re.compile(r"[0-9a-f]{32}")
+ANNOUNCE_TS_KEEP_MS = 180_000          # > parse_announce max age (120 s)
+_GID = re.compile(r"[0-9a-f]{32}")      # group id: 16 bytes as hex
+_NONCE = re.compile(r"[0-9a-f]{32}")    # group nonce: 16 bytes as hex
 
 
 def group_conv(gid: str) -> str:
@@ -209,6 +210,7 @@ class Node:
         self._incoming: dict[str, files.IncomingFile] = {}
         self._progress_at: dict[str, float] = {}
         self._req: dict[str, tuple[int, int]] = {}   # xin key -> (first, end) of the last request
+        self._finishing: set[str] = set()            # xin keys whose final hash check is running
         self._running = False
         self._server: socket.socket | None = None
         self._udp: socket.socket | None = None
@@ -649,12 +651,18 @@ class Node:
         self._emit("peer", mobile=conn.mobile)
         # 1) offline queue, paced so a long backlog never overflows the send queue
         self._thread(self._flush_outbox, "lc-flush", conn)
-        # 2) resume unfinished (accepted) downloads from this peer
+        # 2) resume unfinished (accepted) downloads from this peer; a download whose last
+        #    chunk arrived just before a crash is complete on disk and only needs its check
+        # 3) "downloaded" receipts that could not be sent because the peer had gone
         for key, rec in self.store.items("xin:").items():
-            if rec.get("peer") == conn.mobile and rec.get("accepted") and not rec.get("done"):
-                inc = self._incoming_for(key, rec)
-                if inc is not None:
-                    self._request(conn, key, inc)
+            if rec.get("peer") != conn.mobile:
+                continue
+            if rec.get("accepted") and not rec.get("done"):
+                self._start_download(conn, key, rec)
+            elif rec.get("done") and not rec.get("failed") and not rec.get("notified"):
+                if conn.send({"t": P.ACK, "id": rec["offer"]["id"], "file_done": True}):
+                    rec["notified"] = True
+                    self.store.put(key, rec)
 
     def _flush_outbox(self, conn: Connection):
         for frame_id, frame in self.store.pending(conn.mobile):
@@ -691,6 +699,7 @@ class Node:
                     c.close()
                 elif now - c.last_tx > PING_EVERY:
                     c.send({"t": P.PING})
+            self._prune(now)
             for mobile, p in peers:
                 if self.is_online(mobile):
                     continue
@@ -701,6 +710,28 @@ class Node:
                     continue
                 if p.get("addr") and now - p["last_seen"] < P.PEER_TIMEOUT * 3:
                     self._try_connect(mobile)
+
+    def _prune(self, now: float):
+        """Keep the in-memory bookkeeping bounded: announces and source addresses come
+        from the network (UDP sources can be spoofed), so these tables must not grow forever."""
+        with self._lock:
+            # an announce older than parse_announce's max age is refused anyway, so its
+            # replay entry is no longer needed
+            oldest = P.now_ms() - ANNOUNCE_TS_KEEP_MS
+            for pub in [k for k, ts in self._announce_ts.items() if ts < oldest]:
+                del self._announce_ts[pub]
+            for ip in list(self._new_ids):
+                seen = [(t, m) for t, m in self._new_ids[ip] if now - t < 3600]
+                if seen:
+                    self._new_ids[ip] = seen
+                else:
+                    del self._new_ids[ip]
+            for mobile in [m for m in self._last_try
+                           if m not in self._peers and now - self._last_try[m] > RECONNECT_MAX * 2]:
+                self._last_try.pop(mobile, None)
+                self._backoff.pop(mobile, None)
+            for mid in [m for m, t in self._progress_at.items() if now - t > 3600]:
+                del self._progress_at[mid]
 
     # ------------------------------------------------------------------ dispatch
     def _dispatch(self, conn: Connection, msg: dict):
@@ -1030,7 +1061,7 @@ class Node:
         g = m["group"]
         P.require(g, id=str, name=str, admin=str, members=list, version=int, nonce=str)
         conn.send({"t": P.ACK, "id": m["id"]})
-        if g["admin"] != conn.mobile or not _GID.fullmatch(g["id"]) or not _HEX16.fullmatch(g["nonce"]):
+        if g["admin"] != conn.mobile or not _GID.fullmatch(g["id"]) or not _NONCE.fullmatch(g["nonce"]):
             return                                  # only the admin may publish the group state
         if make_gid(conn.mobile, conn.session.peer["pub"], g["nonce"]) != g["id"]:
             return                                  # group id is not bound to this admin's key
@@ -1238,6 +1269,27 @@ class Node:
             self._request(conn, key, inc)         # window done: next window
 
     def _finish_incoming(self, conn: Connection, key: str, rec: dict, inc: files.IncomingFile):
+        """All chunks are in. Hashing a multi-GB file takes a while, so it runs on its own
+        thread: the connection's reader thread keeps reading (pings, other chats) meanwhile."""
+        with self._lock:
+            if inc.finished or key in self._finishing:
+                return
+            self._finishing.add(key)
+
+        def work():
+            try:
+                self._finish_now(key, rec, inc)
+            finally:
+                with self._lock:
+                    self._finishing.discard(key)
+        self._thread(work, "lc-verify")
+
+    def _conn_for(self, mobile: str) -> Connection | None:
+        with self._lock:
+            c = self._conns.get(mobile)
+        return c if c and c.alive else None
+
+    def _finish_now(self, key: str, rec: dict, inc: files.IncomingFile):
         if inc.finished:
             return
         try:
@@ -1248,6 +1300,7 @@ class Node:
             self._emit("status", text=str(e))
             with self._lock:
                 self._incoming.pop(key, None)
+                self._req.pop(key, None)
             rec["retries"] = rec.get("retries", 0) + 1
             if rec["retries"] > 2:
                 rec["done"] = rec["failed"] = True
@@ -1256,17 +1309,21 @@ class Node:
                 return
             self.store.put(key, rec)
             inc2 = self._incoming_for(key, rec)      # start over from zero
-            if inc2 is not None:
+            conn = self._conn_for(rec["peer"])
+            if inc2 is not None and conn:
                 self._request(conn, key, inc2)
             return
         except OSError as e:
             self._emit("status", text=f"Cannot save download: {e}")
             return
+        rec["done"] = True                 # stored first: late chunks are then ignored
+        rec["path"] = str(dest)
+        rec["notified"] = False
+        self.store.put(key, rec)
         with self._lock:
             self._incoming.pop(key, None)
-        rec["done"] = True
-        rec["path"] = str(dest)
-        self.store.put(key, rec)
+            self._req.pop(key, None)
+            self._progress_at.pop(rec["msg_id"], None)
         m = self.store.get_message(rec["msg_id"])
         if m:
             f = dict(m.get("file") or {})
@@ -1275,4 +1332,8 @@ class Node:
             f["done"] = inc.size
             f["unsafe"] = files.is_dangerous(dest.name)
             self._emit("message", msg=self.store.update_message(rec["msg_id"], file=f, status="received"))
-        conn.send({"t": P.ACK, "id": rec["offer"]["id"], "file_done": True})
+        conn = self._conn_for(rec["peer"])
+        if conn and conn.send({"t": P.ACK, "id": rec["offer"]["id"], "file_done": True}):
+            rec["notified"] = True
+            self.store.put(key, rec)
+        # not sent (peer gone)? _on_connected sends the receipt on the next connection

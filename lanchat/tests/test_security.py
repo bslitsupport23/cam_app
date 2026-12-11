@@ -369,6 +369,42 @@ class NodeSecurityTests(unittest.TestCase):
     def test_placeholder_cap(self):
         self.assertGreater(MAX_PLACEHOLDERS, 0)
 
+    def test_bookkeeping_is_pruned(self):
+        """Self-review: tables fed by (spoofable) network input do not grow forever."""
+        a = self.peer(A, "Asha")
+        now = time.monotonic()
+        a.node._announce_ts[b"\x01" * 32] = P.now_ms() - 10 * 60_000     # long expired
+        a.node._announce_ts[b"\x02" * 32] = P.now_ms()                   # fresh: kept for replay checks
+        a.node._new_ids["10.0.0.7"] = [(now - 7200, "8986870077")]
+        a.node._progress_at["old"] = now - 7200
+        a.node._prune(now)
+        self.assertNotIn(b"\x01" * 32, a.node._announce_ts)
+        self.assertIn(b"\x02" * 32, a.node._announce_ts)
+        self.assertNotIn("10.0.0.7", a.node._new_ids)
+        self.assertNotIn("old", a.node._progress_at)
+
+    def test_resume_when_file_complete_on_disk(self):
+        """Self-review: crash after the last chunk but before the hash check -> finishes on reconnect."""
+        a, b = self.peer(A, "Asha"), self.peer(B, "Bharat")
+        b.node.auto_download = 0
+        src = self.base / "done.bin"
+        src.write_bytes(os.urandom(70_000))
+        self.link(a, b)
+        a.node.send_file(B, src)
+
+        def rx():
+            return next((m for m in b.node.history(A) if m["kind"] == "file"), {})
+        self.assertTrue(wait(lambda: rx().get("status") == "offered"))
+        key = b.node._xin_key(A, rx()["file"]["fid"])
+        rec = b.store.get(key)
+        b.node.partial_dir.mkdir(parents=True, exist_ok=True)
+        (b.node.partial_dir / (b.store.tag("part:" + key) + ".part")).write_bytes(src.read_bytes())
+        rec["accepted"] = True
+        b.store.put(key, rec)
+        b.node._on_connected(b.node._conn_for(A))              # what a reconnect does
+        self.assertTrue(wait(lambda: rx().get("status") == "received"))
+        self.assertEqual(Path(rx()["file"]["path"]).read_bytes(), src.read_bytes())
+
 
 if __name__ == "__main__":
     unittest.main()

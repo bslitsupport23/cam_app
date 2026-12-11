@@ -5,6 +5,7 @@ import datetime
 import html
 import os
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -471,13 +472,15 @@ class MainWindow(QMainWindow):
         path, _ = QFileDialog.getOpenFileName(self, "Send a file")
         if not path:
             return
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)   # hashing a big file takes a moment
-        try:
-            self.node.send_file(self.current, path)
-        except (ValueError, OSError) as e:
-            QMessageBox.warning(self, APP_NAME, str(e))
-        finally:
-            QApplication.restoreOverrideCursor()
+        conv, node = self.current, self.node
+        self.statusBar().showMessage(f"Preparing {Path(path).name}…", 5000)
+
+        def work():       # hashing a multi-GB file takes a while: keep the window responsive
+            try:
+                node.send_file(conv, path)
+            except (ValueError, OSError) as e:
+                node._emit("status", text=f"Cannot send {Path(path).name}: {e}")
+        threading.Thread(target=work, name="lc-send-file", daemon=True).start()
 
     def new_group(self):
         dlg = GroupDialog(self.node, None, self)
