@@ -52,3 +52,18 @@ python tools/fetch_models.py        # one-time, needs internet
 python -m unittest discover -s tests -t . -v
 python main.py
 ```
+
+## LAN Chat (separate app, in `lanchat/`)
+
+`lanchat/` is a **separate** WhatsApp-style messenger for the office LAN. It is
+not part of MeetingRecorder and is never bundled into `MeetingRecorder.exe`:
+MeetingRecorder stays 100 % offline and its network guard is unchanged.
+
+- Login: mobile number `898687XXXX` + 6-digit OTP from an authenticator app (same as MeetingRecorder)
+- Peer-to-peer, no server: colleagues are found automatically on the local subnet
+- Private LAN addresses only (10/8, 172.16/12, 192.168/16, 169.254/16); public IPs are refused
+- End-to-end encrypted chat, groups and resumable file transfer; encrypted history on disk
+
+Built by `.github/workflows/lanchat.yml` (artifact `LanChat-<n>` with `LanChat.exe`).
+Details: [lanchat/README.md](lanchat/README.md). Plan for audio/video meetings:
+[lanchat/docs/PHASE2_MEETINGS.md](lanchat/docs/PHASE2_MEETINGS.md).

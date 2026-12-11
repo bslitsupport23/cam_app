@@ -23,3 +23,7 @@ desktop.ini
 app/_build.py
 version_info.txt
 release_notes.md
+
+# LAN Chat build output
+build-lanchat/
+dist-lanchat/

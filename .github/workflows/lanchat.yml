@@ -1,0 +1,62 @@
+name: LAN Chat (tests + exe)
+
+# Separate from build.yml: LAN Chat is a networked app and is never bundled
+# with the offline MeetingRecorder.
+on:
+  push:
+    paths: ['lanchat/**', '.github/workflows/lanchat.yml']
+  pull_request:
+    paths: ['lanchat/**', '.github/workflows/lanchat.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: "utf-8"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  QT_QPA_PLATFORM: offscreen
+
+jobs:
+  lanchat:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r lanchat/requirements.txt
+          pip install pyinstaller pip-audit
+
+      - name: Vulnerability scan
+        run: pip-audit -r lanchat/requirements.txt --progress-spinner off
+
+      - name: Tests (protocol, crypto, numbers, LAN-only filter, file resume, two live nodes)
+        run: python lanchat/run_tests.py
+
+      - name: Build LanChat.exe
+        run: python lanchat/build_lanchat.py
+
+      - name: Checksum
+        shell: pwsh
+        run: |
+          $h = (Get-FileHash dist-lanchat/LanChat.exe -Algorithm SHA256).Hash.ToLower()
+          "$h  LanChat.exe" | Out-File -Encoding ascii dist-lanchat/SHA256SUMS.txt
+          Get-Content dist-lanchat/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: LanChat-${{ github.run_number }}
+          path: |
+            dist-lanchat/LanChat.exe
+            dist-lanchat/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30

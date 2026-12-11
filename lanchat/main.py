@@ -1,0 +1,81 @@
+"""LAN Chat entry point.
+
+    python lanchat/main.py                  normal start
+    python lanchat/main.py --profile test2  second profile (e.g. two copies on one PC)
+    python lanchat/main.py --loopback       also allow 127.0.0.1 (testing on one PC only)
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+if __package__ in (None, ""):
+    # run as a script / frozen exe: make `lanchat` importable as a package
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from lanchat import APP_NAME  # noqa: E402
+from lanchat.core import protocol as P  # noqa: E402
+from lanchat.core.account import Profile, default_downloads, default_root  # noqa: E402
+
+
+def parse_args(argv=None):
+    ap = argparse.ArgumentParser(prog="LanChat", description=APP_NAME)
+    ap.add_argument("--profile", default="", help="profile name (separate login, keys and history)")
+    ap.add_argument("--port", type=int, default=P.DEFAULT_TCP_PORT, help="TCP port to listen on")
+    ap.add_argument("--loopback", action="store_true", help="allow 127.0.0.1 peers (testing)")
+    ap.add_argument("--downloads", default="", help="folder for received files")
+    return ap.parse_args(argv)
+
+
+def main(argv=None) -> int:
+    args = parse_args(argv)
+    from PySide6.QtCore import QLockFile
+    from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
+
+    from lanchat.core.node import Node
+    from lanchat.core.store import Store
+    from lanchat.ui.login import LoginDialog, SetupDialog
+    from lanchat.ui.main_window import MainWindow
+
+    app = QApplication(sys.argv[:1])
+    app.setApplicationName(APP_NAME)
+    app.setStyle("Fusion")
+
+    root = default_root(args.profile)
+    root.mkdir(parents=True, exist_ok=True)
+    lock = QLockFile(str(root / "instance.lock"))
+    if not lock.tryLock(100):
+        QMessageBox.information(None, APP_NAME, "LAN Chat is already running for this profile.")
+        return 0
+
+    try:
+        profile = Profile(root)
+    except OSError as e:
+        QMessageBox.critical(None, APP_NAME, f"Cannot open the profile (wrong Windows user?):\n{e}")
+        return 1
+    dlg = LoginDialog(profile) if profile.exists() else SetupDialog(profile)
+    if dlg.exec() != QDialog.DialogCode.Accepted or not profile.exists():
+        return 0
+
+    store = Store(root / "history.db", profile.data_key())
+    node = Node(profile.identity(), profile.name, store, root,
+                Path(args.downloads) if args.downloads else default_downloads(),
+                tcp_port=args.port, allow_loopback=args.loopback)
+    win = MainWindow(node, profile)
+    win.show()
+    try:
+        node.start()
+    except OSError as e:
+        QMessageBox.critical(win, APP_NAME, f"Cannot start networking:\n{e}")
+        return 1
+    try:
+        return app.exec()
+    finally:
+        node.stop()
+        store.close()
+        lock.unlock()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
