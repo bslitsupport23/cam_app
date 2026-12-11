@@ -19,7 +19,10 @@ allow it on **Private networks** (domain/office) only.
 
 ## First run (each PC)
 
-1. Enter your name and your 10-digit mobile number (must start with `898687`).
+1. Enter your 10-digit mobile number (must start with `898687`). Your name is
+   taken from your Windows sign-in on this PC (the Active Directory display name
+   Windows already cached at sign-in, else the login name; LAN Chat never queries
+   AD itself). It cannot be typed, and it is refreshed at every start.
 2. On your phone open Google Authenticator / Microsoft Authenticator, tap **+**
    and scan the QR code. Type the 6-digit OTP it shows.
 3. Write down the **recovery key**. You need it if you lose your phone
@@ -68,7 +71,7 @@ over 127.0.0.1.
 | Handshake | SIGMA-style: ephemeral X25519 + Ed25519 signatures over the transcript → forward secrecy and mutual authentication (see `core/crypto.py`). |
 | Encryption | ChaCha20-Poly1305 per direction with counter nonces: modified, replayed, reordered or dropped frames break the connection. |
 | LAN-only | `core/netfilter.py`: every address we send to / accept from must be in 10/8, 172.16/12, 192.168/16 or 169.254/16. Public IPs, IPv6, multicast-as-peer are refused. Optional `--subnets` narrows this to the office networks. |
-| Offline queue | Every outgoing frame is stored in the encrypted outbox until the peer acknowledges it, then deleted. |
+| Offline queue | Every outgoing framewe use active directo is stored in the encrypted outbox until the peer acknowledges it, then deleted. |
 | Groups | Group state (name, members, version) is published by the admin to every member; members accept state only from the admin and only with a higher version. Messages are fanned out by the sender to each member. |
 | Files | Offer (name, size, SHA-256) → receiver pulls 16-chunk windows of 256 KiB; every frame is authenticated by the channel; only whole chunks are kept on disk; the whole file must match the SHA-256 from the offer before it appears in Downloads (then tagged Zone 3). |
 | Storage | `%LOCALAPPDATA%\LanChat\<profile>\`: `account.bin` (DPAPI-protected keys + OTP secret), `history.db` (SQLite; every row AES-256-GCM encrypted and bound to its chat and time, padded; conversation ids replaced by HMAC tags), `partial\` (unfinished downloads). |

@@ -6,7 +6,7 @@ from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPixmap, QRegularEx
 from PySide6.QtWidgets import (QDialog, QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
                                QMessageBox, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
-from ..core import otp
+from ..core import otp, sysuser
 from ..core.account import Profile
 
 _ERR = "color:#e74c3c;"
@@ -85,12 +85,14 @@ class SetupDialog(QDialog):
                        f"starting with <b>{otp.MOBILE_PREFIX}</b> are allowed.")
         intro.setWordWrap(True)
         f1.addRow(intro)
-        self.name = QLineEdit()
+        # the name comes from the Windows account (not typed), so it matches the office login
+        self.name = QLineEdit(sysuser.system_name())
         self.name.setMaxLength(64)
-        self.name.setPlaceholderText("Name shown to colleagues")
+        self.name.setReadOnly(True)
+        self.name.setToolTip("Taken from your Windows account. Colleagues see this name.")
         self.mob = _mobile_edit()
         self.mob.returnPressed.connect(self._next)
-        f1.addRow("Your name:", self.name)
+        f1.addRow("Your name (from Windows):", self.name)
         f1.addRow("Mobile no.:", self.mob)
         self.stack.addWidget(p1)
 
@@ -144,7 +146,7 @@ class SetupDialog(QDialog):
         self.back.setVisible(page == 1)
         self.btn.setText("Verify && finish" if page == 1 else "Next")
         self.msg.setText("")
-        (self.code if page == 1 else self.name).setFocus()
+        (self.code if page == 1 else self.mob).setFocus()
 
     def _show_qr(self):
         while self.qr_slot.count():

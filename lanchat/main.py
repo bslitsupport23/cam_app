@@ -70,6 +70,11 @@ def main(argv=None) -> int:
     if dlg.exec() != QDialog.DialogCode.Accepted or not profile.exists():
         return 0
 
+    # the display name always follows the Windows account (renamed account, old profile)
+    from lanchat.core import sysuser
+    if profile.name != sysuser.system_name():
+        profile.set_name(sysuser.system_name())
+
     store = Store(root / "history.db", profile.data_key())
     node = Node(profile.identity(), profile.name, store, root,
                 Path(args.downloads) if args.downloads else default_downloads(),

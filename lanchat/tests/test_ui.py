@@ -87,6 +87,11 @@ class UiSmokeTests(unittest.TestCase):
             dlg.show()
             self.app.processEvents()
             dlg.close()
+        from lanchat.core import sysuser
+        setup = SetupDialog(Profile(Path(self.tmp.name) / "new"))
+        self.assertTrue(setup.name.isReadOnly())                 # name comes from Windows
+        self.assertEqual(setup.name.text(), sysuser.system_name())
+        setup.close()
         win._on_event("transfer", {"fid": "f", "msg_id": "x", "conv": "c", "done": 1, "size": 2, "dir": "in"})
         win._on_event("status", {"text": "hi"})
         win.close()

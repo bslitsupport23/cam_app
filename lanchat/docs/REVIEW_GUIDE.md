@@ -62,13 +62,14 @@ threads; `ui/main_window.py` `Bridge` re-posts it to the Qt thread.
 ### 2.1 First start and login
 1. `main.py:main`: parses flags, calls `netfilter.set_office_subnets`, locks the profile (`QLockFile`).
 2. No profile yet: `ui/login.py:SetupDialog`.
-   - It takes name and number (`otp.mobile_problem`), then shows the QR (`otp.provisioning_uri`).
+   - The name is read from the Windows account (`sysuser.system_name`, read-only). It takes the number (`otp.mobile_problem`), then shows the QR (`otp.provisioning_uri`).
    - The user types the OTP (`otp.match_step`), then `Profile.create` makes the Ed25519 key, the data key and the recovery key.
    - Everything goes into `account.bin` via `keystore.write_secret` (DPAPI).
 3. Profile exists: `LoginDialog`, then `Profile.verify_login`.
    - Each OTP step is usable once (`last_step`).
    - Lockout is in `_fail`.
-4. `Store(history.db, profile.data_key())`, then `Node(...)`, then `MainWindow`, then `node.start()`.
+4. The profile name is synced with `sysuser.system_name()` (follows a renamed Windows account).
+5. `Store(history.db, profile.data_key())`, then `Node(...)`, then `MainWindow`, then `node.start()`.
 
 ### 2.2 Discovery to connection
 1. `_announce_loop`: `protocol.make_announce` signs (number, name, port, pub, ts) with Ed25519.
@@ -168,6 +169,18 @@ threads; `ui/main_window.py` `Bridge` re-posts it to the Qt thread.
 | `Identity` | 18 | Ed25519 key + number; `generate`, `from_bytes`, `sign`, `fingerprint` |
 | `verify` | 45 | signature check, returns bool, never raises |
 | `fingerprint` | 53 | 60 digits (12 groups of 5) from SHA-256 of the public key |
+
+### `core/sysuser.py` (display name from Windows, this PC only, no AD traffic)
+| Function | Line | Does |
+|---|---|---|
+| `login_name` / `sam_user` / `is_domain_account` | 32 / 39 / 45 | `USERNAME`, `USERDOMAIN\USERNAME`, domain vs local account (environment only) |
+| `_same_user` | 50 | the cached sign-in must be the user running LAN Chat (never another person's name) |
+| `_logon_cache_name` | 85 | `HKLM\...\Authentication\LogonUI` (`SessionData\<id>` then `LastLoggedOn*`): display name Windows cached at sign-in |
+| `_local_full_name` | 104 | local accounts only: `NetUserGetInfo` on this PC's own database |
+| `system_name` | 118 | first non-empty of the above, through `clean_name`; never empty |
+
+**Rule for reviewers:** nothing here may contact a domain controller. No LDAP, no `GetUserNameEx(NameDisplay)`, no `DsGetDcName`. `test_sysuser.test_no_directory_calls` checks this. The name is a label, not proof of identity: a modified client can announce any name. Identity = number + key.
+
 
 ### `core/keystore.py`
 | Function | Line | Does |
@@ -297,6 +310,7 @@ Key-value prefixes used by node.py:
 | `test_account.py` | setup, login, reuse, lockout, recovery |
 | `test_node.py` | live nodes on 127.0.0.1: chat, offline queue, groups, file + resume, changed key, public IP |
 | `test_security.py` | one regression test per finding in `SECURITY_REVIEW.md`, plus the self-review fixes |
+| `test_sysuser.py` | name from Windows: order of sources, same-user check, cleaning, never empty, no AD calls |
 | `test_ui.py` | offscreen smoke test of the windows |
 
 ### Build and CI
