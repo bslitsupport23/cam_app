@@ -165,8 +165,10 @@ class NodeTests(unittest.TestCase):
         self.assertTrue(wait(lambda: not b.node.is_online(A) and not a.node.is_online(B)))
         b.node._on_file_chunk = orig
         b.node.connect_ip("127.0.0.1", a.node.tcp_port)
-        self.assertTrue(wait(lambda: (b.store.get_message(msg["id"]) or {}).get("status") == "received", 20))
-        path = Path(b.store.get_message(msg["id"])["file"]["path"])
+        def rx():
+            return next((m for m in b.node.history(A) if m["kind"] == "file"), {})
+        self.assertTrue(wait(lambda: rx().get("status") == "received", 20))
+        path = Path(rx()["file"]["path"])
         self.assertEqual(path.read_bytes(), data)
         self.assertEqual(path.parent, b.dir / "downloads")
         self.assertTrue(wait(lambda: a.store.get_message(msg["id"])["status"] == "downloaded"))
@@ -184,8 +186,10 @@ class NodeTests(unittest.TestCase):
         self.assertTrue(wait(lambda: any(k == "key_changed" for k, _ in events)))
         time.sleep(0.3)
         self.assertFalse(a.node.is_online(B))
-        self.assertTrue(a.node.contact(B).get("pending_pub"))
-        a.node.accept_new_key(B)                                  # user confirmed in person
+        self.assertEqual(a.node.pending_keys(B), [impostor.ident.public])
+        with self.assertRaises(ValueError):
+            a.node.accept_new_key(B, os.urandom(32))              # only the key that was shown
+        a.node.accept_new_key(B, impostor.ident.public)           # user compared fingerprints
         impostor.node.connect_ip("127.0.0.1", a.node.tcp_port)
         self.assertTrue(wait(lambda: a.node.is_online(B)))
 

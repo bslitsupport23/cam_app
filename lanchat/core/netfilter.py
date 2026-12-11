@@ -18,6 +18,26 @@ LAN_NETWORKS = tuple(ipaddress.ip_network(n) for n in (
 ))
 LOOPBACK = ipaddress.ip_network("127.0.0.0/8")
 
+# Optional, set by the administrator (--subnets): when set, only these networks are
+# accepted, so a laptop on hotel or home Wi-Fi (also 192.168.x) stays silent there.
+_office: tuple = ()
+
+
+def set_office_subnets(spec: str | None) -> tuple:
+    """"10.20.0.0/16,192.168.5.0/24" -> networks. Each must lie inside the LAN ranges."""
+    global _office
+    nets = []
+    for part in (spec or "").replace(";", ",").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        net = ipaddress.ip_network(part, strict=False)
+        if not isinstance(net, ipaddress.IPv4Network) or not any(net.subnet_of(n) for n in LAN_NETWORKS):
+            raise NotLanError(f"{part} is not inside the private LAN ranges")
+        nets.append(net)
+    _office = tuple(nets)
+    return _office
+
 
 class NotLanError(ValueError):
     """Raised when an address outside the private LAN ranges is used."""
@@ -42,7 +62,9 @@ def is_lan_ip(ip: str, allow_loopback: bool = False) -> bool:
         return False
     if addr in LOOPBACK:
         return allow_loopback
-    return any(addr in net for net in LAN_NETWORKS)
+    if not any(addr in net for net in LAN_NETWORKS):
+        return False
+    return not _office or any(addr in net for net in _office)
 
 
 def require_lan(ip: str, allow_loopback: bool = False) -> str:
@@ -81,12 +103,12 @@ def local_lan_ips() -> list[str]:
 def broadcast_targets(local_ip: str) -> list[str]:
     """Broadcast addresses to try from one local interface.
 
-    We do not know the netmask without extra APIs, so send to the limited
-    broadcast plus the /24 and /16 directed broadcasts of the interface.
+    The limited broadcast never leaves the local segment; the /24 directed broadcast
+    covers interfaces that drop 255.255.255.255. (No /16: it can cross routers that
+    forward directed broadcasts.)
     """
     parts = local_ip.split(".")
     out = ["255.255.255.255"]
     if len(parts) == 4:
         out.append(".".join(parts[:3] + ["255"]))
-        out.append(".".join(parts[:2] + ["255", "255"]))
     return out

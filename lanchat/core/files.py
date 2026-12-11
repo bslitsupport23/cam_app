@@ -11,8 +11,14 @@ Receiver
   * when all chunks are in, the SHA-256 of the whole file must match the offer,
     then the file is moved into the downloads folder
 
-Each chunk carries its own SHA-256 (on top of the channel's AEAD), so a bad
-chunk on disk or on the wire is detected and re-requested, never kept.
+Integrity comes from the channel AEAD (every frame authenticated) plus the whole-file
+SHA-256 from the offer. The per-chunk SHA-256 is set by the same sender in the same frame,
+so it only catches local bugs, not attacks. A partial file on disk is NOT re-verified
+chunk by chunk on resume; corruption there is caught by the final hash, after which the
+download restarts (at most 3 times).
+
+Received files are untrusted: names are sanitised (safe_name), types that run code get
+".unsafe" appended, and every file is tagged with Mark-of-the-Web (Zone 3).
 """
 from __future__ import annotations
 
@@ -20,6 +26,7 @@ import hashlib
 import os
 import re
 import shutil
+import threading
 from pathlib import Path
 
 from . import protocol as P
@@ -45,35 +52,73 @@ def chunk_count(size: int, chunk: int = CHUNK) -> int:
     return (size + chunk - 1) // chunk
 
 
-_BAD = re.compile(r'[<>:"/\|?*\x00-\x1f]')
-_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
-             *(f"LPT{i}" for i in range(1, 10))}
+_BAD = re.compile(r'[<>:"/\|?*\x00-\x1f\x7f]')
+_RESERVED = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$",
+             *(f"COM{i}" for i in "123456789¹²³"), *(f"LPT{i}" for i in "123456789¹²³")}
+# Types that run code or make Windows contact another machine (NTLM leak) when opened
+# or even when the folder is browsed. They are saved with ".unsafe" appended.
+DANGEROUS_EXT = {
+    ".exe", ".com", ".scr", ".pif", ".bat", ".cmd", ".ps1", ".psm1", ".psd1", ".vbs", ".vbe",
+    ".js", ".jse", ".wsf", ".wsh", ".hta", ".msi", ".msp", ".mst", ".cpl", ".jar", ".reg",
+    ".lnk", ".url", ".scf", ".library-ms", ".searchconnector-ms", ".search-ms", ".appref-ms",
+    ".application", ".gadget", ".inf", ".ins", ".isp", ".msc", ".dll", ".sys", ".drv", ".ocx",
+    ".chm", ".hlp", ".iso", ".img", ".vhd", ".vhdx", ".appx", ".msix", ".appxbundle",
+    ".msixbundle", ".diagcab", ".settingcontent-ms", ".theme", ".themepack", ".xll", ".wll",
+    ".docm", ".dotm", ".xlsm", ".xltm", ".xlam", ".pptm", ".potm", ".ppam", ".ppsm", ".sldm",
+}
+MAX_NAME_LEN = 150
 
 
 def safe_name(name: str) -> str:
-    """A file name that cannot escape the downloads folder or hit a device name."""
-    name = (name or "").replace("\\", "/").split("/")[-1]
+    """A file name that cannot escape the downloads folder, hit a device name, hide its
+    real extension (right-to-left override etc.) or run code by being opened."""
+    name = P.clean_name(name if isinstance(name, str) else "", 1000)
+    name = name.replace("\\", "/").split("/")[-1]
     name = _BAD.sub("_", name).strip(" .")
     if not name:
         name = "file"
-    stem = name.split(".")[0]
-    if stem.upper() in _RESERVED:
+    stem = name.split(".")[0].rstrip(" ").upper()
+    if stem in _RESERVED:
         name = "_" + name
-    if len(name) > 150:
-        root, ext = os.path.splitext(name)
-        name = root[:150 - len(ext)] + ext
-    return name
+    root, ext = os.path.splitext(name)
+    if len(ext) > 20:                          # "a.bbbb...": not a real extension
+        root, ext = name, ""
+    if ext.lower() in DANGEROUS_EXT:
+        ext += ".unsafe"
+    root = root[:MAX_NAME_LEN - len(ext)].rstrip(" .") or "file"
+    return root + ext
+
+
+def is_dangerous(name: str) -> bool:
+    return name.lower().endswith(".unsafe")
 
 
 def unique_path(folder: Path, name: str) -> Path:
-    p = folder / name
+    """Reserve a free name atomically (O_EXCL), so nothing existing is ever overwritten."""
     root, ext = os.path.splitext(name)
-    i = 1
-    while p.exists():
-        p = folder / f"{root} ({i}){ext}"
-        i += 1
-    return p
+    for i in range(10_000):
+        p = folder / (name if i == 0 else f"{root} ({i}){ext}")
+        try:
+            fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            continue
+        os.close(fd)
+        return p
+    raise OSError("no free file name")
 
+
+def mark_of_the_web(path: Path, peer: str = "") -> None:
+    """Tag a received file like a browser download (Zone 3 = Internet), so SmartScreen and
+    Office Protected View treat it as untrusted. NTFS only; silently skipped elsewhere."""
+    if os.name != "nt":
+        return
+    try:
+        with open(str(path) + ":Zone.Identifier", "w", encoding="ascii") as f:
+            f.write("[ZoneTransfer]\r\nZoneId=3\r\n")
+            if peer:
+                f.write(f"ReferrerUrl=lanchat://{peer}\r\n")
+    except OSError:
+        pass
 
 # ---- sender ----------------------------------------------------------------
 
@@ -121,15 +166,21 @@ def check_offer(offer: dict) -> None:
 
 
 class IncomingFile:
-    def __init__(self, offer: dict, partial_dir: Path, downloads: Path):
+    def __init__(self, offer: dict, partial_dir: Path, downloads: Path, key: str | None = None,
+                 peer: str = ""):
+        """`key` names the partial file; the node passes a value bound to the sending
+        peer, so two peers offering the same fid can never write into one file."""
         check_offer(offer)
+        self.lock = threading.RLock()
+        self.peer = peer
+        self.finished = False
         self.offer = offer
         self.fid = offer["fid"]
         self.size = offer["size"]
         self.chunk = offer["chunk"]
         self.count = chunk_count(self.size, self.chunk)
         self.downloads = Path(downloads)
-        self.part = Path(partial_dir) / f"{self.fid}.part"
+        self.part = Path(partial_dir) / f"{key or self.fid}.part"
         self.part.parent.mkdir(parents=True, exist_ok=True)
         if not self.part.exists():
             self.part.touch()
@@ -170,6 +221,10 @@ class IncomingFile:
         chunk returns False, and the caller re-requests from next_index().
         """
         P.require(frame, idx=int, data=str, h=str)
+        with self.lock:
+            return self._accept(frame)
+
+    def _accept(self, frame: dict) -> bool:
         idx = frame["idx"]
         nxt = self.next_index()
         if idx < nxt:
@@ -186,15 +241,28 @@ class IncomingFile:
         return True
 
     def finish(self) -> Path:
-        """Verify the whole file and move it to the downloads folder."""
+        """Verify the whole file and move it to the downloads folder (once)."""
+        with self.lock:
+            if self.finished:
+                raise IntegrityError("already finished")
+            dest = self._finish()
+            self.finished = True
+            return dest
+
+    def _finish(self) -> Path:
         if not self.complete:
             raise IntegrityError("file is not complete")
         if sha256_file(self.part) != self.offer["sha256"]:
             self.part.unlink(missing_ok=True)
             raise IntegrityError("file failed the integrity check and was discarded")
         self.downloads.mkdir(parents=True, exist_ok=True)
-        dest = unique_path(self.downloads, safe_name(self.offer["name"]))
-        shutil.move(str(self.part), str(dest))      # downloads may be on another drive
+        dest = unique_path(self.downloads, safe_name(self.offer["name"]))   # reserved, empty
+        try:
+            os.replace(self.part, dest)
+        except OSError:                     # downloads on another drive
+            shutil.copyfile(self.part, dest)
+            self.part.unlink(missing_ok=True)
+        mark_of_the_web(dest, self.peer)
         return dest
 
     def discard(self):

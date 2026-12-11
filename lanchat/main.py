@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -25,6 +26,10 @@ def parse_args(argv=None):
     ap.add_argument("--port", type=int, default=P.DEFAULT_TCP_PORT, help="TCP port to listen on")
     ap.add_argument("--loopback", action="store_true", help="allow 127.0.0.1 peers (testing)")
     ap.add_argument("--downloads", default="", help="folder for received files")
+    ap.add_argument("--subnets", default="",
+                    help="only these office networks, e.g. 10.20.0.0/16,192.168.5.0/24 (recommended)")
+    ap.add_argument("--no-discovery", action="store_true",
+                    help="do not broadcast; connect only with Add by IP")
     return ap.parse_args(argv)
 
 
@@ -41,6 +46,13 @@ def main(argv=None) -> int:
     app = QApplication(sys.argv[:1])
     app.setApplicationName(APP_NAME)
     app.setStyle("Fusion")
+
+    from lanchat.core import netfilter
+    try:
+        netfilter.set_office_subnets(args.subnets or os.environ.get("LANCHAT_SUBNETS", ""))
+    except ValueError as e:
+        QMessageBox.critical(None, APP_NAME, f"--subnets: {e}")
+        return 2
 
     root = default_root(args.profile)
     root.mkdir(parents=True, exist_ok=True)
@@ -61,7 +73,7 @@ def main(argv=None) -> int:
     store = Store(root / "history.db", profile.data_key())
     node = Node(profile.identity(), profile.name, store, root,
                 Path(args.downloads) if args.downloads else default_downloads(),
-                tcp_port=args.port, allow_loopback=args.loopback)
+                tcp_port=args.port, allow_loopback=args.loopback, discovery=not args.no_discovery)
     win = MainWindow(node, profile)
     win.show()
     try:

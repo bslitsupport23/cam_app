@@ -4,12 +4,22 @@ Threads (all daemon):
   accept        TCP listener, one reader + one writer thread per connection
   discovery     UDP listener for signed announcements (broadcast + multicast)
   announce      sends our announcement every few seconds on every LAN interface
-  maintenance   keep-alive pings, dead-connection cleanup, reconnects
+  maintenance   keep-alive pings, dead-connection cleanup, reconnects, pruning
 
 Everything that must survive a restart (messages, outbox, groups, contacts,
 transfers) lives in the encrypted Store. A frame stays in the outbox until the
 peer acknowledges it, so messages for an offline peer are delivered when it
 comes back, and a dropped connection never loses a message.
+
+Security rules enforced here (see docs/SECURITY_REVIEW.md):
+  * every address passes netfilter (private LAN only)
+  * numbers from the network must be in exact canonical form
+  * a key is pinned on first contact (TOFU); a different key for a pinned number
+    is refused until the user accepts that exact key after comparing fingerprints
+  * at most NEW_IDS_PER_IP new identities per source address per hour
+  * group ids are bound to the admin's key, so nobody else can publish group state
+  * message / transfer ids are scoped to the sender, so one peer cannot shadow another
+  * bounded threads, handshakes, send queues, peers, placeholder groups and downloads
 
 The UI subscribes with `on_event(kind, data)`; it is called from network
 threads (the Qt layer re-posts it to the GUI thread).
@@ -20,9 +30,11 @@ Events: "peer" {mobile}, "message" {msg}, "conv" {conv}, "group" {group},
 """
 from __future__ import annotations
 
+import hashlib
 import queue
 import random
 import re
+import shutil
 import socket
 import struct
 import threading
@@ -37,9 +49,25 @@ from .store import Store
 PING_EVERY = 10.0
 DEAD_AFTER = 40.0
 RECONNECT_EVERY = 8.0
+RECONNECT_MAX = 300.0
 HANDSHAKE_TIMEOUT = 10.0
 MAX_TEXT = 16_000
+MAX_HANDSHAKES = 64             # concurrent unauthenticated connections, total
+MAX_HANDSHAKES_PER_IP = 6
+MAX_CONNECTS = 16               # concurrent outgoing connection attempts
+MAX_QUEUE = 4096                # frames waiting in one connection's send queue
+MAX_WINDOWS = 4                 # file windows served at once per connection
+MAX_PEERS = 2000
+NEW_IDS_PER_IP = 3              # new (unpinned) numbers per source address per hour
+MAX_PLACEHOLDERS = 20           # groups known only from a message, not yet from the admin
+MAX_GROUP_MEMBERS = 256
+MAX_PENDING_KEYS = 5
+AUTO_DOWNLOAD = 25 * 1024 * 1024        # larger files wait for the user to click Download
+DISK_RESERVE = 1024 ** 3                # always leave 1 GiB free
+MAX_ACTIVE_DOWNLOADS_PER_PEER = 4
+MAX_BACKDATE_MS = 7 * 24 * 3600 * 1000  # older sender timestamps are replaced by receive time
 _GID = re.compile(r"[0-9a-f]{32}")
+_HEX16 = re.compile(r"[0-9a-f]{32}")
 
 
 def group_conv(gid: str) -> str:
@@ -48,6 +76,25 @@ def group_conv(gid: str) -> str:
 
 def is_group_conv(conv: str) -> bool:
     return conv.startswith("g:")
+
+
+def make_gid(admin_mobile: str, admin_pub: bytes, nonce: str) -> str:
+    """Group id = hash of the admin's number + key + random nonce.
+
+    Anyone can recompute it from the admin's pinned key, and nobody without that key
+    can produce state that matches it, so a member cannot take over the group.
+    """
+    h = hashlib.sha256(b"lanchat/gid\x00" + admin_mobile.encode("ascii") + admin_pub + bytes.fromhex(nonce))
+    return h.hexdigest()[:32]
+
+
+def clamp_ts(ts: int) -> int:
+    now = P.now_ms()
+    if ts > now + 60_000:
+        return now + 60_000
+    if ts < now - MAX_BACKDATE_MS:
+        return now
+    return ts
 
 
 class Connection:
@@ -63,6 +110,8 @@ class Connection:
         self.last_rx = self.last_tx = self.created
         self._q: queue.Queue = queue.Queue()
         self._closed_lock = threading.Lock()
+        self.inflight: dict[str, int] = {}     # fid -> chunk frames still queued
+        self._inflight_lock = threading.Lock()
 
     @property
     def preferred(self) -> bool:
@@ -73,8 +122,18 @@ class Connection:
     def send(self, msg: dict) -> bool:
         if not self.alive:
             return False
+        if self._q.qsize() >= MAX_QUEUE:
+            self.close()                       # peer does not read: drop it, never grow forever
+            return False
+        if msg.get("t") == P.FILE_CHUNK:
+            with self._inflight_lock:
+                self.inflight[msg["fid"]] = self.inflight.get(msg["fid"], 0) + 1
         self._q.put(msg)
         return True
+
+    def windows_busy(self, fid: str) -> tuple[bool, int]:
+        with self._inflight_lock:
+            return self.inflight.get(fid, 0) > 0, sum(1 for v in self.inflight.values() if v > 0)
 
     def start_writer(self):
         threading.Thread(target=self._writer, name=f"lc-tx-{self.mobile}", daemon=True).start()
@@ -84,6 +143,9 @@ class Connection:
             msg = self._q.get()
             if msg is None:
                 return
+            if msg.get("t") == P.FILE_CHUNK:      # counted while waiting in the queue only
+                with self._inflight_lock:
+                    self.inflight[msg["fid"]] = self.inflight.get(msg["fid"], 1) - 1
             try:
                 self.sock.sendall(P.pack_frame(self.session.seal(msg)))
                 self.last_tx = time.monotonic()
@@ -113,10 +175,10 @@ class Node:
                  on_event=None, tcp_port: int = P.DEFAULT_TCP_PORT,
                  discovery_port: int = P.DISCOVERY_PORT, bind_host: str = "0.0.0.0",
                  allow_loopback: bool = False, discovery: bool = True):
-        if otp.mobile_problem(me.mobile):
+        if not otp.is_wire_mobile(me.mobile):
             raise ValueError("invalid mobile number")
         self.me = me
-        self.name = name[:64]
+        self.name = P.clean_name(name) or me.mobile
         self.store = store
         self.data_dir = Path(data_dir)
         self.partial_dir = self.data_dir / "partial"
@@ -127,18 +189,26 @@ class Node:
         self.bind_host = bind_host
         self.allow_loopback = allow_loopback
         self.discovery_enabled = discovery
+        self.auto_download = AUTO_DOWNLOAD
         self.handlers: dict = {}           # extra message types, e.g. "call.*" in Phase 2
         self._lock = threading.RLock()
         # serialises read-modify-write of stored messages / conversations: acks from
         # several members arrive on different connection threads at the same time
         self._state_lock = threading.RLock()
+        self._pin_lock = threading.Lock()  # pin check + connection registration as one step
         self._conns: dict[str, Connection] = {}
         self._connecting: set[str] = set()
-        self._peers: dict[str, dict] = {}  # mobile -> {name, addr, pub, last_seen}
+        self._peers: dict[str, dict] = {}  # mobile -> {name, addr, pub, last_seen, failed}
         self._last_try: dict[str, float] = {}
+        self._backoff: dict[str, float] = {}
+        self._announce_ts: dict[bytes, int] = {}
+        self._new_ids: dict[str, list] = {}  # source ip -> [(time, mobile)]
+        self._hs_per_ip: dict[str, int] = {}
+        self._hs_total = 0
+        self._connect_sem = threading.BoundedSemaphore(MAX_CONNECTS)
         self._incoming: dict[str, files.IncomingFile] = {}
         self._progress_at: dict[str, float] = {}
-        self._req: dict[str, tuple[int, int]] = {}   # fid -> (first, end) of the last request
+        self._req: dict[str, tuple[int, int]] = {}   # xin key -> (first, end) of the last request
         self._running = False
         self._server: socket.socket | None = None
         self._udp: socket.socket | None = None
@@ -188,7 +258,7 @@ class Node:
             except Exception:
                 pass
 
-    # ------------------------------------------------------------------ presence
+    # ------------------------------------------------------------------ presence / contacts
     def is_online(self, mobile: str) -> bool:
         with self._lock:
             c = self._conns.get(mobile)
@@ -206,7 +276,7 @@ class Node:
 
     def contacts(self) -> list[dict]:
         out = []
-        for k, c in self.store.items("contact:").items():
+        for c in self.store.items("contact:").values():
             c = dict(c)
             c["online"] = self.is_online(c["mobile"])
             out.append(c)
@@ -223,20 +293,50 @@ class Node:
             self.store.put("contact:" + mobile, c)
             self._emit("peer", mobile=mobile)
 
-    def accept_new_key(self, mobile: str):
-        """User confirmed (in person) that the contact really changed PC/key."""
+    def pending_keys(self, mobile: str) -> list[bytes]:
+        """Different keys that tried to use this number since it was pinned."""
+        c = self.contact(mobile) or {}
+        return [P.b64d(k) for k in c.get("pending", [])]
+
+    def accept_new_key(self, mobile: str, pub: bytes):
+        """User compared THIS key's fingerprint with the colleague and accepts it."""
         c = self.contact(mobile)
-        if c and c.get("pending_pub"):
-            c["pub"] = c.pop("pending_pub")
-            c["verified"] = False
-            self.store.put("contact:" + mobile, c)
-            self._emit("peer", mobile=mobile)
-            self._try_connect(mobile)
+        if not c or P.b64e(pub) not in c.get("pending", []):
+            raise ValueError("That key was not offered for this number.")
+        c["pub"] = P.b64e(pub)
+        c["pending"] = []
+        c["verified"] = False
+        self.store.put("contact:" + mobile, c)
+        self._emit("peer", mobile=mobile)
+        with self._lock:
+            self._last_try.pop(mobile, None)
+            self._backoff.pop(mobile, None)
+        self._try_connect(mobile)
 
     def connect_ip(self, ip: str, port: int = P.DEFAULT_TCP_PORT):
         """Manual connect (when the network blocks broadcast). LAN addresses only."""
         netfilter.require_lan(ip, self.allow_loopback)
+        if not 1 <= int(port) <= 65535:
+            raise ValueError("bad port")
         self._thread(self._connect, "lc-connect", (ip, int(port)), None)
+
+    def _allow_new_identity(self, ip: str, mobile: str) -> bool:
+        """At most NEW_IDS_PER_IP unknown numbers per source address per hour.
+
+        Stops one machine from pre-claiming the whole 898687xxxx number space.
+        """
+        now = time.monotonic()
+        with self._lock:
+            seen = [(t, m) for t, m in self._new_ids.get(ip, []) if now - t < 3600]
+            if any(m == mobile for _, m in seen):
+                self._new_ids[ip] = seen
+                return True
+            if len(seen) >= NEW_IDS_PER_IP:
+                self._new_ids[ip] = seen
+                return False
+            seen.append((now, mobile))
+            self._new_ids[ip] = seen
+            return True
 
     # ------------------------------------------------------------------ discovery
     def _discovery_loop(self):
@@ -252,31 +352,33 @@ class Node:
         s.settimeout(1.0)
         next_join = 0.0
         while self._running:
-            if time.monotonic() >= next_join:       # interfaces can change (Wi-Fi, VPN)
-                next_join = time.monotonic() + 30
-                for ip in netfilter.local_lan_ips():
-                    if ip in joined:
-                        continue
-                    try:
-                        mreq = socket.inet_aton(P.MULTICAST_GROUP) + socket.inet_aton(ip)
-                        s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
-                        joined.add(ip)
-                    except OSError:
-                        pass
             try:
-                data, (ip, _port) = s.recvfrom(4096)
-            except socket.timeout:
-                continue
-            except OSError:
-                if not self._running:
-                    return
-                time.sleep(1)
-                continue
-            if not netfilter.is_lan_ip(ip, self.allow_loopback):
-                continue                              # refuse anything from a public address
-            a = P.parse_announce(data)
-            if a:
-                self._on_announce(a, ip)
+                if time.monotonic() >= next_join:       # interfaces can change (Wi-Fi, VPN)
+                    next_join = time.monotonic() + 30
+                    for ip in netfilter.local_lan_ips():
+                        if ip in joined:
+                            continue
+                        try:
+                            mreq = socket.inet_aton(P.MULTICAST_GROUP) + socket.inet_aton(ip)
+                            s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
+                            joined.add(ip)
+                        except OSError:
+                            pass
+                try:
+                    data, (ip, _port) = s.recvfrom(65535)
+                except socket.timeout:
+                    continue
+                except OSError:
+                    if not self._running:
+                        return
+                    continue                          # e.g. oversized datagram: just skip it
+                if len(data) > P.MAX_ANNOUNCE or not netfilter.is_lan_ip(ip, self.allow_loopback):
+                    continue                          # refuse anything from a public address
+                a = P.parse_announce(data)
+                if a:
+                    self._on_announce(a, ip)
+            except Exception:                         # noqa: BLE001 - never let one packet kill discovery
+                time.sleep(0.05)
 
     def _announce_loop(self):
         while self._running:
@@ -310,21 +412,34 @@ class Node:
                 time.sleep(0.1)
 
     def _on_announce(self, a: dict, ip: str):
-        mobile = a["mobile"]
-        if mobile == self.me.mobile or a["pub"] == self.me.public:
-            return
-        c = self.contact(mobile)
-        if c and c.get("pub") and c["pub"] != P.b64e(a["pub"]):
-            if c.get("pending_pub") != P.b64e(a["pub"]):
-                c["pending_pub"] = P.b64e(a["pub"])
-                self.store.put("contact:" + mobile, c)
-                self._emit("key_changed", mobile=mobile)
+        mobile, pub = a["mobile"], a["pub"]
+        if mobile == self.me.mobile or pub == self.me.public:
             return
         with self._lock:
+            if a["ts"] <= self._announce_ts.get(pub, 0):
+                return                                # replayed or reordered announce
+            self._announce_ts[pub] = a["ts"]
+        c = self.contact(mobile)
+        if c and c.get("pub") != P.b64e(pub):
+            return        # not the pinned key: ignore (only a completed handshake can raise a warning)
+        if c is None and not self._allow_new_identity(ip, mobile):
+            return
+        now = time.monotonic()
+        with self._lock:
             old = self._peers.get(mobile)
-            self._peers[mobile] = {"name": a["name"], "addr": (ip, a["port"]), "pub": a["pub"],
-                                   "last_seen": time.monotonic()}
-            changed = not old or old["name"] != a["name"] or old["addr"] != (ip, a["port"])
+            if old is None and len(self._peers) >= MAX_PEERS:
+                return
+            addr = (ip, a["port"])
+            if old and old.get("addr") and old["addr"] != addr:
+                # someone may be replaying this announce from another machine: only move
+                # when we are not connected and the old address is stale or failing
+                if self.is_online(mobile) or (now - old["last_seen"] < P.PEER_TIMEOUT
+                                              and not old.get("failed")):
+                    old["last_seen"] = now
+                    return
+            self._peers[mobile] = {"name": a["name"], "addr": addr, "pub": pub, "last_seen": now,
+                                   "failed": False if not old or old.get("addr") != addr else old.get("failed")}
+            changed = not old or old["name"] != a["name"] or old.get("addr") != addr
         if changed:
             self._emit("peer", mobile=mobile)
         self._try_connect(mobile)
@@ -335,10 +450,11 @@ class Node:
             if self.is_online(mobile) or mobile in self._connecting:
                 return
             p = self._peers.get(mobile)
-            if not p:
+            if not p or not p.get("addr"):
                 return
             now = time.monotonic()
-            if now - self._last_try.get(mobile, -1e9) < RECONNECT_EVERY:
+            wait = self._backoff.get(mobile, RECONNECT_EVERY)
+            if now - self._last_try.get(mobile, -1e9) < wait:
                 return
             self._last_try[mobile] = now
             self._connecting.add(mobile)
@@ -346,18 +462,45 @@ class Node:
         self._thread(self._connect, "lc-connect", addr, mobile)
 
     def _connect(self, addr, expect_mobile: str | None):
+        """Outgoing connection. The connect slot is held only until the handshake ends."""
+        state = {"held": False}
+
+        def done(ok: bool):
+            if state["held"]:
+                state["held"] = False
+                self._connect_sem.release()
+            if expect_mobile:
+                with self._lock:
+                    self._connecting.discard(expect_mobile)
+                    p = self._peers.get(expect_mobile)
+                    if ok:
+                        self._backoff.pop(expect_mobile, None)
+                    else:
+                        self._backoff[expect_mobile] = min(
+                            RECONNECT_MAX, self._backoff.get(expect_mobile, RECONNECT_EVERY / 2) * 2)
+                        if p is not None and p.get("addr") == addr:
+                            p["failed"] = True
+
+        reported = {"v": False}
+
+        def report(ok: bool):
+            if not reported["v"]:
+                reported["v"] = True
+                done(ok)
+
         try:
             if not netfilter.is_lan_ip(addr[0], self.allow_loopback):
                 return
+            if not self._connect_sem.acquire(timeout=1):
+                return
+            state["held"] = True
             try:
                 sock = socket.create_connection(addr, timeout=HANDSHAKE_TIMEOUT)
             except OSError:
                 return
-            self._run_connection(sock, addr, True, expect_mobile)
+            self._run_connection(sock, addr, True, expect_mobile, report)
         finally:
-            if expect_mobile:
-                with self._lock:
-                    self._connecting.discard(expect_mobile)
+            report(False)          # no-op when the handshake already reported
 
     def _accept_loop(self):
         while self._running:
@@ -368,40 +511,64 @@ class Node:
                     return
                 time.sleep(0.5)
                 continue
-            if not netfilter.is_lan_ip(addr[0], self.allow_loopback):
+            ip = addr[0]
+            with self._lock:
+                busy = (self._hs_total >= MAX_HANDSHAKES
+                        or self._hs_per_ip.get(ip, 0) >= MAX_HANDSHAKES_PER_IP)
+            if busy or not netfilter.is_lan_ip(ip, self.allow_loopback):
                 try:
-                    sock.close()                      # public address: refuse before any byte
+                    sock.close()                      # public address / flood: refuse at once
                 except OSError:
                     pass
                 continue
             self._thread(self._run_connection, "lc-conn", sock, addr, False, None)
 
-    def _run_connection(self, sock: socket.socket, addr, initiator: bool, expect_mobile):
-        conn = Connection(self, sock, addr, initiator)
+    def _handshake(self, sock, addr, initiator, expect_mobile):
+        ip = addr[0]
+        with self._lock:
+            self._hs_total += 1
+            self._hs_per_ip[ip] = self._hs_per_ip.get(ip, 0) + 1
         try:
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            sock.settimeout(HANDSHAKE_TIMEOUT)
             if initiator:
-                sess = crypto.client_handshake(sock, self.me, self.name, expect_mobile)
-            else:
-                sess = crypto.server_handshake(sock, self.me, self.name)
+                return crypto.client_handshake(sock, self.me, self.name, expect_mobile, HANDSHAKE_TIMEOUT)
+            return crypto.server_handshake(sock, self.me, self.name, HANDSHAKE_TIMEOUT)
+        finally:
+            with self._lock:
+                self._hs_total -= 1
+                n = self._hs_per_ip.get(ip, 1) - 1
+                if n <= 0:
+                    self._hs_per_ip.pop(ip, None)
+                else:
+                    self._hs_per_ip[ip] = n
+
+    def _run_connection(self, sock: socket.socket, addr, initiator: bool, expect_mobile,
+                        on_handshake=None) -> bool:
+        report = on_handshake or (lambda ok: None)
+        conn = Connection(self, sock, addr, initiator)
+        try:
+            sess = self._handshake(sock, addr, initiator, expect_mobile)
         except (OSError, ConnectionError, ValueError, P.ProtocolError, crypto.HandshakeError,
                 struct.error):
+            report(False)
             conn.alive = False
             try:
                 sock.close()
             except OSError:
                 pass
-            return
+            return False
         conn.session = sess
         conn.mobile = sess.peer["mobile"]
-        if not self._check_pin(sess.peer, addr) or not self._register(conn):
+        with self._pin_lock:
+            accepted = self._check_pin(sess.peer, addr) and self._register(conn)
+        report(accepted)
+        if not accepted:
             conn.alive = False
             try:
                 sock.close()
             except OSError:
                 pass
-            return
+            return False
         sock.settimeout(DEAD_AFTER)
         conn.start_writer()
         self._on_connected(conn)
@@ -412,24 +579,30 @@ class Node:
                 msg = sess.open(data)
                 try:
                     self._dispatch(conn, msg)
-                except (P.ProtocolError, KeyError, TypeError, ValueError):
+                except (P.ProtocolError, KeyError, TypeError, ValueError, OverflowError, IndexError):
                     pass                               # one bad message: ignore it, keep the link
         except (OSError, ConnectionError, P.ProtocolError, struct.error):
             pass
         finally:
             conn.close()
+        return True
 
     def _check_pin(self, peer: dict, addr) -> bool:
         """Trust on first use: pin the key the first time we meet a number."""
         mobile, pub = peer["mobile"], P.b64e(peer["pub"])
+        if mobile == self.me.mobile:
+            return False
         c = self.contact(mobile)
         if c is None:
+            if not self._allow_new_identity(addr[0], mobile):
+                return False
             self.store.put("contact:" + mobile, {"mobile": mobile, "name": peer["name"], "pub": pub,
-                                                 "verified": False, "added": P.now_ms()})
+                                                 "verified": False, "added": P.now_ms(), "pending": []})
             return True
         if c.get("pub") != pub:
-            if c.get("pending_pub") != pub:
-                c["pending_pub"] = pub
+            pend = c.get("pending", [])
+            if pub not in pend:
+                c["pending"] = (pend + [pub])[-MAX_PENDING_KEYS:]
                 self.store.put("contact:" + mobile, c)
             self._emit("key_changed", mobile=mobile)
             return False
@@ -445,17 +618,18 @@ class Node:
                 stale = time.monotonic() - old.last_rx > PING_EVERY * 1.5
                 if not stale and (old.preferred and not conn.preferred):
                     return False
-                self._conns[conn.mobile] = conn
                 loser = old
             else:
-                self._conns[conn.mobile] = conn
                 loser = None
+            self._conns[conn.mobile] = conn
             p = self._peers.setdefault(conn.mobile, {"name": conn.session.peer["name"], "pub":
                                                      conn.session.peer["pub"], "addr": None,
                                                      "last_seen": time.monotonic()})
             p["name"] = conn.session.peer["name"]
+            p["pub"] = conn.session.peer["pub"]
             if conn.initiator:
                 p["addr"] = conn.addr
+                p["failed"] = False
         if loser:
             loser.close()
         return True
@@ -473,26 +647,30 @@ class Node:
 
     def _on_connected(self, conn: Connection):
         self._emit("peer", mobile=conn.mobile)
-        # 1) offline queue
+        # 1) offline queue, paced so a long backlog never overflows the send queue
+        self._thread(self._flush_outbox, "lc-flush", conn)
+        # 2) resume unfinished (accepted) downloads from this peer
+        for key, rec in self.store.items("xin:").items():
+            if rec.get("peer") == conn.mobile and rec.get("accepted") and not rec.get("done"):
+                inc = self._incoming_for(key, rec)
+                if inc is not None:
+                    self._request(conn, key, inc)
+
+    def _flush_outbox(self, conn: Connection):
         for frame_id, frame in self.store.pending(conn.mobile):
-            conn.send(frame)
+            while conn.alive and conn._q.qsize() > MAX_QUEUE // 2:
+                time.sleep(0.05)
+            if not conn.alive or not conn.send(frame):
+                return
             if frame.get("t") in (P.MSG, P.FILE_OFFER):
                 m = self.store.get_message(frame_id)
                 if m and m.get("status") == "queued":
                     self._emit("message", msg=self._mark_sent(frame_id))
-        # 2) resume unfinished downloads from this peer
-        for k, rec in self.store.items("xin:").items():
-            if rec.get("peer") == conn.mobile and not rec.get("done"):
-                inc = self._incoming_for(rec)
-                if inc is not None:
-                    self._request(conn, inc)
 
     def _send_or_queue(self, peer: str, frame_id: str, frame: dict) -> bool:
         """Durably queue a frame for `peer`, and send it now if connected."""
         self.store.queue(peer, frame_id, frame, P.now_ms())
-        with self._lock:
-            c = self._conns.get(peer)
-        return bool(c and c.alive and c.send(frame))
+        return self._send_now(peer, frame)
 
     def _send_now(self, peer: str, frame: dict) -> bool:
         with self._lock:
@@ -515,6 +693,11 @@ class Node:
                     c.send({"t": P.PING})
             for mobile, p in peers:
                 if self.is_online(mobile):
+                    continue
+                if now - p["last_seen"] > 600:
+                    with self._lock:                  # forget peers gone for 10 min
+                        if self._peers.get(mobile) is p:
+                            del self._peers[mobile]
                     continue
                 if p.get("addr") and now - p["last_seen"] < P.PEER_TIMEOUT * 3:
                     self._try_connect(mobile)
@@ -550,23 +733,20 @@ class Node:
     # ------------------------------------------------------------------ chat
     def _touch_conv(self, conv: str, msg: dict | None, incoming: bool, active: bool = False):
         with self._state_lock:
-            self._touch_conv_locked(conv, msg, incoming, active)
-
-    def _touch_conv_locked(self, conv: str, msg: dict | None, incoming: bool, active: bool):
-        c = self.store.get("conv:" + conv) or {"id": conv, "unread": 0, "last_ts": 0, "last_text": ""}
-        if msg is not None:
-            c["last_ts"] = max(c.get("last_ts", 0), int(msg["ts"]))
-            c["last_text"] = msg.get("text") or (("📎 " + msg["file"]["name"]) if msg.get("file") else "")
-            if incoming and not active:
-                c["unread"] = c.get("unread", 0) + 1
-        self.store.put("conv:" + conv, c)
+            c = self.store.get("conv:" + conv) or {"id": conv, "unread": 0, "last_ts": 0, "last_text": ""}
+            if msg is not None:
+                c["last_ts"] = max(c.get("last_ts", 0), int(msg["ts"]))
+                c["last_text"] = msg.get("text") or (("📎 " + msg["file"]["name"]) if msg.get("file") else "")
+                if incoming and not active:
+                    c["unread"] = c.get("unread", 0) + 1
+            self.store.put("conv:" + conv, c)
         self._emit("conv", conv=conv)
 
     active_conv: str | None = None      # set by the UI: no unread badge for the open chat
 
     def conversations(self) -> list[dict]:
         out = []
-        for k, c in self.store.items("conv:").items():
+        for c in self.store.items("conv:").values():
             c = dict(c)
             if is_group_conv(c["id"]):
                 g = self.group(c["id"][2:]) or {}
@@ -586,18 +766,23 @@ class Node:
             self._touch_conv(conv, None, False)
 
     def mark_read(self, conv: str):
+        changed = False
         with self._state_lock:
-            self._mark_read_locked(conv)
-
-    def _mark_read_locked(self, conv: str):
-        c = self.store.get("conv:" + conv)
-        if c and c.get("unread"):
-            c["unread"] = 0
-            self.store.put("conv:" + conv, c)
+            c = self.store.get("conv:" + conv)
+            if c and c.get("unread"):
+                c["unread"] = 0
+                self.store.put("conv:" + conv, c)
+                changed = True
+        if changed:
             self._emit("conv", conv=conv)
 
     def history(self, conv: str, limit: int = 500) -> list[dict]:
         return self.store.history(conv, limit)
+
+    def _in_id(self, peer: str, wire_id: str) -> str:
+        """Local id of a message received from `peer`: scoped to the sender, so another
+        peer reusing the same wire id can never shadow or overwrite it."""
+        return "r" + self.store.tag(f"msg:{peer}:{wire_id}")
 
     def _targets(self, conv: str) -> tuple[list[str], dict | None]:
         if is_group_conv(conv):
@@ -605,7 +790,7 @@ class Node:
             if not g or g.get("left") or self.me.mobile not in g["members"]:
                 raise ValueError("You are not a member of this group.")
             return [m for m in g["members"] if m != self.me.mobile], g
-        if otp.mobile_problem(conv):
+        if not otp.is_wire_mobile(conv) or conv == self.me.mobile:
             raise ValueError("invalid contact")
         return [conv], None
 
@@ -633,6 +818,34 @@ class Node:
         self._emit("message", msg=msg)
         return msg
 
+    def _group_for_incoming(self, conn: Connection, m: dict) -> tuple[str | None, bool]:
+        """Resolve the conversation of an incoming group message / offer.
+
+        Returns (conv, deliver). conv None + deliver False means "drop but ack";
+        deliver False with a conv means "do not ack now, retry later".
+        """
+        gid = m.get("group")
+        peer = conn.mobile
+        if not isinstance(gid, str) or not _GID.fullmatch(gid):
+            raise P.ProtocolError("bad group id")
+        g = self.group(gid)
+        if g is None:
+            # the message overtook the admin's group state: keep it in a placeholder
+            placeholders = sum(1 for x in self.store.items("group:").values() if x.get("placeholder"))
+            if placeholders >= MAX_PLACEHOLDERS:
+                return group_conv(gid), False          # no ack: it is resent later
+            g = {"id": gid, "name": P.clean_name(m.get("gname")) or "Group", "admin": None,
+                 "members": [self.me.mobile, peer], "version": 0, "placeholder": True}
+            self.store.put("group:" + gid, g)
+            self._emit("group", group=g)
+        elif g.get("placeholder"):
+            if peer not in g["members"] and len(g["members"]) < MAX_GROUP_MEMBERS:
+                g["members"].append(peer)              # real membership comes with the admin's state
+                self.store.put("group:" + gid, g)
+        elif g.get("left") or peer not in g["members"]:
+            return None, False                         # not a member (any more): drop
+        return group_conv(gid), True
+
     def _on_msg(self, conn: Connection, m: dict):
         P.require(m, id=str, ts=int)
         peer = conn.mobile
@@ -640,33 +853,52 @@ class Node:
         if not isinstance(text, str) or not text or len(text) > MAX_TEXT or len(m["id"]) > 64:
             raise P.ProtocolError("bad msg")
         conv = peer
-        gid = m.get("group")
-        if gid is not None:
-            if not isinstance(gid, str) or not _GID.fullmatch(gid):
-                raise P.ProtocolError("bad group id")
-            g = self.group(gid)
-            if g is None:
-                # message overtook the group invitation (admin offline): keep it
-                name = m.get("gname") if isinstance(m.get("gname"), str) else "Group"
-                g = {"id": gid, "name": name[:64], "admin": None, "members": [self.me.mobile, peer],
-                     "version": 0}
-                self.store.put("group:" + gid, g)
-                self._emit("group", group=g)
-            elif g.get("left") or peer not in g["members"]:
-                conn.send({"t": P.ACK, "id": m["id"]})       # not a member: drop, stop resends
+        if m.get("group") is not None:
+            conv, deliver = self._group_for_incoming(conn, m)
+            if not deliver:
+                if conv is None:
+                    conn.send({"t": P.ACK, "id": m["id"]})   # stop resends
                 return
-            conv = group_conv(gid)
-        ts = min(m["ts"], P.now_ms() + 60_000)
-        msg = {"id": m["id"], "conv": conv, "from": peer, "ts": ts, "text": text, "dir": "in",
-               "kind": "text", "status": "received"}
+        msg = {"id": self._in_id(peer, m["id"]), "wire_id": m["id"], "conv": conv, "from": peer,
+               "ts": clamp_ts(m["ts"]), "rx": P.now_ms(), "text": text, "dir": "in", "kind": "text",
+               "status": "received"}
         if self.store.add_message(msg):
             self._touch_conv(conv, msg, True, self.active_conv == conv)
             self._emit("message", msg=msg)
         conn.send({"t": P.ACK, "id": m["id"]})
 
     def _on_ack(self, peer: str, a: dict):
+        P.require(a, id=str)
         with self._state_lock:
-            self._on_ack_locked(peer, a)
+            self.store.unqueue(peer, a["id"])
+            msg = self.store.get_message(a["id"])
+            if not msg or msg.get("dir") != "out":
+                return
+            targets = msg.get("targets")
+            if is_group_conv(msg["conv"]):
+                g = self.group(msg["conv"][2:]) or {"members": []}
+                if peer not in g["members"] and peer not in msg.get("delivered_to", []):
+                    return                             # not a recipient: ignore its receipts
+            elif msg["conv"] != peer:
+                return
+            if a.get("file_done"):
+                done = set(msg.get("downloaded_by", [])) | {peer}
+                changes = {"downloaded_by": sorted(done)}
+                if not is_group_conv(msg["conv"]):
+                    changes["status"] = "downloaded"
+                upd = self.store.update_message(a["id"], **changes)
+            else:
+                delivered = set(msg.get("delivered_to", [])) | {peer}
+                changes = {"delivered_to": sorted(delivered)}
+                if is_group_conv(msg["conv"]):
+                    g = self.group(msg["conv"][2:]) or {"members": []}
+                    others = set(targets or g["members"]) - {self.me.mobile}
+                    if others <= delivered:
+                        changes["status"] = "delivered"
+                elif msg.get("status") != "downloaded":
+                    changes["status"] = "delivered"
+                upd = self.store.update_message(a["id"], **changes)
+        self._emit("message", msg=upd)
 
     def _mark_sent(self, mid: str) -> dict | None:
         """queued -> sent, unless an ack already moved it further."""
@@ -675,30 +907,6 @@ class Node:
             if m and m.get("status") == "queued":
                 m = self.store.update_message(mid, status="sent")
             return m
-
-    def _on_ack_locked(self, peer: str, a: dict):
-        P.require(a, id=str)
-        self.store.unqueue(peer, a["id"])
-        msg = self.store.get_message(a["id"])
-        if not msg or msg.get("dir") != "out":
-            return
-        if a.get("file_done"):
-            done = set(msg.get("downloaded_by", [])) | {peer}
-            changes = {"downloaded_by": sorted(done)}
-            if not is_group_conv(msg["conv"]):
-                changes["status"] = "downloaded"
-            self._emit("message", msg=self.store.update_message(a["id"], **changes))
-            return
-        delivered = set(msg.get("delivered_to", [])) | {peer}
-        changes = {"delivered_to": sorted(delivered)}
-        if is_group_conv(msg["conv"]):
-            g = self.group(msg["conv"][2:]) or {"members": []}
-            others = set(g["members"]) - {self.me.mobile}
-            if others <= delivered:
-                changes["status"] = "delivered"
-        elif msg.get("status") != "downloaded":
-            changes["status"] = "delivered"
-        self._emit("message", msg=self.store.update_message(a["id"], **changes))
 
     # ------------------------------------------------------------------ groups
     def group(self, gid: str) -> dict | None:
@@ -719,6 +927,8 @@ class Node:
     def _describe_change(self, old: dict | None, new: dict, actor: str) -> list[str]:
         who = "You" if actor == self.me.mobile else self.peer_name(actor)
         if not old or old.get("version", 0) == 0:
+            if actor != self.me.mobile:
+                return [f"{who} added you to the group \"{new['name']}\""]
             return [f"{who} created the group \"{new['name']}\""]
         notes = []
         if old["name"] != new["name"]:
@@ -732,6 +942,7 @@ class Node:
     def _apply_group(self, new: dict, actor: str):
         old = self.group(new["id"])
         new = dict(new)
+        new.pop("placeholder", None)
         new["left"] = self.me.mobile not in new["members"]
         self.store.put("group:" + new["id"], new)
         conv = group_conv(new["id"])
@@ -742,7 +953,7 @@ class Node:
     def _publish_group(self, g: dict, notify: set[str]):
         frame_id = P.new_id()
         frame = {"t": P.GROUP, "id": frame_id,
-                 "group": {k: g[k] for k in ("id", "name", "admin", "members", "version")}}
+                 "group": {k: g[k] for k in ("id", "name", "admin", "members", "version", "nonce")}}
         for m in notify - {self.me.mobile}:
             self._send_or_queue(m, frame_id, frame)
 
@@ -750,10 +961,12 @@ class Node:
         out = []
         for m in members:
             m = otp.normalize_mobile(m)
-            if otp.mobile_problem(m):
-                raise ValueError(f"{m}: {otp.mobile_problem(m)}")
+            if not otp.is_wire_mobile(m):
+                raise ValueError(f"{m}: {otp.mobile_problem(m) or 'invalid number'}")
             if m not in out:
                 out.append(m)
+        if len(out) >= MAX_GROUP_MEMBERS:
+            raise ValueError(f"A group can have at most {MAX_GROUP_MEMBERS} members.")
         return out
 
     def _admin_group(self, gid: str) -> dict:
@@ -765,11 +978,13 @@ class Node:
         return g
 
     def create_group(self, name: str, members) -> dict:
-        name = (name or "").strip()[:64]
+        name = P.clean_name(name)
         if not name:
             raise ValueError("Enter a group name.")
         ms = [self.me.mobile] + [m for m in self._check_members(members) if m != self.me.mobile]
-        g = {"id": P.new_id(), "name": name, "admin": self.me.mobile, "members": ms, "version": 1}
+        nonce = P.new_id()
+        g = {"id": make_gid(self.me.mobile, self.me.public, nonce), "nonce": nonce, "name": name,
+             "admin": self.me.mobile, "members": ms, "version": 1}
         self._apply_group(g, self.me.mobile)
         self._publish_group(g, set(ms))
         return self.group(g["id"])
@@ -779,7 +994,7 @@ class Node:
         old_members = set(g["members"])
         new = dict(g)
         if name is not None:
-            name = name.strip()[:64]
+            name = P.clean_name(name)
             if not name:
                 raise ValueError("Enter a group name.")
             new["name"] = name
@@ -792,6 +1007,8 @@ class Node:
                 raise ValueError("The admin cannot remove themselves.")
             if m in ms:
                 ms.remove(m)
+        if len(ms) > MAX_GROUP_MEMBERS:
+            raise ValueError(f"A group can have at most {MAX_GROUP_MEMBERS} members.")
         new["members"] = ms
         new["version"] = g["version"] + 1
         new.pop("left", None)
@@ -811,21 +1028,22 @@ class Node:
     def _on_group(self, conn: Connection, m: dict):
         P.require(m, id=str, group=dict)
         g = m["group"]
-        P.require(g, id=str, name=str, admin=str, members=list, version=int)
+        P.require(g, id=str, name=str, admin=str, members=list, version=int, nonce=str)
         conn.send({"t": P.ACK, "id": m["id"]})
-        if not _GID.fullmatch(g["id"]) or g["admin"] != conn.mobile:
+        if g["admin"] != conn.mobile or not _GID.fullmatch(g["id"]) or not _HEX16.fullmatch(g["nonce"]):
             return                                  # only the admin may publish the group state
-        members = [x for x in g["members"] if isinstance(x, str) and not otp.mobile_problem(x)]
-        if g["admin"] not in members or len(members) > 256:
+        if make_gid(conn.mobile, conn.session.peer["pub"], g["nonce"]) != g["id"]:
+            return                                  # group id is not bound to this admin's key
+        if not (0 < g["version"] < 2 ** 53):
+            return
+        members = list(dict.fromkeys(x for x in g["members"] if otp.is_wire_mobile(x)))
+        if g["admin"] not in members or len(members) > MAX_GROUP_MEMBERS:
             return
         old = self.group(g["id"])
-        if old and old.get("admin") and old["admin"] != conn.mobile:
-            return
-        if old and g["version"] <= old.get("version", 0):
+        if old and not old.get("placeholder") and g["version"] <= old.get("version", 0):
             return                                  # stale or replayed state
-        self._apply_group({"id": g["id"], "name": g["name"].strip()[:64] or "Group",
-                           "admin": g["admin"], "members": list(dict.fromkeys(members)),
-                           "version": g["version"]}, conn.mobile)
+        self._apply_group({"id": g["id"], "nonce": g["nonce"], "name": P.clean_name(g["name"]) or "Group",
+                           "admin": g["admin"], "members": members, "version": g["version"]}, conn.mobile)
 
     # ------------------------------------------------------------------ files
     def send_file(self, conv: str, path) -> dict:
@@ -855,64 +1073,99 @@ class Node:
         self._emit("message", msg=msg)
         return msg
 
-    def _incoming_for(self, rec: dict) -> files.IncomingFile | None:
-        fid = rec["offer"]["fid"]
+    def _xin_key(self, peer: str, fid: str) -> str:
+        return f"xin:{peer}:{fid}"
+
+    def _incoming_for(self, key: str, rec: dict) -> files.IncomingFile | None:
         with self._lock:
-            inc = self._incoming.get(fid)
+            inc = self._incoming.get(key)
             if inc is None:
                 try:
-                    inc = files.IncomingFile(rec["offer"], self.partial_dir, self.downloads)
+                    inc = files.IncomingFile(rec["offer"], self.partial_dir, self.downloads,
+                                             key=self.store.tag("part:" + key), peer=rec["peer"])
                 except (OSError, P.ProtocolError):
                     return None
-                self._incoming[fid] = inc
+                self._incoming[key] = inc
             return inc
+
+    def _disk_ok(self, size: int) -> bool:
+        try:
+            for folder in (self.partial_dir, self.downloads):
+                folder.mkdir(parents=True, exist_ok=True)
+                if shutil.disk_usage(folder).free < size + DISK_RESERVE:
+                    return False
+        except OSError:
+            return False
+        return True
+
+    def _active_downloads(self, peer: str) -> int:
+        return sum(1 for r in self.store.items("xin:").values()
+                   if r.get("peer") == peer and r.get("accepted") and not r.get("done"))
 
     def _on_file_offer(self, conn: Connection, offer: dict):
         files.check_offer(offer)
         peer = conn.mobile
         P.require(offer, ts=int)
         conv = peer
-        gid = offer.get("group")
-        if gid is not None:
-            if not isinstance(gid, str) or not _GID.fullmatch(gid):
-                raise P.ProtocolError("bad group id")
-            g = self.group(gid)
-            if g and (g.get("left") or peer not in g["members"]):
-                conn.send({"t": P.ACK, "id": offer["id"]})
+        if offer.get("group") is not None:
+            conv, deliver = self._group_for_incoming(conn, offer)
+            if not deliver:
+                if conv is None:
+                    conn.send({"t": P.ACK, "id": offer["id"]})
                 return
-            if g is None:
-                name = offer.get("gname") if isinstance(offer.get("gname"), str) else "Group"
-                g = {"id": gid, "name": name[:64], "admin": None, "members": [self.me.mobile, peer],
-                     "version": 0}
-                self.store.put("group:" + gid, g)
-                self._emit("group", group=g)
-            conv = group_conv(gid)
-        key = "xin:" + offer["fid"]
-        rec = self.store.get(key)
-        if rec is None:
-            rec = {"offer": {k: offer[k] for k in ("id", "fid", "name", "size", "sha256", "chunk")},
-                   "peer": peer, "conv": conv, "msg_id": offer["id"], "done": False}
-            self.store.put(key, rec)
-            msg = {"id": offer["id"], "conv": conv, "from": peer,
-                   "ts": min(offer["ts"], P.now_ms() + 60_000), "text": "", "dir": "in", "kind": "file",
-                   "file": {"fid": offer["fid"], "name": files.safe_name(offer["name"]),
-                            "size": offer["size"], "sha256": offer["sha256"], "path": "", "done": 0},
-                   "status": "downloading"}
-            if self.store.add_message(msg):
-                self._touch_conv(conv, msg, True, self.active_conv == conv)
-                self._emit("message", msg=msg)
-        elif rec.get("peer") != peer:
-            return
+        key = self._xin_key(peer, offer["fid"])
+        mid = self._in_id(peer, offer["id"])
+        with self._state_lock:
+            rec = self.store.get(key)
+            if rec is None:
+                rec = {"offer": {k: offer[k] for k in ("id", "fid", "name", "size", "sha256", "chunk")},
+                       "peer": peer, "conv": conv, "msg_id": mid, "done": False, "accepted": False}
+                status = "offered"
+                if offer["size"] <= self.auto_download and self._active_downloads(peer) < MAX_ACTIVE_DOWNLOADS_PER_PEER:
+                    if self._disk_ok(offer["size"]):
+                        rec["accepted"] = True
+                        status = "downloading"
+                self.store.put(key, rec)
+                msg = {"id": mid, "wire_id": offer["id"], "conv": conv, "from": peer,
+                       "ts": clamp_ts(offer["ts"]), "rx": P.now_ms(), "text": "", "dir": "in",
+                       "kind": "file", "status": status,
+                       "file": {"fid": offer["fid"], "name": files.safe_name(offer["name"]),
+                                "size": offer["size"], "sha256": offer["sha256"], "path": "", "done": 0}}
+                if self.store.add_message(msg):
+                    self._touch_conv(conv, msg, True, self.active_conv == conv)
+                    self._emit("message", msg=msg)
         conn.send({"t": P.ACK, "id": offer["id"]})
-        if rec.get("done"):
+        if rec.get("done") and not rec.get("failed"):
             conn.send({"t": P.ACK, "id": offer["id"], "file_done": True})
             return
-        inc = self._incoming_for(rec)
-        if inc is not None:
-            if inc.complete:
-                self._finish_incoming(conn, rec, inc)
-            else:
-                self._request(conn, inc)
+        if rec.get("accepted") and not rec.get("done"):
+            self._start_download(conn, key, rec)
+
+    def accept_file(self, msg_id: str) -> bool:
+        """User clicked Download on an offered file. Returns False if there is no room."""
+        for key, rec in self.store.items("xin:").items():
+            if rec.get("msg_id") != msg_id or rec.get("done"):
+                continue
+            if not self._disk_ok(rec["offer"]["size"]):
+                raise ValueError("Not enough free disk space for this file.")
+            rec["accepted"] = True
+            self.store.put(key, rec)
+            self._emit("message", msg=self.store.update_message(msg_id, status="downloading"))
+            with self._lock:
+                conn = self._conns.get(rec["peer"])
+            if conn and conn.alive:
+                self._start_download(conn, key, rec)
+            return True
+        return False
+
+    def _start_download(self, conn: Connection, key: str, rec: dict):
+        inc = self._incoming_for(key, rec)
+        if inc is None:
+            return
+        if inc.complete:
+            self._finish_incoming(conn, key, rec, inc)
+        else:
+            self._request(conn, key, inc)
 
     def _on_file_req(self, conn: Connection, req: dict):
         P.require(req, fid=str, idx=int, n=int)
@@ -920,37 +1173,52 @@ class Node:
         if not rec or conn.mobile not in rec["recipients"]:
             conn.send({"t": P.FILE_CANCEL, "fid": req["fid"], "why": "unknown file"})
             return
+        if is_group_conv(rec["conv"]):
+            g = self.group(rec["conv"][2:]) or {"members": []}
+            if conn.mobile not in g["members"]:          # removed from the group since
+                conn.send({"t": P.FILE_CANCEL, "fid": req["fid"], "why": "not a member"})
+                return
+        busy, windows = conn.windows_busy(req["fid"])
+        if busy or windows >= MAX_WINDOWS:
+            return                    # one window per file, a few files at a time: no memory blow-up
+        offer = rec["offer"]
+        count = files.chunk_count(offer["size"], offer["chunk"])
+        idx = max(0, min(req["idx"], count))
+        n = max(1, min(req["n"], files.WINDOW * 2))
         try:
-            out = files.OutgoingFile(rec["path"], rec["offer"])
-            if Path(rec["path"]).stat().st_size != rec["offer"]["size"]:
-                raise OSError("file changed since it was sent")
-            for frame in out.chunk_frames(req["idx"], req["n"]):
-                conn.send(frame)
-        except (OSError, IndexError) as e:
-            conn.send({"t": P.FILE_CANCEL, "fid": req["fid"], "why": str(e)[:200]})
+            if Path(rec["path"]).stat().st_size != offer["size"]:
+                raise OSError("changed")
+            out = files.OutgoingFile(rec["path"], offer)
+            for frame in out.chunk_frames(idx, n):
+                if not conn.send(frame):
+                    return
+        except (OSError, IndexError):
+            conn.send({"t": P.FILE_CANCEL, "fid": req["fid"], "why": "file is no longer available"})
             return
-        done = min(rec["offer"]["size"], (req["idx"] + req["n"]) * rec["offer"]["chunk"])
-        self._progress(rec["offer"]["fid"], rec["msg_id"], rec["conv"], done, rec["offer"]["size"],
-                       "out", force=done >= rec["offer"]["size"])
+        done = min(offer["size"], (idx + n) * offer["chunk"])
+        self._progress(offer["fid"], rec["msg_id"], rec["conv"], done, offer["size"], "out",
+                       force=done >= offer["size"])
 
-    def _request(self, conn: Connection, inc: files.IncomingFile):
+    def _request(self, conn: Connection, key: str, inc: files.IncomingFile):
         req = inc.request()
-        self._req[inc.fid] = (req["idx"], req["idx"] + req["n"])
+        self._req[key] = (req["idx"], req["idx"] + req["n"])
         conn.send(req)
 
     def _progress(self, fid, msg_id, conv, done, size, direction, force=False):
         now = time.monotonic()
-        if not force and now - self._progress_at.get(fid, 0) < 0.15:
+        last = self._progress_at.get(msg_id, 0)
+        if now - last < (0.05 if force else 0.15):
             return
-        self._progress_at[fid] = now
+        self._progress_at[msg_id] = now
         self._emit("transfer", fid=fid, msg_id=msg_id, conv=conv, done=done, size=size, dir=direction)
 
     def _on_file_chunk(self, conn: Connection, ch: dict):
         P.require(ch, fid=str, idx=int)
-        rec = self.store.get("xin:" + ch["fid"])
-        if not rec or rec.get("peer") != conn.mobile or rec.get("done"):
+        key = self._xin_key(conn.mobile, ch["fid"])
+        rec = self.store.get(key)
+        if not rec or not rec.get("accepted") or rec.get("done"):
             return
-        inc = self._incoming_for(rec)
+        inc = self._incoming_for(key, rec)
         if inc is None:
             return
         try:
@@ -959,43 +1227,52 @@ class Node:
             self._emit("status", text=f"Cannot write download: {e}")
             return
         if not ok:
-            if ch["idx"] == inc.next_index() or self._req.get(inc.fid, (-1, 0))[0] != inc.next_index():
-                self._request(conn, inc)          # corrupt or out of order: ask again, once
+            if ch["idx"] == inc.next_index() or self._req.get(key, (-1, 0))[0] != inc.next_index():
+                self._request(conn, key, inc)     # corrupt or out of order: ask again, once
             return
         self._progress(inc.fid, rec["msg_id"], rec["conv"], inc.received, inc.size, "in",
                        force=inc.complete)
         if inc.complete:
-            self._finish_incoming(conn, rec, inc)
-        elif inc.next_index() >= self._req.get(inc.fid, (0, 0))[1]:
-            self._request(conn, inc)              # window done: next window
+            self._finish_incoming(conn, key, rec, inc)
+        elif inc.next_index() >= self._req.get(key, (0, 0))[1]:
+            self._request(conn, key, inc)         # window done: next window
 
-    def _finish_incoming(self, conn: Connection, rec: dict, inc: files.IncomingFile):
+    def _finish_incoming(self, conn: Connection, key: str, rec: dict, inc: files.IncomingFile):
+        if inc.finished:
+            return
         try:
             dest = inc.finish()
         except files.IntegrityError as e:
+            if inc.finished:
+                return
             self._emit("status", text=str(e))
             with self._lock:
-                self._incoming.pop(inc.fid, None)
+                self._incoming.pop(key, None)
             rec["retries"] = rec.get("retries", 0) + 1
             if rec["retries"] > 2:
                 rec["done"] = rec["failed"] = True
-                self.store.put("xin:" + inc.fid, rec)
+                self.store.put(key, rec)
                 self._emit("message", msg=self.store.update_message(rec["msg_id"], status="failed"))
                 return
-            self.store.put("xin:" + inc.fid, rec)
-            inc2 = self._incoming_for(rec)       # start over from zero
+            self.store.put(key, rec)
+            inc2 = self._incoming_for(key, rec)      # start over from zero
             if inc2 is not None:
-                self._request(conn, inc2)
+                self._request(conn, key, inc2)
+            return
+        except OSError as e:
+            self._emit("status", text=f"Cannot save download: {e}")
             return
         with self._lock:
-            self._incoming.pop(inc.fid, None)
+            self._incoming.pop(key, None)
         rec["done"] = True
         rec["path"] = str(dest)
-        self.store.put("xin:" + inc.fid, rec)
+        self.store.put(key, rec)
         m = self.store.get_message(rec["msg_id"])
         if m:
             f = dict(m.get("file") or {})
             f["path"] = str(dest)
+            f["name"] = dest.name
             f["done"] = inc.size
+            f["unsafe"] = files.is_dangerous(dest.name)
             self._emit("message", msg=self.store.update_message(rec["msg_id"], file=f, status="received"))
-        conn.send({"t": P.ACK, "id": rec["msg_id"], "file_done": True})
+        conn.send({"t": P.ACK, "id": rec["offer"]["id"], "file_done": True})

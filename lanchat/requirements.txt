@@ -1,4 +1,4 @@
 # LAN Chat - installed only on the build server and bundled into LanChat.exe.
 PySide6>=6.7              # UI
-cryptography>=43          # X25519, Ed25519, ChaCha20-Poly1305, AES-GCM, HKDF
+cryptography>=44.0.1      # X25519, Ed25519, ChaCha20-Poly1305, AES-GCM, HKDF
 qrcode>=7.4               # QR code for linking the authenticator app (optional at runtime)

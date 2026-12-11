@@ -1,8 +1,8 @@
-# LAN Chat 1.0 — office messenger, peer-to-peer, LAN only
+# LAN Chat 1.1 — office messenger, peer-to-peer, LAN only
 
 A WhatsApp-style chat app for the office network. There is **no server**: every
 PC finds its colleagues on the local subnet and talks to them directly. All
-traffic is end-to-end encrypted and the app refuses to talk to any address
+message content is end-to-end encrypted and the app refuses to talk to any address
 outside the private LAN ranges.
 
 > LAN Chat is a separate app from MeetingRecorder. MeetingRecorder stays fully
@@ -37,13 +37,22 @@ after 5 wrong tries the login is locked for 30 s, doubling each time (max 15 min
 - Messages to someone who is offline are kept (🕓) and delivered automatically
   when they come online. ✓ = sent, ✓✓ = delivered, ✓✓ ⬇ = file downloaded.
 - **📎** sends a file (any size). Transfers resume where they stopped if the
-  connection or a PC drops. Received files go to `Downloads\LAN Chat`.
+  connection or a PC drops. Received files go to `Downloads\LAN Chat`:
+  files up to 25 MB download automatically, bigger ones only when you click
+  **Download**. Received files are marked as coming from outside (Windows
+  SmartScreen / Office Protected View apply), and program or shortcut types
+  (`.exe`, `.lnk`, `.bat`, `.js`, macros …) are saved with `.unsafe` added so
+  they cannot run by accident.
 - **👥 New group**: name + members. The creator is the group admin and can
   rename it and add/remove members (*Group info*). Removed members stop
   receiving messages.
 - **Verify key**: compare the 60-digit number with your colleague (in person
-  or by phone). If it matches, *Mark as verified* (✔). If someone's key ever
-  changes, LAN Chat stops sending to them and warns you until you accept it.
+  or by phone). If it matches, *Mark as verified* (✔). Until you do, anyone on
+  the LAN could have claimed that number first. If someone's key ever
+  changes, LAN Chat stops sending to them and shows the new key's number;
+  accept it only after your colleague reads the same number from their 🔑 screen.
+- The app locks itself after 10 minutes without input (or **Lock** in the
+  menu); unlock with mobile number + OTP.
 
 Testing on one PC: `LanChat.exe --profile second --loopback` starts a second,
 independent profile (own login, keys, history) that can talk to the first one
@@ -54,19 +63,32 @@ over 127.0.0.1.
 | Part | Design |
 |---|---|
 | Identity | Ed25519 key pair per profile, bound to the mobile number. Pinned on first contact (TOFU); fingerprint shown for verification. |
-| Discovery | Signed UDP announcement every 5 s to broadcast (`255.255.255.255`, subnet) and multicast `239.255.80.80` (TTL 1), port 47801. Unsigned, stale or tampered announcements are dropped. |
+| Discovery | Self-signed UDP announcement every 5 s to broadcast (`255.255.255.255`, /24) and multicast `239.255.80.80` (TTL 1), port 47801. Malformed, stale, replayed or tampered announcements are dropped. The signature proves possession of the key, not ownership of the number. |
 | Transport | TCP port 47800 (falls back to a free port). One connection per pair of PCs. |
 | Handshake | SIGMA-style: ephemeral X25519 + Ed25519 signatures over the transcript → forward secrecy and mutual authentication (see `core/crypto.py`). |
 | Encryption | ChaCha20-Poly1305 per direction with counter nonces: modified, replayed, reordered or dropped frames break the connection. |
-| LAN-only | `core/netfilter.py`: every address we send to / accept from must be in 10/8, 172.16/12, 192.168/16 or 169.254/16. Public IPs, IPv6, multicast-as-peer are refused. |
+| LAN-only | `core/netfilter.py`: every address we send to / accept from must be in 10/8, 172.16/12, 192.168/16 or 169.254/16. Public IPs, IPv6, multicast-as-peer are refused. Optional `--subnets` narrows this to the office networks. |
 | Offline queue | Every outgoing frame is stored in the encrypted outbox until the peer acknowledges it, then deleted. |
 | Groups | Group state (name, members, version) is published by the admin to every member; members accept state only from the admin and only with a higher version. Messages are fanned out by the sender to each member. |
-| Files | Offer (name, size, SHA-256) → receiver pulls 16-chunk windows of 256 KiB; each chunk has its own SHA-256; only whole verified chunks are kept on disk; the whole file is checked against the offer before it appears in Downloads. |
-| Storage | `%LOCALAPPDATA%\LanChat\<profile>\`: `account.bin` (DPAPI-protected keys + OTP secret), `history.db` (SQLite; every row AES-256-GCM encrypted, conversation ids replaced by HMAC tags), `partial\` (unfinished downloads). |
+| Files | Offer (name, size, SHA-256) → receiver pulls 16-chunk windows of 256 KiB; every frame is authenticated by the channel; only whole chunks are kept on disk; the whole file must match the SHA-256 from the offer before it appears in Downloads (then tagged Zone 3). |
+| Storage | `%LOCALAPPDATA%\LanChat\<profile>\`: `account.bin` (DPAPI-protected keys + OTP secret), `history.db` (SQLite; every row AES-256-GCM encrypted and bound to its chat and time, padded; conversation ids replaced by HMAC tags), `partial\` (unfinished downloads). |
 
-Limits worth knowing: the OTP protects the app on *this* PC. With no server, a
-colleague's mobile number cannot be proven to you over the network — that is
-why keys are pinned and should be verified once in person.
+For IT: start with `--subnets 10.20.0.0/16,192.168.5.0/24` or set the
+`LANCHAT_SUBNETS` environment variable (e.g. by GPO) so LAN Chat works only on
+the office networks and stays silent on hotel or home Wi-Fi. `--no-discovery`
+turns broadcasting off completely (connect with *Add by IP*).
+
+Limits worth knowing (full list: [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md)):
+
+- With no server, a colleague's number cannot be proven over the network. Keys
+  are pinned on first contact (at most 3 new numbers per PC address per hour),
+  so compare fingerprints once in person.
+- The OTP only gates the app window. The keys and history are protected by
+  Windows (DPAPI): anyone already logged in as you can read them. Lock Windows.
+- Message content is end-to-end encrypted, but who talks to whom (number,
+  name) is visible to someone sniffing the LAN, and `history.db` shows how many
+  messages each (unnamed) chat has and when.
+- Downloaded files are ordinary files in `Downloadsan chat`.
 
 ## Development
 

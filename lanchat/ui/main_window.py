@@ -5,9 +5,10 @@ import datetime
 import html
 import os
 import subprocess
+import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QKeyEvent
 from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout,
                                QInputDialog, QLabel, QListWidget, QListWidgetItem, QMainWindow,
@@ -32,7 +33,10 @@ def _human(n: int) -> str:
 
 
 def _time(ts_ms: int) -> str:
-    d = datetime.datetime.fromtimestamp(ts_ms / 1000)
+    try:
+        d = datetime.datetime.fromtimestamp(ts_ms / 1000)
+    except (OSError, OverflowError, ValueError):     # hostile timestamps must not break the view
+        return "?"
     if d.date() == datetime.date.today():
         return d.strftime("%H:%M")
     return d.strftime("%d %b %H:%M")
@@ -111,7 +115,13 @@ class MessageWidget(QWidget):
             path = f.get("path")
             if path and (msg.get("dir") == "out" or msg.get("status") == "received"):
                 line += " &nbsp;<a href='open'>Open</a> · <a href='folder'>Show in folder</a>"
+            elif msg.get("dir") == "in" and msg.get("status") == "offered":
+                line += " &nbsp;<a href='download'>Download</a>"
             parts.append(line)
+            if msg.get("dir") == "in" and f.get("unsafe"):
+                parts.append("<span style='color:#c0392b'>⚠ This type of file can run programs or "
+                             "contact other computers. It was saved with \".unsafe\" added. Only open it "
+                             "if you asked for it.</span>")
             if msg.get("status") == "failed":
                 parts.append("<span style='color:#c0392b'>Transfer failed the integrity check.</span>")
         else:
@@ -143,10 +153,24 @@ class MessageWidget(QWidget):
 
     def _link(self, what: str):
         path = (self.msg.get("file") or {}).get("path")
+        if what == "download":
+            try:
+                self.win.node.accept_file(self.msg["id"])
+            except ValueError as e:
+                QMessageBox.warning(self, APP_NAME, str(e))
+            return
         if not path or not Path(path).exists():
             QMessageBox.information(self, APP_NAME, "The file is no longer there.")
             return
         if what == "open":
+            if self.msg.get("dir") == "in":
+                f = self.msg.get("file") or {}
+                warn = ("This file type can run programs on your PC. " if f.get("unsafe") else "")
+                if QMessageBox.question(
+                        self, APP_NAME, f"{warn}Open \"{Path(path).name}\" from "
+                        f"{self.win.node.peer_name(self.msg['from'])}?\n\nOnly open files you expected.",
+                ) != QMessageBox.StandardButton.Yes:
+                    return
             QDesktopServices.openUrl(QUrl.fromLocalFile(path))
         elif os.name == "nt":
             subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
@@ -176,6 +200,11 @@ class KeyDialog(QDialog):
                            f"<span style='{fp_style}'>{theirs}</span>")
             other.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             lay.addWidget(other)
+            for k in node.pending_keys(mobile):
+                cand = QLabel(f"<br><b style='color:#c0392b'>⚠ A different key also tried to use this number:</b>"
+                              f"<br><span style='{fp_style}'>{self._fmt(ident.fingerprint(k))}</span>")
+                cand.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                lay.addWidget(cand)
             info = QLabel("Ask your colleague to open this screen and read their numbers out. If they "
                           "match, nobody is in the middle. Then mark the contact as verified.")
             info.setWordWrap(True)
@@ -250,8 +279,10 @@ class MainWindow(QMainWindow):
         head = QHBoxLayout()
         head.setContentsMargins(10, 6, 10, 6)
         self.title = QLabel("")
+        self.title.setTextFormat(Qt.TextFormat.PlainText)      # names come from the network
         self.title.setStyleSheet("font-size:12pt; font-weight:600;")
         self.subtitle = QLabel("")
+        self.subtitle.setTextFormat(Qt.TextFormat.PlainText)
         self.subtitle.setStyleSheet("color:#888;")
         tl = QVBoxLayout()
         tl.addWidget(self.title)
@@ -302,6 +333,14 @@ class MainWindow(QMainWindow):
         self._tick = QTimer(self)
         self._tick.timeout.connect(self.refresh_lists)
         self._tick.start(5000)
+        self._last_input = time.monotonic()
+        QApplication.instance().installEventFilter(self)
+        self._idle = QTimer(self)
+        self._idle.timeout.connect(self._check_idle)
+        self._idle.start(15_000)
+        lock_act = QAction("Lock", self)
+        lock_act.triggered.connect(self.lock)
+        self.menuBar().addAction(lock_act)
 
     # ------------------------------------------------------------------ lists
     def refresh_lists(self):
@@ -330,7 +369,7 @@ class MainWindow(QMainWindow):
         for c in self.node.contacts():
             online += c["online"]
             mark = " ✔" if c.get("verified") else ""
-            warn = " ⚠ key changed" if c.get("pending_pub") else ""
+            warn = " ⚠ key changed" if c.get("pending") else ""
             it = QListWidgetItem(f"{'🟢' if c['online'] else '⚪'} {c.get('name') or c['mobile']}{mark}{warn}"
                                  f"\n      {c['mobile']}")
             it.setData(Qt.ItemDataRole.UserRole, c["mobile"])
@@ -462,7 +501,7 @@ class MainWindow(QMainWindow):
         QMessageBox.about(self, APP_NAME,
                           f"<b>{APP_NAME} {VERSION}</b><br>Peer-to-peer office messenger.<br>"
                           f"Works only on the private LAN (10.x, 172.16-31.x, 192.168.x, 169.254.x); "
-                          f"public addresses are refused.<br>All traffic is end-to-end encrypted "
+                          f"public addresses are refused.<br>Message content is end-to-end encrypted "
                           f"(X25519 + Ed25519 + ChaCha20-Poly1305); history is encrypted on disk.<br><br>"
                           f"Listening on TCP port {self.node.tcp_port}.")
 
@@ -521,17 +560,71 @@ class MainWindow(QMainWindow):
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Warning)
         box.setWindowTitle("Security warning")
-        box.setText(f"The encryption key of {name} ({mobile}) has changed.\n\n"
-                    "This happens when they reinstall LAN Chat or use a new PC, but it can also mean "
-                    "someone else is pretending to be them. Messages are NOT sent until you accept.\n\n"
-                    "Check with them in person before you accept the new key.")
-        accept = box.addButton("Accept new key", QMessageBox.ButtonRole.DestructiveRole)
+        box.setTextFormat(Qt.TextFormat.PlainText)            # never render network data as HTML
+        cands = self.node.pending_keys(mobile)
+        lines = [f"Someone using the number {mobile} (\"{name}\") connected with a DIFFERENT "
+                 "encryption key than the one you trusted before.",
+                 "",
+                 "This happens when they reinstall LAN Chat or use a new PC, but it can also mean "
+                 "someone else is pretending to be them. Nothing is sent to this number until you "
+                 "accept a key.",
+                 ""]
+        if len(cands) > 1:
+            lines += [f"WARNING: {len(cands)} different keys tried to use this number. At most one "
+                      "of them is genuine.", ""]
+        for i, k in enumerate(cands, 1):
+            lines.append(f"New key {i}: {ident.fingerprint(k)}")
+        lines += ["", "Ask your colleague to open the 🔑 screen on their PC and read out their key. "
+                  "Accept only a key whose numbers match exactly."]
+        box.setText("\n".join(lines))
+        buttons = {}
+        for i, k in enumerate(cands, 1):
+            b = box.addButton(f"Numbers match key {i} - accept" if len(cands) > 1 else "Numbers match - accept",
+                              QMessageBox.ButtonRole.DestructiveRole)
+            buttons[b] = k
         box.addButton("Not now", QMessageBox.ButtonRole.RejectRole)
         box.exec()
-        if box.clickedButton() is accept:
-            self.node.accept_new_key(mobile)
-            warned.discard(mobile)
+        chosen = buttons.get(box.clickedButton())
+        if chosen is not None:
+            try:
+                self.node.accept_new_key(mobile, chosen)
+            except ValueError as e:
+                QMessageBox.warning(self, APP_NAME, str(e))
+        warned.discard(mobile)
         self.refresh_lists()
+
+    # ------------------------------------------------------------------ idle lock
+    IDLE_LOCK_MS = 10 * 60 * 1000
+
+    def eventFilter(self, obj, ev):
+        if ev.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.KeyPress, QEvent.Type.Wheel):
+            self._last_input = time.monotonic()
+        return False
+
+    def _check_idle(self):
+        if getattr(self, "_locked", False):
+            return
+        if (time.monotonic() - getattr(self, "_last_input", time.monotonic())) * 1000 >= self.IDLE_LOCK_MS:
+            self.lock()
+
+    def lock(self):
+        """Hide everything and ask for mobile + OTP again (the network keeps running)."""
+        from .login import LoginDialog
+        self._locked = True
+        self.centralWidget().setVisible(False)
+        try:
+            while True:
+                dlg = LoginDialog(self.profile, self)
+                dlg.setWindowTitle("LAN Chat - locked")
+                if dlg.exec() == QDialog.DialogCode.Accepted:
+                    break
+                if QMessageBox.question(self, APP_NAME, "Quit LAN Chat?") == QMessageBox.StandardButton.Yes:
+                    QApplication.quit()
+                    return
+        finally:
+            self._locked = False
+            self._last_input = time.monotonic()
+        self.centralWidget().setVisible(True)
 
     def closeEvent(self, e):
         self.node.on_event = None

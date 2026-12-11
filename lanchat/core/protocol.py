@@ -18,11 +18,14 @@ import json
 import socket
 import struct
 import time
+import unicodedata
 import uuid
 
 PROTO = b"lanchat/1"
 VERSION = 1
 MAX_FRAME = 2 * 1024 * 1024          # file chunks are 256 KiB, so this is plenty
+MAX_HANDSHAKE_FRAME = 4096           # hello / proof before the peer is authenticated
+MAX_NAME = 64
 CAPS = ["chat", "group", "file"]     # Phase 2 adds "call"
 
 # message types
@@ -77,7 +80,7 @@ def encode(msg: dict) -> bytes:
 def decode(data: bytes) -> dict:
     try:
         msg = json.loads(data.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as e:
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as e:
         raise ProtocolError(f"bad message: {e}") from None
     if not isinstance(msg, dict) or not isinstance(msg.get("t"), str):
         raise ProtocolError("message must be an object with a string 't'")
@@ -99,35 +102,55 @@ def pack_frame(payload: bytes) -> bytes:
     return struct.pack(">I", len(payload)) + payload
 
 
-def _recv_exact(sock: socket.socket, n: int) -> bytes:
+def clean_name(name, limit: int = MAX_NAME) -> str:
+    """Display names from the network: no control, format (bidi), line or private-use chars.
+
+    Stops fake "verified" lines, right-to-left tricks and multi-line spoofing in the UI.
+    """
+    if not isinstance(name, str):
+        return ""
+    out = "".join(ch for ch in name if unicodedata.category(ch) not in ("Cc", "Cf", "Cs", "Co", "Zl", "Zp"))
+    out = out.replace("<", "‹").replace(">", "›")   # never HTML, in any Qt widget
+    return " ".join(out.split())[:limit]
+
+
+def _recv_exact(sock: socket.socket, n: int, deadline: float | None) -> bytes:
     buf = bytearray()
     while len(buf) < n:
-        part = sock.recv(n - len(buf))
+        if deadline is not None:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise socket.timeout("handshake took too long")
+            sock.settimeout(left)
+        part = sock.recv(min(n - len(buf), 1 << 20))
         if not part:
             raise ConnectionError("connection closed")
         buf += part
     return bytes(buf)
 
 
-def read_frame(sock: socket.socket) -> bytes:
-    (n,) = struct.unpack(">I", _recv_exact(sock, 4))
-    if n > MAX_FRAME:
+def read_frame(sock: socket.socket, max_size: int = MAX_FRAME, deadline: float | None = None) -> bytes:
+    """Read one frame. `deadline` (time.monotonic) bounds the WHOLE read, not each recv,
+    so a peer trickling one byte at a time cannot hold the connection open."""
+    (n,) = struct.unpack(">I", _recv_exact(sock, 4, deadline))
+    if n > max_size:
         raise ProtocolError("frame too large")
-    return _recv_exact(sock, n)
+    return _recv_exact(sock, n, deadline)
 
 
 class FrameBuffer:
     """Incremental frame parser (for tests and non-blocking readers)."""
 
-    def __init__(self):
+    def __init__(self, max_size: int = MAX_FRAME):
         self._buf = bytearray()
+        self._max = max_size
 
     def feed(self, data: bytes) -> list[bytes]:
         self._buf += data
         out = []
         while len(self._buf) >= 4:
             (n,) = struct.unpack(">I", self._buf[:4])
-            if n > MAX_FRAME:
+            if n > self._max:
                 raise ProtocolError("frame too large")
             if len(self._buf) < 4 + n:
                 break
@@ -140,18 +163,26 @@ class FrameBuffer:
 
 DISCOVERY_PORT = 47801
 DEFAULT_TCP_PORT = 47800
+MIN_PEER_PORT = 1024                   # announced ports below this (printers: 9100...) are refused
 MULTICAST_GROUP = "239.255.80.80"      # administratively scoped: never routed off-site
 ANNOUNCE_EVERY = 5.0
 PEER_TIMEOUT = 20.0
+MAX_ANNOUNCE = 2048
+
+
+def _lp(*parts: bytes) -> bytes:
+    return b"".join(struct.pack(">H", len(p)) + p for p in parts)
 
 
 def announce_body(mobile: str, name: str, port: int, public: bytes, ts: int) -> bytes:
-    return b"|".join([PROTO, b"announce", mobile.encode(), name.encode("utf-8"),
-                      str(port).encode(), public, str(ts).encode()])
+    """Length-prefixed, with its own context string (cannot collide with handshake proofs)."""
+    return b"lanchat/1 announce-sig\x00" + _lp(mobile.encode("ascii"), name.encode("utf-8"),
+                                                struct.pack(">H", port), public, struct.pack(">Q", ts))
 
 
 def make_announce(identity, name: str, port: int) -> bytes:
     ts = now_ms()
+    name = clean_name(name)
     sig = identity.sign(announce_body(identity.mobile, name, port, identity.public, ts))
     return json.dumps({"app": "lanchat", "v": VERSION, "mobile": identity.mobile, "name": name,
                        "port": port, "pub": b64e(identity.public), "ts": ts, "sig": b64e(sig),
@@ -159,19 +190,22 @@ def make_announce(identity, name: str, port: int) -> bytes:
 
 
 def parse_announce(data: bytes, max_age_ms: int = 120_000) -> dict | None:
-    """Return the verified announce, or None if malformed, stale or badly signed."""
+    """Return the verified announce, or None if malformed, stale or badly signed.
+
+    Never raises: this runs on every datagram anybody on the LAN sends.
+    """
     from . import identity as ident, otp
-    if len(data) > 4096:
+    if not data or len(data) > MAX_ANNOUNCE or data[:1] != b"{":
         return None
     try:
         a = json.loads(data.decode("utf-8"))
         if not isinstance(a, dict) or a.get("app") != "lanchat":
             return None
         mobile, name, port, ts = a["mobile"], a["name"], a["port"], a["ts"]
-        if not (isinstance(mobile, str) and isinstance(name, str) and isinstance(port, int)
-                and isinstance(ts, int)):
+        if not (otp.is_wire_mobile(mobile) and isinstance(name, str) and type(port) is int
+                and type(ts) is int):
             return None
-        if otp.mobile_problem(mobile) or not (1 <= port <= 65535) or len(name) > 64:
+        if not (MIN_PEER_PORT <= port <= 65535) or name != clean_name(name) or not name:
             return None
         if abs(now_ms() - ts) > max_age_ms:
             return None
@@ -180,5 +214,5 @@ def parse_announce(data: bytes, max_age_ms: int = 120_000) -> dict | None:
             return None
         return {"mobile": mobile, "name": name, "port": port, "pub": pub, "ts": ts,
                 "caps": a.get("caps") if isinstance(a.get("caps"), list) else []}
-    except (KeyError, ValueError, ProtocolError, UnicodeDecodeError):
+    except Exception:          # noqa: BLE001 - hostile input must never kill the listener
         return None

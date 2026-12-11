@@ -18,7 +18,7 @@ from urllib.parse import quote
 
 MOBILE_PREFIX = "898687"
 MOBILE_LEN = 10
-_MOBILE_RE = re.compile(r"^%s\d{%d}$" % (MOBILE_PREFIX, MOBILE_LEN - len(MOBILE_PREFIX)))
+_MOBILE_RE = re.compile(r"%s[0-9]{%d}" % (MOBILE_PREFIX, MOBILE_LEN - len(MOBILE_PREFIX)))  # ASCII digits only
 
 DIGITS = 6
 PERIOD = 30
@@ -42,13 +42,22 @@ def mobile_problem(text: str) -> str | None:
     s = normalize_mobile(text)
     if not s:
         return "Enter your mobile number."
-    if not s.isdigit():
-        return "Mobile number can contain digits only."
+    if not (s.isascii() and s.isdigit()):
+        return "Mobile number can contain digits 0-9 only."
     if len(s) != MOBILE_LEN:
         return f"Mobile number must be {MOBILE_LEN} digits."
-    if not _MOBILE_RE.match(s):
+    if not _MOBILE_RE.fullmatch(s):
         return f"Only mobile numbers starting with {MOBILE_PREFIX} are allowed."
     return None
+
+
+def is_wire_mobile(value) -> bool:
+    """For numbers received from the network: the exact canonical form only.
+
+    No clean-up is applied, so "+918986871234", "8986871234 " or numbers written with
+    non-ASCII digits are refused instead of becoming a second identity for one number.
+    """
+    return isinstance(value, str) and _MOBILE_RE.fullmatch(value) is not None
 
 
 def mask_mobile(mobile: str) -> str:
@@ -82,7 +91,7 @@ def current_step(now: float | None = None) -> int:
 def match_step(secret: str, code: str, now: float | None = None) -> int | None:
     """Return the time step the code belongs to, or None."""
     code = (code or "").strip().replace(" ", "")
-    if len(code) != DIGITS or not code.isdigit():
+    if len(code) != DIGITS or not (code.isascii() and code.isdigit()):
         return None
     base = current_step(now)
     found = None

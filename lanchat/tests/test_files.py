@@ -109,7 +109,7 @@ class FileTransferTests(unittest.TestCase):
         self.assertEqual(inc.finish().name, "report (1).bin")
 
     def test_safe_name(self):
-        self.assertEqual(files.safe_name("..\\..\\Windows\\evil.exe"), "evil.exe")
+        self.assertEqual(files.safe_name("..\\..\\Windows\\evil.exe"), "evil.exe.unsafe")
         self.assertEqual(files.safe_name("../../etc/passwd"), "passwd")
         self.assertEqual(files.safe_name("a<b>c:d.txt"), "a_b_c_d.txt")
         self.assertEqual(files.safe_name("CON.txt"), "_CON.txt")

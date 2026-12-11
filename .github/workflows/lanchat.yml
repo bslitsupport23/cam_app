@@ -50,6 +50,7 @@ jobs:
         run: |
           $h = (Get-FileHash dist-lanchat/LanChat.exe -Algorithm SHA256).Hash.ToLower()
           "$h  LanChat.exe" | Out-File -Encoding ascii dist-lanchat/SHA256SUMS.txt
+          pip freeze | Out-File -Encoding ascii dist-lanchat/build-dependencies.txt
           Get-Content dist-lanchat/SHA256SUMS.txt
 
       - uses: actions/upload-artifact@v7
@@ -58,5 +59,6 @@ jobs:
           path: |
             dist-lanchat/LanChat.exe
             dist-lanchat/SHA256SUMS.txt
+            dist-lanchat/build-dependencies.txt
           if-no-files-found: error
           retention-days: 30

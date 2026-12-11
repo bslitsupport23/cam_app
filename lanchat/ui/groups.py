@@ -29,7 +29,9 @@ class GroupDialog(QDialog):
         lay.addLayout(row)
         if g is not None:
             admin = g.get("admin")
-            lay.addWidget(QLabel(f"Admin: {node.peer_name(admin) if admin else 'unknown (not synced yet)'}"))
+            adm = QLabel(f"Admin: {node.peer_name(admin) if admin else 'unknown (not synced yet)'}")
+            adm.setTextFormat(Qt.TextFormat.PlainText)
+            lay.addWidget(adm)
         lay.addWidget(QLabel("Members (tick to include):" if is_admin else "Members:"))
         self.list = QListWidget()
         lay.addWidget(self.list)

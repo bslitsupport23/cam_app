@@ -33,7 +33,7 @@ class LanOnlyTests(unittest.TestCase):
 
     def test_broadcast_targets(self):
         self.assertEqual(nf.broadcast_targets("192.168.1.20"),
-                         ["255.255.255.255", "192.168.1.255", "192.168.255.255"])
+                         ["255.255.255.255", "192.168.1.255"])
 
 
 if __name__ == "__main__":

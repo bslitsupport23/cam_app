@@ -39,6 +39,13 @@ class Store:
             CREATE INDEX IF NOT EXISTS outbox_peer ON outbox(peer, ts);
             CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, body BLOB NOT NULL);
         """)
+        cols = [r[1] for r in self._db.execute("PRAGMA table_info(kv)")]
+        if "grp" not in cols:                 # v1.0 databases: add the prefix index
+            self._db.execute("ALTER TABLE kv ADD COLUMN grp TEXT")
+            for kt, body in self._db.execute("SELECT k, body FROM kv").fetchall():
+                rec = self._open("kv", kt, body)
+                self._db.execute("UPDATE kv SET grp=? WHERE k=?", (self._grp(rec["k"]), kt))
+        self._db.execute("CREATE INDEX IF NOT EXISTS kv_grp ON kv(grp)")
 
     def close(self):
         with self._lock:
@@ -48,9 +55,14 @@ class Store:
     def tag(self, value: str) -> str:
         return hmac.new(self._tag_key, value.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
 
+    def _grp(self, k: str) -> str:
+        """Tag of the key prefix ("contact:", "group:" ...), so items() needs no full scan."""
+        return self.tag("grp:" + k.split(":", 1)[0])
+
     def _seal(self, table: str, key: str, obj) -> bytes:
-        return self._sealer.seal(json.dumps(obj, ensure_ascii=False).encode("utf-8"),
-                                 f"{table}/{key}".encode("utf-8"))
+        data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        data += b" " * (-len(data) % 128)         # pad: hide exact message lengths
+        return self._sealer.seal(data, f"{table}/{key}".encode("utf-8"))
 
     def _open(self, table: str, key: str, blob: bytes):
         return json.loads(self._sealer.open(blob, f"{table}/{key}".encode("utf-8")))
@@ -59,8 +71,8 @@ class Store:
     def put(self, k: str, obj) -> None:
         kt = self.tag("kv:" + k)
         with self._lock:
-            self._db.execute("INSERT OR REPLACE INTO kv(k, body) VALUES (?, ?)",
-                             (kt, self._seal("kv", kt, {"k": k, "v": obj})))
+            self._db.execute("INSERT OR REPLACE INTO kv(k, body, grp) VALUES (?, ?, ?)",
+                             (kt, self._seal("kv", kt, {"k": k, "v": obj}), self._grp(k)))
 
     def get(self, k: str, default=None):
         kt = self.tag("kv:" + k)
@@ -75,10 +87,10 @@ class Store:
             self._db.execute("DELETE FROM kv WHERE k=?", (self.tag("kv:" + k),))
 
     def items(self, prefix: str) -> dict:
-        """All kv entries whose key starts with `prefix` (keys are hidden, so scan)."""
+        """All kv entries whose key starts with `prefix` (e.g. "contact:")."""
         out = {}
         with self._lock:
-            rows = self._db.execute("SELECT k, body FROM kv").fetchall()
+            rows = self._db.execute("SELECT k, body FROM kv WHERE grp=?", (self._grp(prefix),)).fetchall()
         for kt, body in rows:
             rec = self._open("kv", kt, body)
             if rec["k"].startswith(prefix):
@@ -86,36 +98,52 @@ class Store:
         return out
 
     # ---- messages
+    # AAD = id + conversation tag + timestamp: a row cannot be moved to another chat or
+    # re-dated by editing the plaintext columns.
+    @staticmethod
+    def _mkey(msg_id: str, conv_tag: str, ts: int) -> str:
+        return f"{msg_id}|{conv_tag}|{int(ts)}"
+
     def add_message(self, msg: dict) -> bool:
         """Store a message dict (needs id, conv, ts). Returns False if it was a duplicate."""
         conv = self.tag("conv:" + msg["conv"])
+        ts = int(msg["ts"])
         with self._lock:
-            cur = self._db.execute("INSERT OR IGNORE INTO messages(id, conv, ts, body) VALUES (?,?,?,?)",
-                                   (msg["id"], conv, int(msg["ts"]), self._seal("messages", msg["id"], msg)))
+            cur = self._db.execute(
+                "INSERT OR IGNORE INTO messages(id, conv, ts, body) VALUES (?,?,?,?)",
+                (msg["id"], conv, ts, self._seal("messages", self._mkey(msg["id"], conv, ts), msg)))
             return cur.rowcount == 1
+
+    def _row(self, msg_id: str):
+        return self._db.execute("SELECT conv, ts, body FROM messages WHERE id=?", (msg_id,)).fetchone()
 
     def update_message(self, msg_id: str, **changes) -> dict | None:
         with self._lock:
-            row = self._db.execute("SELECT body FROM messages WHERE id=?", (msg_id,)).fetchone()
+            row = self._row(msg_id)
             if not row:
                 return None
-            msg = self._open("messages", msg_id, row[0])
+            conv, ts, body = row
+            key = self._mkey(msg_id, conv, ts)
+            msg = self._open("messages", key, body)
             msg.update(changes)
             self._db.execute("UPDATE messages SET body=? WHERE id=?",
-                             (self._seal("messages", msg_id, msg), msg_id))
+                             (self._seal("messages", key, msg), msg_id))
             return msg
 
     def get_message(self, msg_id: str) -> dict | None:
         with self._lock:
-            row = self._db.execute("SELECT body FROM messages WHERE id=?", (msg_id,)).fetchone()
-        return self._open("messages", msg_id, row[0]) if row else None
+            row = self._row(msg_id)
+        if not row:
+            return None
+        conv, ts, body = row
+        return self._open("messages", self._mkey(msg_id, conv, ts), body)
 
     def history(self, conv: str, limit: int = 500) -> list[dict]:
         with self._lock:
             rows = self._db.execute(
-                "SELECT id, body FROM messages WHERE conv=? ORDER BY ts DESC, rowid DESC LIMIT ?",
+                "SELECT id, conv, ts, body FROM messages WHERE conv=? ORDER BY ts DESC, rowid DESC LIMIT ?",
                 (self.tag("conv:" + conv), limit)).fetchall()
-        return [self._open("messages", i, b) for i, b in reversed(rows)]
+        return [self._open("messages", self._mkey(i, c, t), b) for i, c, t, b in reversed(rows)]
 
     def last_message(self, conv: str) -> dict | None:
         h = self.history(conv, 1)
