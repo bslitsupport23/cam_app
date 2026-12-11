@@ -129,6 +129,9 @@ class Node:
         self.discovery_enabled = discovery
         self.handlers: dict = {}           # extra message types, e.g. "call.*" in Phase 2
         self._lock = threading.RLock()
+        # serialises read-modify-write of stored messages / conversations: acks from
+        # several members arrive on different connection threads at the same time
+        self._state_lock = threading.RLock()
         self._conns: dict[str, Connection] = {}
         self._connecting: set[str] = set()
         self._peers: dict[str, dict] = {}  # mobile -> {name, addr, pub, last_seen}
@@ -476,7 +479,7 @@ class Node:
             if frame.get("t") in (P.MSG, P.FILE_OFFER):
                 m = self.store.get_message(frame_id)
                 if m and m.get("status") == "queued":
-                    self._emit("message", msg=self.store.update_message(frame_id, status="sent"))
+                    self._emit("message", msg=self._mark_sent(frame_id))
         # 2) resume unfinished downloads from this peer
         for k, rec in self.store.items("xin:").items():
             if rec.get("peer") == conn.mobile and not rec.get("done"):
@@ -546,6 +549,10 @@ class Node:
 
     # ------------------------------------------------------------------ chat
     def _touch_conv(self, conv: str, msg: dict | None, incoming: bool, active: bool = False):
+        with self._state_lock:
+            self._touch_conv_locked(conv, msg, incoming, active)
+
+    def _touch_conv_locked(self, conv: str, msg: dict | None, incoming: bool, active: bool):
         c = self.store.get("conv:" + conv) or {"id": conv, "unread": 0, "last_ts": 0, "last_text": ""}
         if msg is not None:
             c["last_ts"] = max(c.get("last_ts", 0), int(msg["ts"]))
@@ -579,6 +586,10 @@ class Node:
             self._touch_conv(conv, None, False)
 
     def mark_read(self, conv: str):
+        with self._state_lock:
+            self._mark_read_locked(conv)
+
+    def _mark_read_locked(self, conv: str):
         c = self.store.get("conv:" + conv)
         if c and c.get("unread"):
             c["unread"] = 0
@@ -617,7 +628,7 @@ class Node:
         for peer in targets:
             sent = self._send_or_queue(peer, mid, frame) or sent
         if sent:
-            msg = self.store.update_message(mid, status="sent")
+            msg = self._mark_sent(mid) or msg
         self._touch_conv(conv, msg, False)
         self._emit("message", msg=msg)
         return msg
@@ -654,6 +665,18 @@ class Node:
         conn.send({"t": P.ACK, "id": m["id"]})
 
     def _on_ack(self, peer: str, a: dict):
+        with self._state_lock:
+            self._on_ack_locked(peer, a)
+
+    def _mark_sent(self, mid: str) -> dict | None:
+        """queued -> sent, unless an ack already moved it further."""
+        with self._state_lock:
+            m = self.store.get_message(mid)
+            if m and m.get("status") == "queued":
+                m = self.store.update_message(mid, status="sent")
+            return m
+
+    def _on_ack_locked(self, peer: str, a: dict):
         P.require(a, id=str)
         self.store.unqueue(peer, a["id"])
         msg = self.store.get_message(a["id"])
@@ -827,7 +850,7 @@ class Node:
         for peer in targets:
             sent = self._send_or_queue(peer, mid, offer) or sent
         if sent:
-            msg = self.store.update_message(mid, status="sent")
+            msg = self._mark_sent(mid) or msg
         self._touch_conv(conv, msg, False)
         self._emit("message", msg=msg)
         return msg
