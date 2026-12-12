@@ -56,7 +56,7 @@ MAX_HANDSHAKES = 64             # concurrent unauthenticated connections, total
 MAX_HANDSHAKES_PER_IP = 6
 MAX_CONNECTS = 16               # concurrent outgoing connection attempts
 MAX_QUEUE = 4096                # frames waiting in one connection's send queue
-MAX_MEDIA_QUEUE = 32            # live audio/video frames are dropped beyond this backlog (memory cap)
+MAX_MEDIA_BYTES = {"a": 64_000, "v": 1_500_000, "s": 3_000_000}   # queued live media per link
 MAX_WINDOWS = 4                 # file windows served at once per connection
 MAX_PEERS = 2000
 NEW_IDS_PER_IP = 3              # new (unpinned) numbers per source address per hour
@@ -113,6 +113,7 @@ class Connection:
         self._q: queue.Queue = queue.Queue()
         self._closed_lock = threading.Lock()
         self.inflight: dict[str, int] = {}     # fid -> chunk frames still queued
+        self.media_bytes = {"a": 0, "v": 0, "s": 0}   # live media waiting in the queue, per kind
         self._inflight_lock = threading.Lock()
 
     @property
@@ -124,8 +125,12 @@ class Connection:
     def send(self, msg: dict) -> bool:
         if not self.alive:
             return False
-        if msg.get("t") == P.CALL_MEDIA and self._q.qsize() >= MAX_MEDIA_QUEUE:
-            return False                       # live media: drop a frame, never the link
+        if msg.get("t") == P.CALL_MEDIA:
+            k, size = msg.get("k"), len(msg.get("d") or "")
+            with self._inflight_lock:
+                if k not in self.media_bytes or self.media_bytes[k] + size > MAX_MEDIA_BYTES[k]:
+                    return False               # live media: drop a frame, never the link
+                self.media_bytes[k] += size    # own budget per kind: files or video never starve audio
         if self._q.qsize() >= MAX_QUEUE:
             self.close()                       # peer does not read: drop it, never grow forever
             return False
@@ -150,6 +155,9 @@ class Connection:
             if msg.get("t") == P.FILE_CHUNK:      # counted while waiting in the queue only
                 with self._inflight_lock:
                     self.inflight[msg["fid"]] = self.inflight.get(msg["fid"], 1) - 1
+            elif msg.get("t") == P.CALL_MEDIA:
+                with self._inflight_lock:
+                    self.media_bytes[msg["k"]] -= len(msg.get("d") or "")
             try:
                 self.sock.sendall(P.pack_frame(self.session.seal(msg)))
                 self.last_tx = time.monotonic()
@@ -428,12 +436,15 @@ class Node:
         with self._lock:
             if a["ts"] <= self._announce_ts.get(pub, 0):
                 return                                # replayed or reordered announce
-            self._announce_ts[pub] = a["ts"]
         c = self.contact(mobile)
         if c and c.get("pub") != P.b64e(pub):
             return        # not the pinned key: ignore (only a completed handshake can raise a warning)
         if c is None and not self._allow_new_identity(ip, mobile):
             return
+        with self._lock:                              # recorded only for announces we accept
+            if a["ts"] <= self._announce_ts.get(pub, 0):
+                return
+            self._announce_ts[pub] = a["ts"]
         now = time.monotonic()
         with self._lock:
             old = self._peers.get(mobile)
@@ -581,15 +592,16 @@ class Node:
             return False
         sock.settimeout(DEAD_AFTER)
         conn.start_writer()
-        self._on_connected(conn)
         try:
+            self._on_connected(conn)           # inside the try: an error here still closes the link
             while conn.alive:
                 data = P.read_frame(sock)
                 conn.last_rx = time.monotonic()
                 msg = sess.open(data)
                 try:
                     self._dispatch(conn, msg)
-                except (P.ProtocolError, KeyError, TypeError, ValueError, OverflowError, IndexError):
+                except (P.ProtocolError, KeyError, TypeError, ValueError, OverflowError, IndexError,
+                        AttributeError, RuntimeError):
                     pass                               # one bad message: ignore it, keep the link
         except (OSError, ConnectionError, P.ProtocolError, struct.error):
             pass
@@ -782,7 +794,7 @@ class Node:
         """Contact details sent inside the encrypted channel (never in the cleartext hello,
         so a LAN sniffer cannot collect Windows login ids)."""
         login = P.clean_login(msg.get("login"))
-        with self._state_lock:
+        with self._pin_lock:          # same lock as _check_pin: one writer of contact records
             c = self.contact(conn.mobile)
             if c is None or c.get("login", "") == login:
                 return

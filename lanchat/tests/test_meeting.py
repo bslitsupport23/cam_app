@@ -144,6 +144,59 @@ class MeetingTests(unittest.TestCase):
         self.assertEqual(a.media, [])
         self.assertTrue(a.node.is_online(B))                         # bad media never drops the link
 
+    def test_invite_cannot_be_hijacked(self):
+        """Review #1: a member re-using the real meeting id must not redirect the joiners."""
+        a, b, c, g = self.setup_group()
+        self.link(b, c)
+        info = a.node.meetings.start(group_conv(g["id"]))
+        self.assertTrue(wait(lambda: self.invite(b)))
+        c.node._send_now(B, {"t": P.CALL_INVITE, "mid": info["mid"], "gid": g["id"], "title": "Team"})
+        time.sleep(0.5)
+        self.assertEqual(b.node.meetings.invites[info["mid"]].host, A)
+        b.node.meetings.join(info["mid"])
+        self.assertTrue(wait(lambda: B in a.node.meetings.current.participants))
+
+    def test_ended_meeting_cannot_be_joined(self):
+        """Review #4: the host's end reaches invited members, so nobody joins a dead meeting."""
+        a, b, c, g = self.setup_group()
+        info = a.node.meetings.start(group_conv(g["id"]))
+        self.assertTrue(wait(lambda: self.invite(b)))
+        a.node.meetings.leave()
+        self.assertTrue(wait(lambda: info["mid"] not in b.node.meetings.invites))
+        with self.assertRaises(ValueError):
+            b.node.meetings.join(info["mid"])
+        self.assertIsNone(b.node.meetings.current)
+
+    def test_removed_member_dropped_from_meeting(self):
+        """Review #5: removing someone from the group also removes them from its meeting."""
+        a, b, c, g = self.setup_group()
+        info = a.node.meetings.start(group_conv(g["id"]))
+        self.assertTrue(wait(lambda: self.invite(b) and self.invite(c)))
+        b.node.meetings.join(info["mid"])
+        c.node.meetings.join(info["mid"])
+        self.assertTrue(wait(lambda: len(a.node.meetings.current.participants) == 3))
+        a.node.remove_members(g["id"], [C])
+        time.sleep(2.3)                                  # > MEMBER_RECHECK
+        a.node.meetings.send_media("a", os.urandom(1280))
+        self.assertTrue(wait(lambda: C not in a.node.meetings.current.participants))
+        self.assertTrue(wait(lambda: c.node.meetings.current is None))
+        self.assertIsNotNone(b.node.meetings.current)
+
+    def test_media_rate_limited(self):
+        """Review #6: one participant cannot flood the others through the host."""
+        a, b, c, g = self.setup_group()
+        info = a.node.meetings.start(group_conv(g["id"]))
+        self.assertTrue(wait(lambda: self.invite(b) and self.invite(c)))
+        b.node.meetings.join(info["mid"])
+        c.node.meetings.join(info["mid"])
+        self.assertTrue(wait(lambda: len(c.node.meetings.current.participants) == 3))
+        for _ in range(200):
+            b.node.meetings.send_media("a", os.urandom(1280))
+        time.sleep(0.8)
+        got = sum(1 for src, k, _ in c.media if src == B and k == "a")
+        self.assertGreater(got, 0)
+        self.assertLessEqual(got, 2 * 30)                # at most ~30 per second
+
     def test_one_meeting_at_a_time(self):
         a, b = self.peer(A, "Asha"), self.peer(B, "Bharat")
         self.link(a, b)

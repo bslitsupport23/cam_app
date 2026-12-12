@@ -288,25 +288,32 @@ Key-value prefixes used by node.py:
 ### `core/meeting.py` (video meetings: host relays, SFU-style)
 | Function | Line | Does |
 |---|---|---|
-| `KINDS` | 40 | media kinds `a` (PCM audio), `v` (camera JPEG), `s` (screen JPEG) with max frame size |
-| `Meeting` | 48 | one meeting: id, chat, host, participants {mic, cam, screen} |
-| `MeetingManager.start` / `join` / `leave` / `decline` | 114 / 152 / 170 / 166 | user actions (one meeting at a time) |
-| `set_state` / `send_media` | 183 / 197 | my mic/cam/screen flags; send a frame (to the host, or to everyone if I am the host) |
-| `_on_call` | 230 | **security**: host accepts join/leave/state/media only from participants; a participant accepts roster/media/end only from the host's link |
-| `_on_invite` / `_on_join` | 285 / 304 | invite only from a group member; join re-checked against current membership, max 32 |
-| `_relay` | 324 | host forwards a frame with `src` = the authenticated sender (cannot be spoofed) |
-| `_on_link_closed` | 214 | participant link lost → removed from roster; host link lost → meeting ended |
+| `KINDS` / `RATE` | 54 / 55 | media kinds `a` (PCM audio), `v` (camera JPEG), `s` (screen JPEG): max frame size and max frames per second |
+| `Meeting` | 63 | one meeting: id, chat, host, participants {mic, cam, screen}, `confirmed`, cached members |
+| `_RateLimit` | 83 | per (sender, kind) frames-per-second limit, used by the host and by participants |
+| `MeetingManager.start` / `join` / `leave` / `decline` | 191 / 232 / 261 / 257 | user actions, one meeting at a time. `join` gives up after `JOIN_TIMEOUT` if no roster confirms it. A host's `leave` sends *end* to every member, including invited ones |
+| `set_state` / `send_media` | 274 / 287 | my mic/cam/screen flags; send a frame (to the host, or to every current member if I am the host) |
+| `_host_members` | 172 | host: re-reads group membership every 2 s; removed members get *end* and leave the roster |
+| `_handle` (via `_on_call`) | 324 | **security**: host accepts join/leave/state/media only from participants; a participant accepts roster/media/end only from the host's link. All errors are swallowed, so a bad frame never drops chat |
+| `_not_in_meeting` | 385 | a join for an unknown meeting gets *end*; media for a meeting we left gets *leave* (once) |
+| `_on_invite` / `_on_join` | 415 / 445 | invite only from a member, ≤ 3 per peer per minute, and **a second invite with the same id from someone else is refused** (no hijack); join re-checked against membership, max 32 |
+| `_relay` | 470 | host forwards a frame with `src` = the authenticated sender (cannot be spoofed), rate-limited |
+| `_on_link_closed` | 305 | participant link lost → removed from roster; host link lost → meeting ended |
 
-The meeting rides on the Phase 1 links: `Node.handlers["call."]`, `Node.close_hooks`, and `Connection.send` drops media (never the link) above `MAX_MEDIA_QUEUE`.
+The meeting rides on the Phase 1 links:
+- `Node.handlers["call."]` and `Node.close_hooks`
+- `Connection.send` drops media (never the link) when that link's per-kind byte budget (`MAX_MEDIA_BYTES`) is used up, so file transfers and video never starve audio, and a meeting never stalls chat.
 
 ### `ui/meeting.py`
 | Part | Does |
 |---|---|
 | `MeetingWindow` | grid of `Tile`s, big screen-share view, buttons Mute / Video / Share screen / Invite again / Leave-End |
-| `_start_audio` / `_read_mic` / `_play` | `QAudioSource` 16 kHz → 40 ms frames, sent only when speaking (`VAD_LEVEL`); per-sender jitter buffer, mixed into one `QAudioSink` |
-| `_start_camera` / `_on_cam_frame` | `QCamera` → `QVideoSink` → 320×240 JPEG at ≤10 fps |
-| `_grab_screen` | `QScreen.grabWindow` every 500 ms → JPEG (quality lowered to fit the frame limit) |
-| `MainWindow.start_meeting` / `_on_meeting` | 📹 button, Join popup (plain text), roster/ended events |
+| `_from_network` / `_on_media` | network thread → GUI thread. Video/screen keep only the newest undrawn frame per sender, so Qt's event queue cannot fill up |
+| `_start_audio` / `_mic_state` / `_read_mic` / `_play` | `QAudioSource` / `QAudioSink`, 16 kHz mono, format checked with `isFormatSupported`, errors via `error()` / `stateChanged`. 40 ms frames are sent only when speaking (`VAD_LEVEL`). Each sender has a jitter buffer (trimmed to ≤ 160 ms); frames are mixed while the sink has room |
+| `_start_camera` / `_cam_error` / `_on_cam_frame` | `QCamera` (format ≤ 640 px wide) → `QVideoSink` → 320×240 JPEG at ≤ 10 fps. Camera busy, blocked or unplugged → turned off and reported |
+| `_grab_screen` | `QScreen.grabWindow` (primary screen, **the whole screen**) every 500 ms → ≤ 1440 px JPEG |
+| `MainWindow.start_meeting` / `_on_meeting` / `_on_invite` | 📹 button. Only one Join prompt at a time, and never over the lock screen. Events are matched to the open meeting's id. Locking leaves the meeting. If the window cannot open, the meeting is left |
+
 
 ### `ui/groups.py`
 | Function | Line | Does |
@@ -367,7 +374,7 @@ The meeting rides on the Phase 1 links: `Node.handlers["call."]`, `Node.close_ho
 | 8 | No rich-text injection | `protocol.clean_name` + `Qt.PlainText` labels in `ui/` |
 | 9 | Resource limits | `node.py` constants, `Connection.send`, `_handshake`, `_on_file_req`, `_prune` |
 | 10 | Data at rest | `store.py` (AES-GCM + HMAC tags), `keystore.py` (DPAPI) |
-| 11 | Meetings: only members join; sender cannot be faked; media never stalls chat | `meeting._on_call`, `_on_join`, `_relay`, `Connection.send` (`MAX_MEDIA_QUEUE`) |
+| 11 | Meetings: only members join (re-checked); invites cannot be hijacked; sender cannot be faked by participants; media rate-limited and never stalls chat | `meeting._handle`, `_on_invite`, `_on_join`, `_host_members`, `_relay`, `_RateLimit`, `Connection.send` (`MAX_MEDIA_BYTES`) |
 
 ## 5. Reviewer checklist
 
@@ -410,3 +417,36 @@ Known and accepted (see `SECURITY_REVIEW.md` "Mitigated" and "Accepted"):
 5. `core/files.py`, `core/store.py`, `core/account.py`, `core/keystore.py`.
 6. `ui/` (look for rich text and file opening), `main.py`.
 7. `tests/test_security.py` and `tests/test_node.py`, to see the attacks that are tested.
+8. `core/meeting.py` → `ui/meeting.py` → `tests/test_meeting.py` (meetings).
+9. [TECHNOLOGY.md](TECHNOLOGY.md) for every library, protocol, Windows API and file used.
+
+## 8. Manual test checklist (office PCs, before roll-out)
+
+CI cannot test real devices or a real network. Use 3 PCs on the office LAN, at least one of them a laptop.
+
+**Login and profile**
+- [ ] First start: the name shown is the Windows display name and cannot be edited. The QR scans in Google/Microsoft Authenticator, and the recovery key is shown.
+- [ ] Restart: only the OTP is asked. A wrong OTP 5× locks for 30 s. *Lost phone…* works with the recovery key.
+
+**Discovery and chat**
+- [ ] The PCs find each other within ~10 s. The contacts show `DOMAIN\user` and no PC name.
+- [ ] Offline delivery: send to a closed app, open it, and the message arrives (✓✓).
+- [ ] Group: create, rename, remove a member; the removed member gets no more messages.
+
+**Files**
+- [ ] PDF, DOCX, XLSX, PPTX, JPG and PNG send and open. EXE, ZIP, TXT and DOCM are refused on sending.
+- [ ] An `.exe` renamed to `.pdf` is refused on sending.
+- [ ] A 1 GB PDF resumes after unplugging the network cable for 30 s.
+
+**Meetings**
+- [ ] Start from a group: the others get one Join prompt. Join from 2 PCs.
+- [ ] Audio both ways; mute works; the speaking border lights up. With laptop speakers there is echo, so use headsets.
+- [ ] Camera on/off on each PC. While Teams is using the camera, LAN Chat says the camera is busy.
+- [ ] Turn off camera/mic access in Windows privacy settings: LAN Chat reports it and does not crash.
+- [ ] Screen share: the others see it within ~1 s; a second person cannot share at the same time.
+- [ ] *Lock* during a meeting leaves the meeting. The host closing the window ends it for everybody.
+- [ ] Unplug the host's cable: the participants are told that the meeting ended.
+- [ ] 10+ participants with 3 cameras on: watch the host PC's CPU and network in Task Manager.
+
+**Firewall**
+- [ ] Rule for `LanChat.exe` only, TCP 47800 / UDP 47801, office subnets only.

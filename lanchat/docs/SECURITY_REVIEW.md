@@ -103,6 +103,51 @@ Recommendations (not done):
 - Pin GitHub Actions to commit SHAs instead of tags.
 - Sign `LanChat.exe` with a code-signing certificate; today `SHA256SUMS.txt` comes in the same artifact, so it proves integrity of the download, not origin.
 
+## v1.2 review: meetings, OTP-only login, file policy, Windows name and login id
+
+Date: 2026-12-12.
+
+**Scope:**
+- `core/meeting.py`, `ui/meeting.py`
+- the node changes (`MAX_MEDIA_BYTES`, `close_hooks`, `_on_profile`)
+- `core/files.py` allowlist, `core/sysuser.py`, `ui/login.py`, `build_lanchat.py`
+- the new tests
+
+**How it was done:** two independent adversarial reviews (core/network and UI/Qt Multimedia), then a check of each finding against the code by the author. Nothing was run locally (Python is not installed on the review PC); the tests run in CI.
+
+### Fixed
+
+| # | Sev | Finding | Fix |
+|---|---|---|---|
+| M1 | H | **Invite hijack.** A hostile group member could resend a real meeting's id as their own invite. Joiners then sent their mic, camera and screen to that member | An invite is bound to the peer that sent it. The same id from anyone else is refused. Join goes to the host that was shown (`_on_invite`). Test: `test_invite_cannot_be_hijacked` |
+| M2 | M | Invite flood: unlimited stacked modal Join prompts, also over the lock screen | ≤ 3 invites per peer per minute (`_invite_allowed`). Only one prompt at a time, none while locked; extra invites go to the status bar (`MainWindow._on_invite`) |
+| M3 | M | The participants dict was read without the lock while other threads changed it. A rare `RuntimeError` killed a reader thread and dropped the link | Copied under the lock (`_snapshot`, `info`). Meeting frames are handled in a catch-all (`_on_call`). The reader also catches `AttributeError` / `RuntimeError` per message |
+| M4 | M | A participant could get stuck in a meeting that no longer existed, which blocked new meetings | The host answers an unaccepted join with *end*. The host's *end* goes to every member, including invited ones. Join times out after 10 s without a roster. A roster without me means removed. Test: `test_ended_meeting_cannot_be_joined` |
+| M5 | M | Members removed from the group kept receiving the meeting | The host re-checks membership every 2 s; removed members get *end* (`_host_members`). Test: `test_removed_member_dropped_from_meeting` |
+| M6 | M | No per-sender media rate; the Qt event queue could grow without limit | Per (sender, kind) limits: audio 30/s, video 15/s, screen 3/s, at the host and at participants (`_RateLimit`). The UI keeps only the newest undrawn frame per sender (`_from_network`). Test: `test_media_rate_limited` |
+| M7 | M | Media drop counted every queued frame (file chunks too), so audio froze during file sends, while 32 screen frames (~45 MB) could queue | Per-link, per-kind **byte** budget for media only: audio 64 KB, video 1.5 MB, screen 3 MB (`Connection.send`, `MAX_MEDIA_BYTES`) |
+| M8 | L | A ghost participant stayed after an app restart; contact updates were lost between two locks | Media/roster for a meeting we are not in is answered with *leave* (once). `_on_profile` uses the same lock as `_check_pin` |
+| M9 | L | An error in `_on_connected` left a half-dead link; `_announce_ts` grew from announces that were refused anyway | `_on_connected` runs inside the reader's `try`; the replay timestamp is recorded only for accepted announces |
+| U1 | H | Camera/mic failures (privacy settings, device busy in Teams) were silent, so peers were told "camera on" | `error()` checked after `start()`; `QCamera.errorOccurred` and `QAudioSource.stateChanged` turn the feature off and say why |
+| U2 | M | The audio format was never checked | `isFormatSupported`; if unsupported, the device is reported and not used |
+| U3 | M | Audio delay built up, and a frame was thrown away when the sink was full | The sink is fed while it has room; jitter queues trimmed to ≤ 160 ms; `bytesFree` checked before a frame is taken |
+| U4 | M | The meeting window could be deleted inside its own `closeEvent` (PySide crash pattern) | A reference is kept until the next event-loop turn (`meeting_closed`) |
+| U5 | M | Locking left the camera and mic live behind the lock screen | `lock()` leaves the meeting first |
+| U6 | M | If the window failed to build, the app stayed "in a meeting" | The meeting is left when `MeetingWindow` raises |
+| U7 | L | Events were not matched to the current meeting | Matched by meeting id |
+| U8–U16 | L | Camera decoded at full 1080p; tile restyled 4×/s; grid re-add; bridge without parent; Quit from lock skipped leave; file-send errors swallowed; FFmpeg camera plugin maybe missing from the exe | Camera format ≤ 640 px; restyle only on change; `removeWidget` first; bridge parented with a `_live` guard; lock leaves the meeting; all send errors reported; `build_lanchat.py` adds the multimedia plugin and FFmpeg DLLs explicitly |
+
+### Accepted / remaining (documented)
+
+| # | Sev | What remains |
+|---|---|---|
+| R1 | M | **The host is a trusted relay.** It decrypts and re-encrypts every frame. It can see and hear the meeting (it is a participant) and could alter frames or attribute them to another participant. Only start or join meetings hosted by people you trust; the full design (SFrame-style keys, `PHASE2_MEETINGS.md`) would remove this |
+| R2 | M | **Screen share sends the whole primary screen**, including chat windows and notifications that pop up. Close private windows before sharing. A window or screen picker is a follow-up |
+| R3 | L | No echo cancellation: use headsets in meetings, or others hear themselves |
+| R4 | L | Legacy `.doc` / `.xls` / `.ppt` can contain macros, and any ZIP renamed to `.docx` passes the content check. Mark-of-the-Web plus Office Protected View / macro policy are the defence (IT: block macros from the Internet zone by GPO) |
+| R5 | L | The login id (`DOMAIN\user`) is reported by the peer's own PC: a modified client can claim any id. Identity is the number + key (fingerprints) |
+| R6 | L | Camera, microphone, speaker and screen capture were **not** tested on real hardware (CI has none). Hand testing on office PCs is required before roll-out (checklist in `REVIEW_GUIDE.md`) |
+
 ## Recommended for IT before roll-out
 
 1. **Restrict to office networks.** Set `LANCHAT_SUBNETS` (e.g. via GPO), or start the app with `--subnets`, listing the office subnets.
@@ -110,3 +155,9 @@ Recommendations (not done):
 3. **Verify keys.** Ask users to compare fingerprints (🔑) once with the colleagues they work with.
 4. **Lock PCs.** Keep Windows screen lock on; LAN Chat also locks itself after 10 minutes idle.
 5. **Optional follow-up:** an IT-signed staff list (number → key) to replace trust on first use.
+6. **Office macros.** Block macros in files from the Internet zone (GPO). LAN Chat marks every received file Zone 3.
+7. **Meetings.**
+   - Allow desktop apps to use the camera and microphone (Privacy settings).
+   - Recommend headsets.
+   - Use wired PCs as hosts for large meetings.
+   - Before sharing the screen, close private windows.

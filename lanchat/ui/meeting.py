@@ -11,11 +11,12 @@ from __future__ import annotations
 import array
 import collections
 import math
+import threading
 import time
 
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QImage, QPixmap
-from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox, QPushButton,
+from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton,
                                QSizePolicy, QVBoxLayout, QWidget)
 
 import warnings
@@ -42,7 +43,16 @@ VAD_HANG = 0.4                                    # keep sending this long after
 CAM_FPS = 10
 CAM_SIZE = (320, 240)
 SCREEN_EVERY_MS = 500
-SCREEN_MAX_W = 1600
+SCREEN_MAX_W = 1440
+
+
+def _device_error(obj) -> bool:
+    """True if a Qt Multimedia object (QAudioSource/QAudioSink/QCamera) reports an error."""
+    try:
+        err = obj.error()
+    except Exception:                   # noqa: BLE001
+        return False
+    return getattr(err, "value", err) not in (0, None)
 
 
 def jpeg(img: QImage, quality: int) -> bytes:
@@ -126,6 +136,9 @@ class Tile(QFrame):
         self._fit()
 
     def speaking(self, on: bool):
+        if on == getattr(self, "_speaking", None):
+            return                              # restyle only when it changes
+        self._speaking = on
         color = "#34a853" if on else "#202124"
         self.setStyleSheet(f"Tile{{background:#202124; border-radius:8px; border:2px solid {color};}}")
 
@@ -182,9 +195,14 @@ class MeetingWindow(QWidget):
         bar.addStretch()
         lay.addLayout(bar)
 
-        self.bridge = MediaBridge()
+        # network thread -> GUI thread. Video/screen: only the newest frame per sender
+        # is kept, so a fast sender can never pile up frames in Qt's event queue.
+        self._live = True
+        self._pending: dict[tuple[str, str], bytes] = {}
+        self._pending_lock = threading.Lock()
+        self.bridge = MediaBridge(self)
         self.bridge.media.connect(self._on_media, Qt.ConnectionType.QueuedConnection)
-        self.mgr.on_media = lambda src, kind, data: self.bridge.media.emit(src, kind, data)
+        self.mgr.on_media = self._from_network
 
         # audio state
         self._jitter: dict[str, collections.deque] = {}
@@ -251,12 +269,34 @@ class MeetingWindow(QWidget):
 
     def _layout_tiles(self):
         tiles = sorted(self.tiles.items(), key=lambda kv: kv[0] != self.node.me.mobile)
+        for _, t in tiles:
+            self.grid.removeWidget(t)
         cols = max(1, math.ceil(math.sqrt(len(tiles))))
         for i, (_, t) in enumerate(tiles):
             self.grid.addWidget(t, i // cols, i % cols)
 
     # ------------------------------------------------------------------ incoming media
-    def _on_media(self, src: str, kind: str, data: bytes):
+    def _from_network(self, src: str, kind: str, data: bytes):
+        """Called on a network thread: hand over to the GUI thread."""
+        if not self._live:
+            return
+        if kind == "a":
+            self.bridge.media.emit(src, kind, data)       # small, and rate-limited in core
+            return
+        with self._pending_lock:
+            fresh = (src, kind) not in self._pending
+            self._pending[(src, kind)] = data              # newer frame replaces an undrawn one
+        if fresh:
+            self.bridge.media.emit(src, kind, None)
+
+    def _on_media(self, src: str, kind: str, data):
+        if not self._live:
+            return
+        if data is None:
+            with self._pending_lock:
+                data = self._pending.pop((src, kind), None)
+            if data is None:
+                return
         if kind == "a":
             if len(data) != FRAME_BYTES or src not in self.tiles:
                 return
@@ -299,23 +339,59 @@ class MeetingWindow(QWidget):
         f.setSampleFormat(QAudioFormat.SampleFormat.Int16)
         return f
 
+    def _say(self, text: str):
+        """Non-modal notice (a modal box from a device callback could stack up)."""
+        self.share_title.setText(text)
+        self.main.statusBar().showMessage(text, 10000)
+
     def _start_audio(self):
+        """Qt reports device problems through error()/stateChanged, not exceptions,
+        so both are checked; a missing or blocked device just disables that part."""
+        fmt = self._fmt()
+        problems = []
         try:
             out_dev = QMediaDevices.defaultAudioOutput()
-            if not out_dev.isNull():
-                self._sink = QAudioSink(out_dev, self._fmt())
-                self._sink.setBufferSize(FRAME_BYTES * 8)
-                self._sink_io = self._sink.start()
-                self._play_timer.start(FRAME_MS)
+            if out_dev.isNull():
+                problems.append("no speaker")
+            elif not out_dev.isFormatSupported(fmt):
+                problems.append("the speaker does not support 16 kHz mono")
+            else:
+                sink = QAudioSink(out_dev, fmt, self)
+                sink.setBufferSize(FRAME_BYTES * 5)          # at most ~200 ms queued
+                io = sink.start()
+                if io is None or _device_error(sink):
+                    problems.append("the speaker could not be opened")
+                else:
+                    self._sink, self._sink_io = sink, io
+                    self._play_timer.start(FRAME_MS // 2)
             in_dev = QMediaDevices.defaultAudioInput()
-            if not in_dev.isNull():
-                self._src = QAudioSource(in_dev, self._fmt())
-                self._src_io = self._src.start()
-                if self._src_io is not None:
-                    self._src_io.readyRead.connect(self._read_mic)
+            if in_dev.isNull():
+                problems.append("no microphone")
+            elif not in_dev.isFormatSupported(fmt):
+                problems.append("the microphone does not support 16 kHz mono")
+            else:
+                src = QAudioSource(in_dev, fmt, self)
+                io = src.start()
+                if io is None or _device_error(src):
+                    problems.append("the microphone is blocked (Windows privacy settings?)")
+                else:
+                    self._src, self._src_io = src, io
+                    io.readyRead.connect(self._read_mic)
+                    src.stateChanged.connect(self._mic_state)
                     self.has_mic = True
         except Exception as e:          # noqa: BLE001 - no audio: meeting still works
-            self.main.statusBar().showMessage(f"Audio not available: {e}", 8000)
+            problems.append(str(e))
+        if problems:
+            self._say("Audio: " + "; ".join(problems))
+
+    def _mic_state(self, _state):
+        if self._src is not None and _device_error(self._src):
+            self.has_mic = False
+            self.mic_on = False
+            self.mic_btn.setEnabled(False)
+            self._refresh_buttons()
+            self._send_state()
+            self._say("The microphone stopped (unplugged or blocked by Windows privacy settings).")
 
     def _read_mic(self):
         if self._src_io is None:
@@ -332,38 +408,62 @@ class MeetingWindow(QWidget):
                 self.mgr.send_media("a", chunk)
 
     def _play(self):
+        """Keep the speaker fed: write mixed 40 ms frames while it has room. A late
+        timer tick is made up by writing several frames; a queue that grew during a
+        stall is trimmed so the delay never builds up."""
         if self._sink_io is None:
             return
-        ready = []
-        for src, q in list(self._jitter.items()):
-            if src not in self._playing:
-                if len(q) >= 2:                     # 80 ms jitter buffer before starting
-                    self._playing.add(src)
+        for q in self._jitter.values():
+            while len(q) > 4:                       # > 160 ms behind: skip ahead
+                q.popleft()
+        while self._sink.bytesFree() >= FRAME_BYTES:
+            ready = []
+            for src, q in list(self._jitter.items()):
+                if src not in self._playing:
+                    if len(q) >= 2:                 # 80 ms jitter buffer before starting
+                        self._playing.add(src)
+                    else:
+                        continue
+                if q:
+                    ready.append(q.popleft())
                 else:
-                    continue
-            if q:
-                ready.append(q.popleft())
-            else:
-                self._playing.discard(src)          # ran dry: buffer again
-        if not ready:
-            return
-        if self._sink.bytesFree() >= FRAME_BYTES:
+                    self._playing.discard(src)      # ran dry: buffer again
+            if not ready:
+                return
             self._sink_io.write(mix(ready))
 
     # ------------------------------------------------------------------ camera
     def _start_camera(self) -> bool:
         try:
-            self._camera = QCamera(QMediaDevices.defaultVideoInput())
-            self._session = QMediaCaptureSession()
-            self._vsink = QVideoSink()
+            dev = QMediaDevices.defaultVideoInput()
+            self._camera = QCamera(dev, self)
+            small = [f for f in dev.videoFormats() if 0 < f.resolution().width() <= 640]
+            if small:                    # don't decode 1080p only to shrink it to 320x240
+                self._camera.setCameraFormat(max(small, key=lambda f: f.resolution().width()))
+            self._session = QMediaCaptureSession(self)
+            self._vsink = QVideoSink(self)
             self._session.setCamera(self._camera)
             self._session.setVideoSink(self._vsink)
             self._vsink.videoFrameChanged.connect(self._on_cam_frame)
+            self._camera.errorOccurred.connect(self._cam_error)
             self._camera.start()
+            if _device_error(self._camera):
+                raise RuntimeError(self._camera.errorString() or "camera error")
             return True
         except Exception as e:          # noqa: BLE001
-            QMessageBox.warning(self, "Camera", f"The camera could not be started:\n{e}")
+            self._stop_camera()
+            self._say(f"The camera could not be started: {e}")
             return False
+
+    def _cam_error(self, *_args):
+        """Camera busy (e.g. in Teams), unplugged or blocked by privacy settings."""
+        text = self._camera.errorString() if self._camera is not None else ""
+        self._stop_camera()
+        if self.cam_on:
+            self.cam_on = False
+            self._refresh_buttons()
+            self._send_state()
+        self._say(f"Camera stopped: {text or 'not available'}")
 
     def _stop_camera(self):
         if self._camera is not None:
@@ -371,6 +471,9 @@ class MeetingWindow(QWidget):
                 self._camera.stop()
             except Exception:           # noqa: BLE001
                 pass
+        for obj in (self._camera, self._session, self._vsink):
+            if obj is not None:
+                obj.deleteLater()       # parented to the window: free them explicitly
         self._camera = self._session = self._vsink = None
 
     def _on_cam_frame(self, frame):
@@ -452,6 +555,9 @@ class MeetingWindow(QWidget):
         self.close()
 
     def _shutdown(self):
+        self._live = False              # late frames from network threads are dropped
+        with self._pending_lock:
+            self._pending.clear()
         self._play_timer.stop()
         self._screen_timer.stop()
         self._speak_timer.stop()

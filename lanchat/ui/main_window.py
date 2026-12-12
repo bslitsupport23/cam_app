@@ -493,7 +493,7 @@ class MainWindow(QMainWindow):
         def work():       # hashing a multi-GB file takes a while: keep the window responsive
             try:
                 node.send_file(conv, path)
-            except (ValueError, OSError) as e:
+            except Exception as e:                   # noqa: BLE001 - always tell the user
                 node._emit("status", text=f"Cannot send {Path(path).name}: {e}")
         threading.Thread(target=work, name="lc-send-file", daemon=True).start()
 
@@ -630,40 +630,63 @@ class MainWindow(QMainWindow):
 
     def _open_meeting(self, info: dict, devices: bool = True):
         from .meeting import MeetingWindow
-        self.meeting_win = MeetingWindow(self, info, devices=devices)
+        try:
+            self.meeting_win = MeetingWindow(self, info, devices=devices)
+        except Exception as e:                       # noqa: BLE001 - never stay "in a meeting"
+            self.meeting_win = None
+            self.node.meetings.leave()
+            QMessageBox.warning(self, APP_NAME, f"The meeting window could not be opened:\n{e}")
+            return
         self.meeting_win.show()
 
     def meeting_closed(self, win):
         if self.meeting_win is win:
             self.meeting_win = None
+        # keep a reference until Qt has finished closing it (deleting a widget inside its
+        # own closeEvent / clicked handler can crash PySide)
+        self._closed_meeting = win
+        QTimer.singleShot(0, lambda: setattr(self, "_closed_meeting", None))
+
+    def _meeting_matches(self, info: dict) -> bool:
+        w = self.meeting_win
+        return w is not None and w.info.get("mid") == info.get("mid")
 
     def _on_meeting(self, event: str, info: dict):
         if event == "invite":
-            if self.meeting_win is not None:
-                self.statusBar().showMessage(f"{self.node.peer_name(info['host'])} started a meeting "
-                                             f"({info['title']}) - you are already in one.", 10000)
-                return
-            QApplication.alert(self)
-            box = QMessageBox(self)
-            box.setWindowTitle("Meeting")
-            box.setTextFormat(Qt.TextFormat.PlainText)       # names come from the network
-            box.setText(f"{self.node.peer_name(info['host'])} started a meeting:\n{info['title']}\n\nJoin now?")
-            join = box.addButton("📹 Join", QMessageBox.ButtonRole.AcceptRole)
-            box.addButton("Not now", QMessageBox.ButtonRole.RejectRole)
-            box.exec()
-            if box.clickedButton() is join:
-                try:
-                    self._open_meeting(self.node.meetings.join(info["mid"]))
-                except ValueError as e:
-                    QMessageBox.warning(self, APP_NAME, str(e))
-            else:
-                self.node.meetings.decline(info["mid"])
-        elif event == "roster" and self.meeting_win is not None:
+            self._on_invite(info)
+        elif event == "roster" and self._meeting_matches(info):
             self.meeting_win.update_roster(info)
-        elif event == "ended" and self.meeting_win is not None:
+        elif event == "ended" and self._meeting_matches(info):
             if not info.get("is_host"):
                 self.statusBar().showMessage("The meeting has ended.", 8000)
             self.meeting_win.meeting_ended()
+
+    def _on_invite(self, info: dict):
+        host = self.node.peer_name(info["host"])
+        if self.meeting_win is not None or getattr(self, "_locked", False) or getattr(self, "_invite_open", False):
+            # never stack prompts (a hostile member could flood them) and never over the lock
+            self.statusBar().showMessage(f"{host} started a meeting ({info['title']}). "
+                                         "Open the chat and press 📹 Meeting to join later.", 15000)
+            return
+        QApplication.alert(self)
+        box = QMessageBox(self)
+        box.setWindowTitle("Meeting")
+        box.setTextFormat(Qt.TextFormat.PlainText)       # names come from the network
+        box.setText(f"{host} started a meeting:\n{info['title']}\n\nJoin now?")
+        join = box.addButton("📹 Join", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Not now", QMessageBox.ButtonRole.RejectRole)
+        self._invite_open = True
+        try:
+            box.exec()
+        finally:
+            self._invite_open = False
+        if box.clickedButton() is join:
+            try:
+                self._open_meeting(self.node.meetings.join(info["mid"]))
+            except ValueError as e:
+                QMessageBox.warning(self, APP_NAME, str(e))
+        else:
+            self.node.meetings.decline(info["mid"])
 
     # ------------------------------------------------------------------ idle lock
     IDLE_LOCK_MS = 10 * 60 * 1000
@@ -683,9 +706,15 @@ class MainWindow(QMainWindow):
             self.lock()
 
     def lock(self):
-        """Hide everything and ask for mobile + OTP again (the network keeps running)."""
+        """Hide everything and ask for the OTP again (the network keeps running).
+
+        A meeting is left first: camera, microphone and screen sharing must never keep
+        running behind a locked window."""
         from .login import LoginDialog
         self._locked = True
+        if self.meeting_win is not None:
+            self.meeting_win.close()                 # leaves the meeting (or ends it, if host)
+            self.statusBar().showMessage("You left the meeting because LAN Chat was locked.", 15000)
         self.centralWidget().setVisible(False)
         try:
             while True:

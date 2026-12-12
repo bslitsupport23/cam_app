@@ -6,13 +6,24 @@ Design (see docs/PHASE2_MEETINGS.md):
     linked to each other and each participant uploads its stream once
   * everything rides on the existing Phase 1 connections: LAN-only, mutually
     authenticated, ChaCha20-Poly1305 encrypted per link. The host decrypts and
-    re-encrypts when it forwards (the host is a participant of the meeting anyway)
-  * the host never trusts a participant's claim of who sent a frame: it stamps the
-    sender from the authenticated connection ("src"), and participants accept media,
-    rosters and "end" only from the host's connection
-  * only members of the group (re-checked on every join) may join
-  * live media is never queued in the offline outbox and is dropped, not buffered,
-    when a link is busy (node.MAX_MEDIA_QUEUE), so a meeting can never stall chat
+    re-encrypts when it forwards (the host is a participant of the meeting anyway,
+    and - like any relay - could alter what it forwards; see SECURITY_REVIEW.md)
+
+Security rules (each one has a test in tests/test_meeting.py):
+  * the host stamps the sender of every frame from the authenticated connection
+    ("src"); a participant's own claim is ignored
+  * participants accept media, rosters and "end" only from the host's connection
+  * an invitation is bound to the peer that sent it: a second invitation with the
+    same meeting id from somebody else is refused (no hijacking of a real invite)
+  * only current members of the group may join; membership is re-checked every
+    MEMBER_RECHECK seconds and removed members are dropped from the meeting
+  * invitations are rate-limited per peer; at most MAX_INVITES are remembered
+  * media is rate-limited per (sender, kind) at the host and at each participant,
+    never queued in the offline outbox, and dropped (never the link) when a link
+    is busy (node.MAX_MEDIA_BYTES)
+  * a join the host does not accept is answered with "end", and a participant whose
+    join is not confirmed by a roster within JOIN_TIMEOUT leaves on its own, so
+    nobody can be stuck in a meeting that does not exist
 
 Media payloads (bytes, base64 in the frame):
   "a" audio   16 kHz mono signed 16-bit PCM, 40 ms per frame (1280 bytes)
@@ -37,7 +48,11 @@ from . import protocol as P
 MAX_PARTICIPANTS = 32
 MAX_INVITES = 10                   # remembered invitations
 INVITE_TTL = 4 * 3600              # an invitation older than this is forgotten
+INVITES_PER_PEER_MIN = 3           # invitations accepted from one peer per minute
+JOIN_TIMEOUT = 10.0                # no roster with me in it by then: the join failed
+MEMBER_RECHECK = 2.0               # seconds between group-membership re-checks (host)
 KINDS = {"a": 8_000, "v": 300_000, "s": 1_400_000}   # max base64 length per frame kind
+RATE = {"a": 30, "v": 15, "s": 3}  # max frames per second per (sender, kind)
 _MID = re.compile(r"[0-9a-f]{32}")
 
 
@@ -55,11 +70,36 @@ class Meeting:
         self.joined = is_host
         self.created = time.monotonic()
         self.participants: dict[str, dict] = {}      # mobile -> {mic, cam, screen}
+        self.confirmed = is_host                     # participant: a roster with me arrived
+        self.members: set[str] = set()               # host: cached group members
+        self.members_at = 0.0
 
     def info(self) -> dict:
         return {"mid": self.mid, "conv": self.conv, "host": self.host, "title": self.title,
                 "is_host": self.is_host, "joined": self.joined,
-                "participants": {m: dict(v) for m, v in self.participants.items()}}
+                "participants": {m: dict(v) for m, v in list(self.participants.items())}}
+
+
+class _RateLimit:
+    """At most RATE[kind] frames per second per (sender, kind); one-second windows."""
+
+    def __init__(self):
+        self._win: dict[tuple[str, str], list] = {}
+        self._lock = threading.Lock()
+
+    def allow(self, src: str, kind: str) -> bool:
+        now = time.monotonic()
+        with self._lock:
+            w = self._win.get((src, kind))
+            if w is None or now - w[0] >= 1.0:
+                if len(self._win) > 4 * MAX_PARTICIPANTS * len(RATE):
+                    self._win.clear()                 # bounded: senders come and go
+                self._win[(src, kind)] = [now, 1]
+                return True
+            if w[1] >= RATE[kind]:
+                return False
+            w[1] += 1
+            return True
 
 
 class MeetingManager:
@@ -69,6 +109,9 @@ class MeetingManager:
         self._lock = threading.RLock()
         self.current: Meeting | None = None  # the meeting we are in (host or joined)
         self.invites: dict[str, Meeting] = {}
+        self._invite_times: dict[str, list] = {}   # peer -> recent invite times
+        self._left_notified: list[str] = []         # mids we already answered with "leave"
+        self._rate = _RateLimit()
         node.handlers[P.CALL_PREFIX] = self._on_call
         node.close_hooks.append(self._on_link_closed)
 
@@ -78,7 +121,7 @@ class MeetingManager:
         return self.node.me.mobile
 
     def _members(self, conv: str) -> set[str]:
-        """Who may be in a meeting of this chat (including me), re-read every time."""
+        """Who may be in a meeting of this chat (including me), read from the store."""
         from .node import is_group_conv
         if is_group_conv(conv):
             g = self.node.group(conv[2:])
@@ -87,12 +130,18 @@ class MeetingManager:
             return set(g["members"])
         return {conv, self.me}
 
+    def _snapshot(self, m: Meeting) -> dict:
+        with self._lock:
+            return {k: dict(v) for k, v in m.participants.items()}
+
     def _send(self, mobile: str, msg: dict) -> bool:
         conn = self.node._conn_for(mobile)
         return bool(conn and conn.send(msg))
 
     def _emit(self, event: str, m: Meeting | None):
-        self.node._emit("meeting", event=event, meeting=m.info() if m else None)
+        with self._lock:
+            info = m.info() if m else None
+        self.node._emit("meeting", event=event, meeting=info)
 
     def _deliver(self, src: str, kind: str, data: bytes):
         cb = self.on_media
@@ -103,12 +152,40 @@ class MeetingManager:
                 pass
 
     def _broadcast_roster(self, m: Meeting):
-        frame = {"t": P.CALL_ROSTER, "mid": m.mid, "title": m.title,
-                 "participants": {k: dict(v) for k, v in m.participants.items()}}
-        for mobile in list(m.participants):
+        parts = self._snapshot(m)
+        frame = {"t": P.CALL_ROSTER, "mid": m.mid, "title": m.title, "participants": parts}
+        for mobile in parts:
             if mobile != self.me:
                 self._send(mobile, frame)
         self._emit("roster", m)
+
+    def _end_for_me(self, m: Meeting, why: str = ""):
+        """Participant side: the meeting is over for us."""
+        with self._lock:
+            if self.current is not m:
+                return
+            self.current = None
+        if why:
+            self.node._emit("status", text=why)
+        self._emit("ended", m)
+
+    def _host_members(self, m: Meeting) -> set[str]:
+        """Host: current group members, cached for MEMBER_RECHECK seconds. Anybody who
+        was removed from the group since is dropped from the meeting."""
+        now = time.monotonic()
+        if now - m.members_at < MEMBER_RECHECK:
+            return m.members
+        members = self._members(m.conv)
+        with self._lock:
+            m.members, m.members_at = members, now
+            gone = [p for p in m.participants if p != self.me and p not in members]
+            for p in gone:
+                m.participants.pop(p, None)
+        for p in gone:
+            self._send(p, {"t": P.CALL_END, "mid": m.mid})
+        if gone:
+            self._broadcast_roster(m)
+        return members
 
     # ------------------------------------------------------------------ user actions
     def start(self, conv: str, title: str = "") -> dict:
@@ -126,28 +203,31 @@ class MeetingManager:
                 title = title or self.node.peer_name(conv)
             m = Meeting(P.new_id(), conv, self.me, P.clean_name(title) or "Meeting", True)
             m.participants[self.me] = _flags({"mic": True})
+            m.members, m.members_at = members, time.monotonic()
             self.current = m
-        invite = {"t": P.CALL_INVITE, "mid": m.mid, "title": m.title}
-        if is_group_conv(conv):
-            invite["gid"] = conv[2:]
-        reached = sum(self._send(peer, invite) for peer in members - {self.me})
+        reached = sum(self._send(peer, self._invite_frame(m)) for peer in members - {self.me})
         self._emit("started", m)
         if not reached:
             self.node._emit("status", text="Nobody from this chat is online right now; "
-                                           "they can join when they come online and you invite again.")
+                                           "use Invite again when they come online.")
         return m.info()
 
-    def invite_again(self):
-        """Host: re-send the invitation (e.g. to members who came online later)."""
+    @staticmethod
+    def _invite_frame(m: Meeting) -> dict:
         from .node import is_group_conv
-        m = self.current
-        if not m or not m.is_host:
-            return
         invite = {"t": P.CALL_INVITE, "mid": m.mid, "title": m.title}
         if is_group_conv(m.conv):
             invite["gid"] = m.conv[2:]
-        for peer in self._members(m.conv) - set(m.participants):
-            self._send(peer, invite)
+        return invite
+
+    def invite_again(self):
+        """Host: re-send the invitation (e.g. to members who came online later)."""
+        m = self.current
+        if not m or not m.is_host:
+            return
+        joined = set(self._snapshot(m))
+        for peer in self._members(m.conv) - joined:
+            self._send(peer, self._invite_frame(m))
 
     def join(self, mid: str) -> dict:
         with self._lock:
@@ -158,11 +238,21 @@ class MeetingManager:
                 raise ValueError("This meeting is no longer available.")
             m.joined = True
             self.current = m          # set first: the host's roster can arrive right after the join
-            if not self._send(m.host, {"t": P.CALL_JOIN, "mid": mid, **_flags({"mic": True})}):
-                self.current = None
-                raise ValueError("The meeting host is not reachable.")
+        if not self._send(m.host, {"t": P.CALL_JOIN, "mid": mid, **_flags({"mic": True})}):
+            with self._lock:
+                if self.current is m:
+                    self.current = None
+            raise ValueError("The meeting host is not reachable.")
+        timer = threading.Timer(JOIN_TIMEOUT, self._join_timeout, args=(m,))
+        timer.daemon = True
+        timer.start()
         self._emit("joined", m)
         return m.info()
+
+    def _join_timeout(self, m: Meeting):
+        if self.current is m and not m.confirmed:
+            self._send(m.host, {"t": P.CALL_LEAVE, "mid": m.mid})
+            self._end_for_me(m, "The meeting host did not let you in (the meeting may have ended).")
 
     def decline(self, mid: str):
         with self._lock:
@@ -174,9 +264,9 @@ class MeetingManager:
         if not m:
             return
         if m.is_host:
-            for peer in list(m.participants):
-                if peer != self.me:
-                    self._send(peer, {"t": P.CALL_END, "mid": m.mid})
+            # everybody who might hold the invitation, not only those who joined
+            for peer in (self._members(m.conv) | set(self._snapshot(m))) - {self.me}:
+                self._send(peer, {"t": P.CALL_END, "mid": m.mid})
         else:
             self._send(m.host, {"t": P.CALL_LEAVE, "mid": m.mid})
         self._emit("ended", m)
@@ -186,12 +276,11 @@ class MeetingManager:
         if not m:
             return
         flags = _flags({"mic": mic, "cam": cam, "screen": screen})
+        with self._lock:
+            m.participants[self.me] = flags
         if m.is_host:
-            with self._lock:
-                m.participants[self.me] = flags
             self._broadcast_roster(m)
         else:
-            m.participants[self.me] = flags
             self._send(m.host, {"t": P.CALL_STATE, "mid": m.mid, **flags})
             self._emit("roster", m)
 
@@ -205,8 +294,9 @@ class MeetingManager:
         frame = {"t": P.CALL_MEDIA, "mid": m.mid, "k": kind, "d": d}
         if m.is_host:
             frame["src"] = self.me
-            for peer in list(m.participants):
-                if peer != self.me:
+            members = self._host_members(m)
+            for peer in self._snapshot(m):
+                if peer != self.me and peer in members:
                     self._send(peer, frame)
         else:
             self._send(m.host, frame)
@@ -217,42 +307,48 @@ class MeetingManager:
         m = self.current
         if not m:
             return
-        if m.is_host and peer in m.participants:
+        if m.is_host:
             with self._lock:
-                m.participants.pop(peer, None)
-            self._broadcast_roster(m)
-        elif not m.is_host and peer == m.host:
-            with self._lock:
-                if self.current is m:
-                    self.current = None
-            self.node._emit("status", text="The meeting host went offline; the meeting ended.")
-            self._emit("ended", m)
+                was_in = m.participants.pop(peer, None) is not None
+            if was_in:
+                self._broadcast_roster(m)
+        elif peer == m.host:
+            self._end_for_me(m, "The meeting host went offline; the meeting ended.")
 
     def _on_call(self, node, conn, msg: dict):
+        try:
+            self._handle(conn.mobile, msg)
+        except (P.ProtocolError, KeyError, TypeError, ValueError, AttributeError, RuntimeError):
+            pass                       # a bad meeting frame must never drop the chat link
+
+    def _handle(self, peer: str, msg: dict):
         t = msg["t"]
-        P.require(msg, mid=str)
-        mid = msg["mid"]
-        if not _MID.fullmatch(mid):
+        mid = msg.get("mid")
+        if not isinstance(mid, str) or not _MID.fullmatch(mid):
             return
-        peer = conn.mobile
         if t == P.CALL_INVITE:
             self._on_invite(peer, msg)
             return
         m = self.current
         if not m or m.mid != mid:
+            self._not_in_meeting(peer, t, mid)
             return
         if m.is_host:
             if t == P.CALL_JOIN:
                 self._on_join(m, peer, msg)
-            elif peer not in m.participants:
                 return
-            elif t == P.CALL_LEAVE:
+            with self._lock:
+                inside = peer in m.participants
+            if not inside:
+                return
+            if t == P.CALL_LEAVE:
                 with self._lock:
                     m.participants.pop(peer, None)
                 self._broadcast_roster(m)
             elif t == P.CALL_STATE:
                 with self._lock:
-                    m.participants[peer] = _flags(msg)
+                    if peer in m.participants:
+                        m.participants[peer] = _flags(msg)
                 self._broadcast_roster(m)
             elif t == P.CALL_MEDIA:
                 self._relay(m, peer, msg)
@@ -264,24 +360,57 @@ class MeetingManager:
             parts = msg.get("participants")
             if not isinstance(parts, dict) or len(parts) > MAX_PARTICIPANTS:
                 return
-            clean = {k: _flags(v) for k, v in parts.items()
-                     if otp.is_wire_mobile(k) and isinstance(v, dict)}
             allowed = self._members(m.conv)
+            clean = {k: _flags(v) for k, v in parts.items()
+                     if otp.is_wire_mobile(k) and isinstance(v, dict) and k in allowed}
+            if self.me not in clean:
+                self._end_for_me(m, "You were removed from the meeting.")
+                return
             with self._lock:
-                m.participants = {k: v for k, v in clean.items() if k in allowed}
+                m.participants = clean
+                m.confirmed = True
             self._emit("roster", m)
         elif t == P.CALL_MEDIA:
             src = msg.get("src")
-            if not isinstance(src, str) or src not in m.participants or src == self.me:
+            with self._lock:
+                ok = isinstance(src, str) and src in m.participants and src != self.me
+            if not ok or msg.get("k") not in KINDS or not self._rate.allow(src, msg["k"]):
                 return
             data = self._payload(msg)
             if data is not None:
                 self._deliver(src, msg["k"], data)
         elif t == P.CALL_END:
+            self._end_for_me(m)
+
+    def _not_in_meeting(self, peer: str, t: str, mid: str):
+        """A frame for a meeting we are not in."""
+        if t == P.CALL_JOIN:
+            self._send(peer, {"t": P.CALL_END, "mid": mid})   # don't leave the joiner hanging
+        elif t == P.CALL_END:
             with self._lock:
-                if self.current is m:
-                    self.current = None
-            self._emit("ended", m)
+                inv = self.invites.get(mid)
+                if inv and inv.host == peer:
+                    del self.invites[mid]                     # meeting over before we joined
+        elif t in (P.CALL_MEDIA, P.CALL_ROSTER):
+            # e.g. we restarted and the host still thinks we are in: tell it once
+            with self._lock:
+                if mid in self._left_notified:
+                    return
+                self._left_notified = (self._left_notified + [mid])[-20:]
+            self._send(peer, {"t": P.CALL_LEAVE, "mid": mid})
+
+    def _invite_allowed(self, peer: str) -> bool:
+        now = time.monotonic()
+        with self._lock:
+            times = [x for x in self._invite_times.get(peer, []) if now - x < 60]
+            if len(times) >= INVITES_PER_PEER_MIN:
+                self._invite_times[peer] = times
+                return False
+            times.append(now)
+            self._invite_times[peer] = times
+            if len(self._invite_times) > 500:
+                self._invite_times = {peer: times}
+            return True
 
     def _on_invite(self, peer: str, msg: dict):
         from .node import group_conv
@@ -290,26 +419,42 @@ class MeetingManager:
         members = self._members(conv)
         if peer not in members or self.me not in members:
             return                                        # only a member may invite us
-        m = Meeting(msg["mid"], conv, peer, P.clean_name(msg.get("title")) or "Meeting", False)
+        mid = msg["mid"]
+        with self._lock:
+            cur = self.current
+            if cur and cur.mid == mid:
+                return
+            old = self.invites.get(mid)
+            if old is not None:
+                if old.host != peer:
+                    return                # same meeting id from someone else: hijack attempt
+                old.created = time.monotonic()
+                return                    # "invite again" for an invite we still hold
+        if not self._invite_allowed(peer):
+            return
+        m = Meeting(mid, conv, peer, P.clean_name(msg.get("title")) or "Meeting", False)
         now = time.monotonic()
         with self._lock:
-            if self.current and self.current.mid == m.mid:
-                return
             for k in [k for k, v in self.invites.items() if now - v.created > INVITE_TTL]:
                 del self.invites[k]
             while len(self.invites) >= MAX_INVITES:
                 self.invites.pop(next(iter(self.invites)))
-            self.invites[m.mid] = m
+            self.invites[mid] = m
         self._emit("invite", m)
 
     def _on_join(self, m: Meeting, peer: str, msg: dict):
         if peer not in self._members(m.conv):
-            return                                        # not (or no longer) a member
+            self._send(peer, {"t": P.CALL_END, "mid": m.mid})   # not (or no longer) a member
+            return
         with self._lock:
             if peer not in m.participants and len(m.participants) >= MAX_PARTICIPANTS:
-                self._send(peer, {"t": P.CALL_END, "mid": m.mid})
-                return
-            m.participants[peer] = _flags(msg)
+                full = True
+            else:
+                full = False
+                m.participants[peer] = _flags(msg)
+        if full:
+            self._send(peer, {"t": P.CALL_END, "mid": m.mid})
+            return
         self._broadcast_roster(m)
 
     @staticmethod
@@ -323,11 +468,17 @@ class MeetingManager:
             return None
 
     def _relay(self, m: Meeting, src: str, msg: dict):
+        k = msg.get("k")
+        if k not in KINDS or not self._rate.allow(src, k):
+            return                                       # flood from one participant: dropped
+        members = self._host_members(m)
+        if src not in members:
+            return
         data = self._payload(msg)
         if data is None:
             return
-        self._deliver(src, msg["k"], data)
-        frame = {"t": P.CALL_MEDIA, "mid": m.mid, "k": msg["k"], "d": msg["d"], "src": src}
-        for peer in list(m.participants):
-            if peer not in (self.me, src):
+        self._deliver(src, k, data)
+        frame = {"t": P.CALL_MEDIA, "mid": m.mid, "k": k, "d": msg["d"], "src": src}
+        for peer in self._snapshot(m):
+            if peer not in (self.me, src) and peer in members:
                 self._send(peer, frame)
