@@ -14,7 +14,8 @@ A small offline office suite in one file. It has Word, Excel and PowerPoint, and
 
 * **Only the app's own code can run.** The CSP is pinned to the SHA-256 hash of the app's script. The browser refuses any other script, inline event handler or `javascript:` link, even if one gets into a document.
 * **Allowlist sanitizer.** All HTML that comes from a file or from pasting is reduced to basic formatting tags and attributes. Font names and colours read from files are checked before they are used. A booby-trapped .docx/.pptx (script in font names, colours and text) was tested, and nothing executed.
-* **Macros never run.** `.xlsm` macros are ignored, and only cell values and formulas are read.
+* **Macros never run.** `.xlsm` macros are ignored, and only cell values and formulas are read. Saving always writes a macro-free `.xlsx`.
+* **The exe only uses a system-wide Edge** (under Program Files), never a per-user copy that another program could have replaced.
 * **Files stay local.** Nothing is uploaded. **Save** only writes to the file you opened, and only when you click it.
 * Developers: after editing the `<script>` in `OfficeLite.html`, run `update-csp-hash.ps1`. Otherwise the browser will (correctly) refuse to run the changed code.
 
@@ -29,7 +30,7 @@ Double-click **`Open Office Lite.bat`**. It opens in its own Edge window. You ca
 | App | Open | Save | Basic operations |
 |---|---|---|---|
 | **Word** | .docx, .txt | .docx, .txt, .html, PDF (print) | Bold, italic, underline, strikethrough, font, size, colour, highlight, Heading 1–3, alignment, bullets, numbering, indent, tables, pictures, links, find & replace, word count, zoom, print |
-| **Excel** | .xlsx, .xlsm, .csv | .xlsx, .csv, PDF (print) | Formulas (`SUM AVERAGE MIN MAX COUNT COUNTA IF IFERROR AND OR ROUND SUMIF COUNTIF AVERAGEIF VLOOKUP HLOOKUP CONCAT LEN LEFT RIGHT MID UPPER LOWER TRIM TODAY NOW MOD ABS SQRT POWER MEDIAN PRODUCT`…), cross-sheet references (`Sheet2!A1`), bold/italic/underline, colours, fill, alignment, number formats (₹ currency, %, date), AutoSum, insert/delete rows and columns (formulas adjust), sort, copy/cut/paste (formulas shift), Ctrl+D fill down, multiple sheets (double-click a tab to rename, right-click to delete), column resize (double-click the header edge to auto-fit), find & replace, status-bar Sum/Average/Count |
+| **Excel** | .xlsx, .xlsm, .csv | .xlsx, .csv, PDF (print) | Formulas (`SUM AVERAGE MIN MAX COUNT COUNTA IF IFERROR AND OR ROUND SUMIF COUNTIF AVERAGEIF VLOOKUP HLOOKUP CONCAT LEN LEFT RIGHT MID UPPER LOWER TRIM TODAY NOW MOD ABS SQRT POWER MEDIAN PRODUCT`…), cross-sheet references (`Sheet2!A1`), bold/italic/underline, colours, fill, alignment, number formats (₹ / $ / € / £ currency, %, date, time, date & time), AutoSum, insert/delete rows and columns (formulas adjust), sort, copy/cut/paste (formulas shift), Ctrl+D fill down, multiple sheets (double-click a tab to rename, right-click to delete), column resize (double-click the header edge to auto-fit), find & replace, status-bar Sum/Average/Count |
 | **PowerPoint** | .pptx | .pptx, PDF (print) | New slide (4 layouts), duplicate/delete/reorder slides, text boxes, rectangles, ellipses, pictures, drag to move, corner handle to resize, text formatting, shape fill, slide background, bring to front / send to back, slideshow (F5, arrow keys, Esc) |
 
 Shortcuts: **Ctrl+S** save, **Ctrl+Shift+S** save as, **Ctrl+O** open, **Ctrl+Z / Ctrl+Y** undo/redo, **Ctrl+P** print. You can also drag and drop a file onto the window to open it.
@@ -39,6 +40,11 @@ Shortcuts: **Ctrl+S** save, **Ctrl+Shift+S** save as, **Ctrl+O** open, **Ctrl+Z 
 * It's a "basic operations" editor. Complex layouts (text wrapping around pictures, headers and footers, charts, SmartArt, animations, pivot tables, macros) are not shown, and they are dropped if you re-save the file.
 * The old binary formats (`.doc`, `.xls`, `.ppt`) are not supported. Save them as `.docx`/`.xlsx`/`.pptx` in Office first.
 * In Edge/Chrome, **Save** writes straight back to the file you opened. In other browsers it downloads a copy.
+* Excel: the grid shows up to 3,000 rows × 60 columns (more data is kept and saved), and files with more than 500,000 filled cells are refused. Merged cells, borders and defined names are not kept.
+* For safety, formulas that could reach the internet or start programs when the file is opened in Excel (`WEBSERVICE`, `HYPERLINK`, DDE links, links to other workbooks…) are saved as plain text. You get a message when this happens.
+* Hyperlinks are kept as text and never opened. Password-protected Office files cannot be opened.
+
+The full technical documentation, security model and list of every review finding are in [docs/REVIEW-GUIDE.md](docs/REVIEW-GUIDE.md).
 
 ## Tested
 

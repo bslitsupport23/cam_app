@@ -10,8 +10,9 @@ on:
       - '.github/workflows/office-lite.yml'
   workflow_dispatch:
 
+# Least privilege: the build job can only read the repo. Only the release job (tags only) may write.
 permissions:
-  contents: write   # needed only to attach the exe to a tagged release
+  contents: read
 
 jobs:
   build:
@@ -19,8 +20,11 @@ jobs:
     timeout-minutes: 15
 
     steps:
+      # Actions are pinned to full commit SHAs (a moved tag cannot change what runs here).
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
       - name: Build OfficeLite.exe (safety checks + compile, no downloads)
         shell: powershell
@@ -40,13 +44,13 @@ jobs:
             $p = Start-Process $edge -ArgumentList "--headless=new","--disable-gpu","--user-data-dir=$env:RUNNER_TEMP\prof-$tag","--enable-logging=stderr","--log-level=0","--virtual-time-budget=3000","--dump-dom",$url -RedirectStandardError $log -RedirectStandardOutput "$log.out" -PassThru -Wait
             return (Select-String -Path $log -Pattern 'violates the following Content Security Policy directive' -Quiet)
           }
+          if (-not (Test-Page $bad 'bad')) { throw 'Could not confirm that a tampered copy is blocked by the CSP' }
+          'Tampered copy correctly blocked'
           if (Test-Page $page 'good') { throw 'The shipped page is blocked by its own CSP' }
-          if (-not (Test-Page $bad 'bad')) { Write-Warning 'Could not confirm the tampered-copy block on this runner (log format may differ)' } else { 'Tampered copy correctly blocked' }
           'Shipped page runs under its CSP'
 
       - name: Upload artifact
-        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: OfficeLite-${{ github.run_number }}
           path: |
@@ -55,12 +59,25 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish GitHub Release (tags only)
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v3
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write   # only this job, only for tags: attach the exe to the release
+    steps:
+      - name: Download the exe built above
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: OfficeLite-${{ github.run_number }}
+          path: dist
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           name: Office Lite ${{ github.ref_name }}
           files: |
-            office-suite/dist/OfficeLite.exe
-            office-suite/dist/SHA256SUMS.txt
+            dist/OfficeLite.exe
+            dist/SHA256SUMS.txt
           generate_release_notes: true

@@ -92,23 +92,33 @@ static class OfficeLiteLauncher
         return true;
     }
 
+    // Only a system-wide Edge is trusted: Program Files is writable by administrators only, so a normal
+    // user (or malware running as that user) cannot swap in a fake msedge.exe. Per-user installs
+    // (%LOCALAPPDATA%) and the per-user registry (HKCU) are deliberately NOT used.
     static string FindEdge()
     {
+        string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         string[] candidates = new string[] {
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Microsoft\Edge\Application\msedge.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\Edge\Application\msedge.exe"),
+            Path.Combine(pf86, @"Microsoft\Edge\Application\msedge.exe"),
+            Path.Combine(pf, @"Microsoft\Edge\Application\msedge.exe"),
         };
         foreach (string c in candidates) if (File.Exists(c)) return c;
-        foreach (RegistryKey root in new RegistryKey[] { Registry.LocalMachine, Registry.CurrentUser })
+        using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe"))
         {
-            using (RegistryKey k = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe"))
+            if (k != null)
             {
-                if (k == null) continue;
-                string p = k.GetValue("") as string;
-                if (!string.IsNullOrEmpty(p) && File.Exists(p.Trim('"'))) return p.Trim('"');
+                string p = (k.GetValue("") as string ?? "").Trim('"');
+                if (p.Length > 0 && File.Exists(p) && (UnderDir(p, pf86) || UnderDir(p, pf))) return p;
             }
         }
         return null;
+    }
+
+    static bool UnderDir(string file, string dir)
+    {
+        if (string.IsNullOrEmpty(dir)) return false;
+        string f = Path.GetFullPath(file), d = Path.GetFullPath(dir).TrimEnd('\\') + "\\";
+        return f.StartsWith(d, StringComparison.OrdinalIgnoreCase);
     }
 }
