@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- 100% offline lock: the browser itself refuses ANY network request from this page
+     (no scripts, styles, fonts, images, frames or connections from outside). Images only from data:/blob:. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
 <title>Office Lite</title>
 <style>
 :root{--accent:#2b579a;--bg:#f3f2f1;--line:#d6d6d6;--text:#252423}
@@ -604,7 +608,14 @@ Mods.word = {
       e.preventDefault();
       const d = new DOMParser().parseFromString(html, 'text/html');
       d.querySelectorAll('script,style,meta,link,title,xml').forEach(x => x.remove());
-      d.querySelectorAll('*').forEach(x => { x.removeAttribute('class'); x.removeAttribute('id'); [...x.attributes].forEach(a => { if (a.name.startsWith('on')) x.removeAttribute(a.name); }); });
+      d.querySelectorAll('iframe,object,embed,video,audio,source,picture,form,input,svg').forEach(x => x.remove());
+      d.querySelectorAll('*').forEach(x => {
+        x.removeAttribute('class'); x.removeAttribute('id'); x.removeAttribute('srcset');
+        [...x.attributes].forEach(a => { if (a.name.startsWith('on')) x.removeAttribute(a.name); });
+        if (x.style && /url\(/i.test(x.getAttribute('style') || '')) x.removeAttribute('style');
+      });
+      // offline: drop pictures that point to the internet (only embedded data: pictures are kept)
+      d.querySelectorAll('img').forEach(img => { if (!/^data:/i.test(img.getAttribute('src') || '')) img.remove(); });
       exec('insertHTML', d.body.innerHTML);
     });
     this.status(); ed.focus();
@@ -2190,6 +2201,10 @@ window.addEventListener('drop', e => {
   e.preventDefault(); openFile(f, null);
 });
 // expose for automated tests
+// offline: links inside documents are kept as text but never opened from this app
+document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('a[href]'); if (a && !a.hasAttribute('download')) { e.preventDefault(); toast('Links are not opened (offline mode): ' + a.getAttribute('href')); } }, true);
+document.addEventListener('auxclick', e => { if (e.target.closest && e.target.closest('a[href]')) e.preventDefault(); }, true);
+window.open = () => null;
 window.OfficeLite = { unzip, zip, importDocx, buildDocx, importXlsx, buildXlsx, importPptx, buildPptx, evalFormula, Mods, App, openFile, newDoc, parseCSV };
 </script>
 </body>

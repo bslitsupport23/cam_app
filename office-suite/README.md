@@ -2,6 +2,14 @@
 
 A small offline office suite in one file. It has Word, Excel and PowerPoint, and it opens and saves real `.docx`, `.xlsx` and `.pptx` files. You don't install anything, it needs no internet, and it uses no outside libraries.
 
+## 100% offline
+
+* **No libraries, no CDN, no fonts from the web.** All the code is inside `OfficeLite.html`, including the zip and Office-file handling.
+* **The browser enforces it.** A strict Content-Security-Policy (`default-src 'none'`, `connect-src 'none'`, images only from `data:`/`blob:`) makes the page unable to load or send anything over the network, even if a document tries to.
+* **Content is cleaned.** Online pictures in pasted web content are removed. Linked (online) pictures inside documents are ignored. Links in documents are kept as text but are never opened.
+* **The launcher locks Edge too.** `Open Office Lite.bat` runs a separate Edge profile with all traffic sent to a dead proxy (`127.0.0.1:9`), and sync, updates, telemetry and extensions turned off.
+* The `http://schemas.openxmlformats.org/...` strings in the code are fixed XML namespace names that every Office file must contain. They are labels, not addresses that get contacted.
+
 ## Start
 
 Double-click **`Open Office Lite.bat`**. It opens in its own Edge window. You can also double-click `OfficeLite.html` to open it in any modern browser.
