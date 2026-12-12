@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- 100% offline lock: the browser itself refuses ANY network request from this page
      (no scripts, styles, fonts, images, frames or connections from outside). Images only from data:/blob:. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-us97tbiZhDVt1Zq5f8+bladiihcWd2xL8AKZzhsCQhY='; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-JgOB02fvwIcWChW9d0Al5RLnR6Lr6mGJJwcLUSaEqkk='; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="x-dns-prefetch-control" content="off">
 <title>Office Lite</title>
@@ -27,7 +27,7 @@ button,select,input{font:inherit}
 .tile{width:190px;background:#fff;border:1px solid var(--line);border-radius:8px;cursor:pointer;overflow:hidden;text-align:left;padding:0}
 .tile:hover{border-color:#888;box-shadow:0 4px 14px rgba(0,0,0,.08)}
 .tile .pic{height:118px;display:grid;place-items:center;font-size:46px;font-weight:700;color:#fff}
-.tile .cap{padding:10px 12px;font-size:13px;font-weight:600}
+.tile .cap{display:block;padding:10px 12px;font-size:13px;font-weight:600}
 .tile .cap small{display:block;color:#666;margin-top:2px;font-weight:400}
 .drop-hint{margin-top:24px;border:2px dashed #bbb;border-radius:10px;padding:26px;text-align:center;color:#666;background:#fafafa}
 body.dragging .drop-hint{border-color:#2b579a;background:#eef4fb}
@@ -65,7 +65,7 @@ body.dragging .drop-hint{border-color:#2b579a;background:#eef4fb}
 .modal .row{display:flex;gap:8px;align-items:center;margin:8px 0}
 .modal .row label{width:100px;font-size:13px}
 .modal input[type=text],.modal input[type=number],.modal select{flex:1;padding:5px 8px;border:1px solid #bbb;border-radius:4px}
-.modal .opt{display:block;padding:7px 10px;border:1px solid #ddd;border-radius:5px;margin:6px 0;cursor:pointer;font-size:14px}
+.modal .opt{display:block;width:100%;text-align:left;background:#fff;font:inherit;color:inherit;padding:7px 10px;border:1px solid #ddd;border-radius:5px;margin:6px 0;cursor:pointer;font-size:14px}
 .modal .opt:hover{background:#f3f6fb;border-color:#9bb6dd}
 .modal .btns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 .modal .btns button{padding:6px 14px;border-radius:4px;border:1px solid #bbb;background:#f5f5f5;cursor:pointer}
@@ -87,7 +87,7 @@ body.dragging .drop-hint{border-color:#2b579a;background:#eef4fb}
 .x-wrap{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0}
 .x-fbar{display:flex;align-items:center;gap:6px;padding:4px 8px;background:#fff;border-bottom:1px solid var(--line)}
 .x-fbar .nm{width:84px;text-align:center;border:1px solid #ccc;padding:3px;font-size:13px}
-.x-fbar .fx{color:#777;font-style:italic;padding:0 6px;font-family:Georgia,serif}
+.x-fbar .fx{color:#5f5f5f;font-style:italic;padding:0 6px;font-family:Georgia,serif}
 .x-fbar input.fin{flex:1;border:1px solid #ccc;padding:4px 6px;font-family:Consolas,monospace;font-size:13px}
 .x-grid{flex:1;overflow:auto;background:#fff;position:relative;outline:none}
 table.x{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:14px;font-family:Calibri,Carlito,"Segoe UI",sans-serif}
@@ -125,12 +125,25 @@ table.x td input.ced{width:100%;height:100%;border:0;outline:none;font:inherit;p
 .p-stage .el.editing{cursor:text}
 .p-stage .el:hover{outline:1px dashed #999}
 .p-stage .el.sel{outline:1.5px solid #b7472a}
-.p-stage .el.text .ct:empty::before{content:attr(data-ph);color:#999}
+.p-stage .el.text .ct:empty::before{content:attr(data-ph);color:#767676}
 .el .rs{display:none;position:absolute;right:-7px;bottom:-7px;width:13px;height:13px;background:#fff;border:1.5px solid #b7472a;cursor:nwse-resize;z-index:5}
 .p-stage .el.sel .rs{display:block}
 .present{position:fixed;inset:0;background:#000;z-index:1800;overflow:hidden;cursor:none}
 .present .slide{position:absolute;left:0;top:0;transform-origin:0 0}
 .present .count{position:fixed;bottom:10px;right:18px;color:#777;font-size:13px}
+/* ---------- accessibility (WCAG 2.1 AA): visible focus, readable contrast, reduced motion ---------- */
+:focus-visible{outline:2px solid #1a1a1a;outline-offset:2px}
+.titlebar :focus-visible{outline-color:#fff}
+.tile:focus-visible{outline:3px solid #1a1a1a}
+.p-thumb:focus-visible{outline:none}.p-thumb:focus-visible .box{outline:3px solid #1a1a1a}
+.p-stage .el:focus-visible{outline:2px solid #1a1a1a}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.muted{color:#595959}
+.home-opts{margin-left:auto;display:flex;gap:8px;align-items:center;font-size:13px;flex-wrap:wrap}
+.home-opts select{padding:4px 6px;border:1px solid #8a8a8a;border-radius:4px;background:#fff}
+.home-foot{margin-top:28px;font-size:12.5px;color:#595959;line-height:1.7;max-width:900px}
+.home-foot b{color:#333}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 /* ---------- print ---------- */
 @media screen{#printRoot{display:none}}
 @media print{
@@ -147,41 +160,53 @@ table.x td input.ced{width:100%;height:100%;border:0;outline:none;font:inherit;p
 
 <!-- ================= HOME ================= -->
 <div id="home">
-  <div class="home-head"><div class="logo">O</div><h1>Office Lite</h1><span>Word · Excel · PowerPoint. Works offline, no install needed.</span></div>
-  <div class="home-body">
+  <header class="home-head"><div class="logo" aria-hidden="true">O</div><h1>Office Lite</h1><span>Word · Excel · PowerPoint. Works offline, no install needed.</span>
+    <div class="home-opts">
+      <label for="langSel">Language</label><select id="langSel"><option value="en">English</option><option value="hi" lang="hi">हिन्दी</option></select>
+      <label for="fmtSel">Default format</label><select id="fmtSel"><option value="odf">OpenDocument (.odt .ods .odp)</option><option value="ooxml">Microsoft Office (.docx .xlsx .pptx)</option></select>
+    </div>
+  </header>
+  <main class="home-body">
     <h2>Create new</h2>
     <div class="tiles">
-      <button class="tile" data-new="word"><div class="pic" style="background:#2b579a">W</div><div class="cap">Blank document<small>Word (.docx)</small></div></button>
-      <button class="tile" data-new="excel"><div class="pic" style="background:#217346">X</div><div class="cap">Blank workbook<small>Excel (.xlsx)</small></div></button>
-      <button class="tile" data-new="ppt"><div class="pic" style="background:#b7472a">P</div><div class="cap">Blank presentation<small>PowerPoint (.pptx)</small></div></button>
-      <button class="tile" id="openBtn"><div class="pic" style="background:#605e5c">📂</div><div class="cap">Open file<small>.docx .xlsx .pptx .csv .txt</small></div></button>
+      <button class="tile" data-new="word"><span class="pic" aria-hidden="true" style="background:#2b579a">W</span><span class="cap">Blank document<small data-fmtlabel="word">Word</small></span></button>
+      <button class="tile" data-new="excel"><span class="pic" aria-hidden="true" style="background:#217346">X</span><span class="cap">Blank workbook<small data-fmtlabel="excel">Excel</small></span></button>
+      <button class="tile" data-new="ppt"><span class="pic" aria-hidden="true" style="background:#b7472a">P</span><span class="cap">Blank presentation<small data-fmtlabel="ppt">PowerPoint</small></span></button>
+      <button class="tile" id="openBtn"><span class="pic" aria-hidden="true" style="background:#605e5c">📂</span><span class="cap">Open file<small>.odt .ods .odp .docx .xlsx .pptx .csv .txt</small></span></button>
     </div>
-    <div class="drop-hint">Or drag and drop a Word, Excel, PowerPoint, CSV or text file anywhere on this window.</div>
+    <div class="drop-hint">Or drag and drop a document, spreadsheet, presentation, CSV or text file anywhere on this window.</div>
     <h2>Recent (this session)</h2>
-    <div class="recent" id="recent"><div style="color:#888">Nothing opened yet</div></div>
-  </div>
+    <div class="recent" id="recent"><div class="muted">Nothing opened yet</div></div>
+    <footer class="home-foot">
+      <div><b>Privacy:</b> Office Lite works only on this computer. It has no internet connection, collects no personal data, and sends nothing anywhere.</div>
+      <div><b>Keyboard:</b> Tab moves between controls. Ctrl+O open, Ctrl+S save, Ctrl+Z undo, F5 slideshow. In PowerPoint, Tab selects the next object and Enter edits it.</div>
+      <div id="verLine">Version</div>
+    </footer>
+  </main>
 </div>
 
 <!-- ================= APP SHELL ================= -->
 <div id="app" hidden>
-  <div class="titlebar">
+  <header class="titlebar">
     <button id="homeBtn" title="Home">⌂ Home</button>
     <span class="appname" id="appName">Word</span>
-    <input class="fname" id="fname" spellcheck="false" title="File name">
-    <span class="dirty" id="dirty"></span>
+    <input class="fname" id="fname" spellcheck="false" title="File name" aria-label="File name">
+    <span class="dirty" id="dirty" aria-live="polite"></span>
     <span class="sp"></span>
+    <button id="langBtn" title="हिन्दी / English" lang="hi">अ/A</button>
     <button id="openBtn2">Open</button>
     <button id="saveBtn" title="Ctrl+S">💾 Save</button>
     <button id="saveAsBtn">Save as / Export</button>
-  </div>
-  <div class="ribbon" id="ribbon"></div>
-  <div class="workspace" id="ws"></div>
-  <div class="statusbar" id="status"></div>
+  </header>
+  <div class="ribbon" id="ribbon" role="toolbar" aria-label="Ribbon"></div>
+  <main class="workspace" id="ws"></main>
+  <div class="statusbar" id="status" role="status"></div>
 </div>
 
-<input type="file" id="fileIn" hidden accept=".docx,.xlsx,.xlsm,.pptx,.csv,.txt">
+<input type="file" id="fileIn" hidden accept=".odt,.ods,.odp,.docx,.xlsx,.xlsm,.pptx,.csv,.txt">
 <input type="file" id="imgIn" hidden accept="image/*">
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="sr-only" id="srLive" aria-live="polite"></div>
 <div id="printRoot"></div>
 
 <script>
@@ -437,19 +462,25 @@ function flowParas(root, pxToPt, baseFmt = {}, baseAlign = null) {
    ===================================================================== */
 const COLORS = { word: '#2b579a', excel: '#217346', ppt: '#b7472a' };
 const NAMES = { word: 'Word', excel: 'Excel', ppt: 'PowerPoint' };
-const NATIVE = { word: 'docx', excel: 'xlsx', ppt: 'pptx' };
+const OOXML = { word: 'docx', excel: 'xlsx', ppt: 'pptx' }, ODFX = { word: 'odt', excel: 'ods', ppt: 'odp' };
+/** the app's own (full-fidelity) formats per mode: Microsoft Office and OpenDocument */
+const OWN = { word: ['docx', 'odt'], excel: ['xlsx', 'ods'], ppt: ['pptx', 'odp'] };
+/** default format for new files: 'odf' (OpenDocument, the Government of India open standard) or 'ooxml' (Microsoft Office) */
+const prefFormat = () => { try { return localStorage.getItem('ol-format') === 'ooxml' ? 'ooxml' : 'odf'; } catch (e) { return 'odf'; } };
+const NATIVE = new Proxy({}, { get: (_, mode) => (prefFormat() === 'odf' ? ODFX : OOXML)[mode] });
 const FORMATS = {
-  word: [['docx', 'Word document (.docx)'], ['txt', 'Plain text (.txt)'], ['html', 'Web page (.html)'], ['pdf', 'PDF / Print']],
-  excel: [['xlsx', 'Excel workbook (.xlsx)'], ['csv', 'CSV, current sheet (.csv)'], ['pdf', 'PDF / Print']],
-  ppt: [['pptx', 'PowerPoint presentation (.pptx)'], ['pdf', 'PDF / Print (one slide per page)']],
+  word: [['odt', 'OpenDocument text (.odt)'], ['docx', 'Word document (.docx)'], ['txt', 'Plain text (.txt)'], ['html', 'Web page (.html)'], ['pdf', 'PDF / Print']],
+  excel: [['ods', 'OpenDocument spreadsheet (.ods)'], ['xlsx', 'Excel workbook (.xlsx)'], ['csv', 'CSV, current sheet (.csv)'], ['pdf', 'PDF / Print']],
+  ppt: [['odp', 'OpenDocument presentation (.odp)'], ['pptx', 'PowerPoint presentation (.pptx)'], ['pdf', 'PDF / Print (one slide per page)']],
 };
 const MIME = {
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  odt: 'application/vnd.oasis.opendocument.text', ods: 'application/vnd.oasis.opendocument.spreadsheet', odp: 'application/vnd.oasis.opendocument.presentation',
   txt: 'text/plain', csv: 'text/csv', html: 'text/html',
 };
-const App = { mode: null, handle: null, handleExt: null, dirty: false };
+const App = { mode: null, handle: null, handleExt: null, dirty: false, fmt: null };
 const Mods = {};
 const recent = [];
 
@@ -467,7 +498,7 @@ function startApp(mode, name) {
   $('#ribbon').innerHTML = ''; $('#ws').innerHTML = ''; $('#status').innerHTML = '';
 }
 function goHome() {
-  if (App.dirty && !confirm('You have unsaved changes. Leave this file anyway?')) return;
+  if (App.dirty && !confirm(T('You have unsaved changes. Leave this file anyway?'))) return;
   if (App.mode && Mods[App.mode].unmount) Mods[App.mode].unmount();
   App.mode = null; App.handle = null; App.dirty = false;
   $('#app').hidden = true; $('#home').hidden = false; document.title = 'Office Lite';
@@ -476,20 +507,20 @@ function goHome() {
 }
 function renderRecent() {
   const r = $('#recent');
-  r.innerHTML = recent.length ? recent.slice(-8).reverse().map(x => `<div><b style="color:${COLORS[x.mode]}">${NAMES[x.mode]}</b>${escH(x.name)}<span style="margin-left:auto;color:#888">${x.when}</span></div>`).join('') : '<div style="color:#888">Nothing opened yet</div>';
+  r.innerHTML = recent.length ? recent.slice(-8).reverse().map(x => `<div><b style="color:${COLORS[x.mode]}">${NAMES[x.mode]}</b>${escH(x.name)}<span style="margin-left:auto;color:#595959">${x.when}</span></div>`).join('') : '<div class="muted">Nothing opened yet</div>';
 }
 function newDoc(mode) {
-  if (App.mode && App.dirty && !confirm('You have unsaved changes. Discard them?')) return;
-  App.handle = null; App.handleExt = null;
+  if (App.mode && App.dirty && !confirm(T('You have unsaved changes. Discard them?'))) return;
+  App.handle = null; App.handleExt = null; App.fmt = NATIVE[mode];
   startApp(mode); Mods[mode].create(); setDirty(false); $('#dirty').textContent = '';
 }
 
 async function openFile(file, handle) {
   const ext = file.name.split('.').pop().toLowerCase();
-  if (['doc', 'xls', 'ppt'].includes(ext)) return toast(`The old .${ext} format isn't supported. Open it in Office and save it as .${ext}x first.`, 5000);
-  const mode = { docx: 'word', txt: 'word', xlsx: 'excel', xlsm: 'excel', csv: 'excel', pptx: 'ppt' }[ext];
+  if (['doc', 'xls', 'ppt'].includes(ext)) return toast(`The old .${ext} format isn't supported. Open it in Office or LibreOffice and save it as .${ext}x or .od${ext[0] === 'd' ? 't' : ext[0] === 'x' ? 's' : 'p'} first.`, 5000);
+  const mode = { docx: 'word', odt: 'word', txt: 'word', xlsx: 'excel', xlsm: 'excel', ods: 'excel', csv: 'excel', pptx: 'ppt', odp: 'ppt' }[ext];
   if (!mode) return toast('Unsupported file type: .' + ext);
-  if (App.mode && App.dirty && !confirm('You have unsaved changes. Discard them and open "' + file.name + '"?')) return;
+  if (App.mode && App.dirty && !confirm(T('You have unsaved changes. Discard them and open "' + file.name + '"?'))) return;
   try {
     toast('Opening ' + file.name + '…', 8000);
     let data;
@@ -498,7 +529,9 @@ async function openFile(file, handle) {
     const base = file.name.replace(/\.[^.]+$/, '');
     startApp(mode, base);
     await Mods[mode].open(data, ext);
-    App.handle = ext === NATIVE[mode] ? handle || null : null; App.handleExt = App.handle ? ext : null;
+    // Save keeps the format the file came in (an .odt stays .odt); .xlsm is saved as macro-free .xlsx, .txt/.csv as the default format
+    App.fmt = OWN[mode].includes(ext) ? ext : ext === 'xlsm' ? 'xlsx' : NATIVE[mode];
+    App.handle = ext === App.fmt ? handle || null : null; App.handleExt = App.handle ? ext : null;
     setDirty(false); $('#dirty').textContent = '';
     recent.push({ mode, name: file.name, when: new Date().toLocaleTimeString() });
     toast('Opened ' + file.name);
@@ -508,7 +541,7 @@ function goHomeForce() { App.dirty = false; goHome(); }
 async function openPicker() {
   if (window.showOpenFilePicker) {
     try {
-      const [hd] = await showOpenFilePicker({ types: [{ description: 'Office files', accept: { [MIME.docx]: ['.docx'], [MIME.xlsx]: ['.xlsx', '.xlsm'], [MIME.pptx]: ['.pptx'], 'text/csv': ['.csv'], 'text/plain': ['.txt'] } }] });
+      const [hd] = await showOpenFilePicker({ types: [{ description: 'Documents', accept: { [MIME.odt]: ['.odt'], [MIME.ods]: ['.ods'], [MIME.odp]: ['.odp'], [MIME.docx]: ['.docx'], [MIME.xlsx]: ['.xlsx', '.xlsm'], [MIME.pptx]: ['.pptx'], 'text/csv': ['.csv'], 'text/plain': ['.txt'] } }] });
       return openFile(await hd.getFile(), hd);
     } catch (e) { if (e.name === 'AbortError') return; }
   }
@@ -521,14 +554,14 @@ function download(blob, name) {
 const baseName = () => ($('#fname').value.trim() || 'Untitled').replace(/[\\/:*?"<>|]+/g, '_');
 async function save(asNew, fmt) {
   const mode = App.mode; if (!mode) return;
-  fmt = fmt || NATIVE[mode];
+  fmt = fmt || App.fmt || NATIVE[mode];
   if (fmt === 'pdf') return printDoc();
   let blob;
   try { blob = await Mods[mode].export(fmt); } catch (e) { console.error(e); return toast('Save failed: ' + e.message, 5000); }
   blob = new Blob([blob], { type: MIME[fmt] });
   const fname = baseName() + '.' + fmt;
-  // only a save in the app's own format (docx/xlsx/pptx) counts as "saved"; exports (txt/csv/html) don't
-  const native = fmt === NATIVE[mode];
+  // only a save in a full-fidelity format (odt/ods/odp/docx/xlsx/pptx) counts as "saved"; exports (txt/csv/html) don't
+  const native = OWN[mode].includes(fmt);
   const done = () => { if (native) setDirty(false); };
   // the name box may have been edited without leaving it: never write a renamed document over the old file
   if (App.handle && App.handle.name.replace(/\.[^.]+$/, '') !== baseName()) App.handle = null;
@@ -540,14 +573,14 @@ async function save(asNew, fmt) {
     try {
       const hd = await showSaveFilePicker({ suggestedName: fname, types: [{ description: fmt.toUpperCase() + ' file', accept: { [MIME[fmt]]: ['.' + fmt] } }] });
       const w = await hd.createWritable(); await w.write(blob); await w.close();
-      if (native) { App.handle = hd; App.handleExt = fmt; $('#fname').value = hd.name.replace(/\.[^.]+$/, ''); }
+      if (native) { App.handle = hd; App.handleExt = fmt; App.fmt = fmt; $('#fname').value = hd.name.replace(/\.[^.]+$/, ''); }
       done(); return toast((native ? 'Saved ' : 'Exported ') + hd.name);
     } catch (e) { if (e.name === 'AbortError') return; }
   }
   download(blob, fname); done(); toast('Downloaded ' + fname);
 }
 function saveAsDialog() {
-  modal(`<h3>Save as / Export</h3>${FORMATS[App.mode].map(([f, l]) => `<div class="opt" data-f="${f}">${l}</div>`).join('')}<div class="btns"><button data-x>Cancel</button></div>`, m => {
+  modal(`<h3>Save as / Export</h3>${FORMATS[App.mode].map(([f, l]) => `<button type="button" class="opt" data-f="${f}">${l}</button>`).join('')}<div class="btns"><button data-x>Cancel</button></div>`, m => {
     m.addEventListener('click', e => { const o = e.target.closest('.opt'); if (o) { closeModal(); save(true, o.dataset.f); } });
   });
 }
@@ -566,10 +599,22 @@ function modal(html, init) {
   modalEl.addEventListener('mousedown', e => { if (e.target === modalEl) closeModal(); });
   modalEl.addEventListener('click', e => { if (e.target.closest('[data-x]')) closeModal(); });
   const m = modalEl.querySelector('.modal'); if (init) init(m);
-  const inp = m.querySelector('input'); if (inp) setTimeout(() => { inp.focus(); inp.select && inp.select(); }, 0);
+  // accessible dialog: named by its heading, focus kept inside, Esc closes, focus returns to where it was
+  m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true');
+  const h = m.querySelector('h3'); if (h) { h.id = 'dlgTitle'; m.setAttribute('aria-labelledby', 'dlgTitle'); }
+  modalEl._back = document.activeElement;
+  modalEl.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); closeModal(); return; }
+    if (e.key !== 'Tab') return;
+    const f = [...m.querySelectorAll('button, input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter(x => !x.disabled && x.offsetParent !== null);
+    if (!f.length) return;
+    if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+    else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+  });
+  setTimeout(() => { const inp = m.querySelector('input:not([type=checkbox])'); if (inp) { inp.focus(); inp.select && inp.select(); } else { const b = m.querySelector('button'); if (b) b.focus(); } }, 0);
   return m;
 }
-function closeModal() { if (modalEl) { modalEl.remove(); modalEl = null; } }
+function closeModal() { if (modalEl) { const back = modalEl._back; modalEl.remove(); modalEl = null; if (back && document.contains(back) && back.focus) back.focus(); } }
 function askNumbers(title, fields, cb) {
   modal(`<h3>${title}</h3>${fields.map(f => `<div class="row"><label>${f.label}</label><input type="${f.type || 'number'}" name="${f.name}" value="${escH(f.value)}"></div>`).join('')}<div class="btns"><button data-x>Cancel</button><button class="primary" data-ok>OK</button></div>`, m => {
     const ok = () => { const v = {}; fields.forEach(f => v[f.name] = m.querySelector(`[name=${f.name}]`).value); closeModal(); cb(v); };
@@ -667,7 +712,7 @@ Mods.word = {
       <div class="grp"><button data-c="table" title="Insert table">▦ Table</button><button data-c="image" title="Insert picture">🖼 Picture</button><button data-c="hr" title="Horizontal line">―</button></div>
       <div class="grp"><button data-c="find" title="Find & replace (Ctrl+H)">🔍 Find</button><button data-c="print" title="Print / PDF (Ctrl+P)">🖨 Print</button>
         <select data-c="zoom" title="Zoom">${[50, 75, 90, 100, 125, 150, 200].map(z => `<option value="${z}"${z === 100 ? ' selected' : ''}>${z}%</option>`).join('')}</select></div>`;
-    $('#ws').innerHTML = `<div class="w-scroll"><div class="w-page" contenteditable="true" spellcheck="true"></div></div>`;
+    $('#ws').innerHTML = `<div class="w-scroll"><div class="w-page" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true" aria-label="Document"></div></div>`;
     const ed = this.ed = $('.w-page');
     ed.innerHTML = cleanHtml(html) || '<p><br></p>';
     document.execCommand('defaultParagraphSeparator', false, 'p');
@@ -690,7 +735,7 @@ Mods.word = {
   create() { this.mount('<p><br></p>'); },
   async open(data, ext) {
     if (ext === 'txt') this.mount(data.split(/\r?\n/).map(l => `<p>${l ? escH(l) : '<br>'}</p>`).join(''));
-    else this.mount(await importDocx(data));
+    else this.mount(ext === 'odt' ? await importOdt(data) : await importDocx(data));
   },
   status() {
     const t = this.ed.innerText, words = (t.match(/\S+/g) || []).length;
@@ -765,7 +810,7 @@ Mods.word = {
     if (fmt === 'txt') return new Blob([this.ed.innerText.replace(/\n/g, '\r\n')]);
     // exported page carries its own no-script/no-network policy and sanitized content
     if (fmt === 'html') return new Blob([`<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><meta name="referrer" content="no-referrer"><title>${escH(baseName())}</title><style>body{font-family:Calibri,sans-serif;font-size:11pt;max-width:800px;margin:40px auto;white-space:pre-wrap}table{border-collapse:collapse}td{border:1px solid #888;padding:3px 6px}h1,h2{color:#2f5496;font-weight:400}</style></head><body>${cleanHtml(this.ed.innerHTML)}</body></html>`]);
-    return buildDocx(this.ed);
+    return fmt === 'odt' ? buildOdt(this.ed) : buildDocx(this.ed);
   },
   printInto(pr) { const c = this.ed.cloneNode(true); c.removeAttribute('contenteditable'); c.style.zoom = 1; pr.appendChild(c); },
   unmount() { this.ed = null; },
@@ -1302,7 +1347,7 @@ Mods.excel = {
   create() { this.book = { sheets: [newSheet('Sheet1')] }; this.mount(); },
   async open(data, ext) {
     if (ext === 'csv') { const sh = newSheet('Sheet1'); parseCSV(data).forEach((row, r) => row.forEach((v, c) => { if (v !== '') sh.cells[key(r, c)] = { v } })); this.book = { sheets: [sh] }; }
-    else this.book = await importXlsx(data);
+    else this.book = ext === 'ods' ? await importOds(data) : await importXlsx(data);
     this.mount();
   },
   mount() {
@@ -1318,7 +1363,7 @@ Mods.excel = {
       <div class="grp"><button data-c="autosum" title="AutoSum">Σ Sum</button><select data-c="fn" title="Insert function"><option value="">fx Function…</option>${['SUM', 'AVERAGE', 'COUNT', 'MAX', 'MIN', 'IF', 'ROUND', 'COUNTIF', 'SUMIF', 'VLOOKUP', 'CONCAT', 'TODAY'].map(f => `<option>${f}</option>`).join('')}</select></div>
       <div class="grp"><button data-c="insRow" title="Insert row above">+Row</button><button data-c="insCol" title="Insert column left">+Col</button><button data-c="delRow" title="Delete row(s)">−Row</button><button data-c="delCol" title="Delete column(s)">−Col</button></div>
       <div class="grp"><button data-c="sortAZ" title="Sort A→Z by current column">A→Z</button><button data-c="sortZA" title="Sort Z→A">Z→A</button><button data-c="find" title="Find (Ctrl+F)">🔍</button><button data-c="print" title="Print / PDF">🖨</button></div>`;
-    $('#ws').innerHTML = `<div class="x-wrap"><div class="x-fbar"><input class="nm" id="xName" title="Name box — type A1 or B2:D9 and press Enter"><span class="fx">fx</span><input class="fin" id="xFin" spellcheck="false"></div><div class="x-grid" id="xGrid" tabindex="0"></div><div class="x-tabs" id="xTabs"></div></div>`;
+    $('#ws').innerHTML = `<div class="x-wrap"><div class="x-fbar"><input class="nm" id="xName" title="Name box — type A1 or B2:D9 and press Enter"><span class="fx">fx</span><input class="fin" id="xFin" spellcheck="false" aria-label="Formula bar"></div><div class="x-grid" id="xGrid" tabindex="0" aria-label="Spreadsheet grid. Arrow keys move, Enter or F2 edits, type to replace."></div><div class="x-tabs" id="xTabs"></div></div>`;
     this.grid = $('#xGrid');
     bindRibbon($('#ribbon'), (c, v, el) => this.cmd(c, v, el));
     this.bind();
@@ -1396,6 +1441,7 @@ Mods.excel = {
     for (let i = r1; i <= r2 && i < this.rows; i++) this.ths.r[i].classList.add('hl');
     if (this.tds[r] && this.tds[r][c]) this.tds[r][c].classList.add('act');
     $('#xName').value = r1 === r2 && c1 === c2 ? key(r, c) : key(r1, c1) + ':' + key(r2, c2);
+    { const v = this.val(r, c); announce(key(r, c) + (v === null || v === '' ? '' : ', ' + fmtValue(v, ((this.sh.cells[key(r, c)] || {}).s || {}).fmt))); }
     const cell = this.sh.cells[key(r, c)];
     if (document.activeElement !== $('#xFin')) $('#xFin').value = cell ? cell.v : '';
     const s = (cell && cell.s) || {};
@@ -1712,7 +1758,7 @@ Mods.excel = {
     t.innerHTML = this.book.sheets.map((s, i) => `<div class="tab${i === this.si ? ' on' : ''}" data-i="${i}" title="Double-click to rename, right-click to delete">${escH(s.name)}</div>`).join('') + '<button title="New sheet">⊕</button>';
     t.onclick = e => { const tab = e.target.closest('.tab'); if (tab) { if (this.editing) this.commit(); this.si = +tab.dataset.i; this.minRows = this.minCols = 0; this.sel = { r: 0, c: 0, r2: 0, c2: 0 }; this.renderTabs(); this.build(); } else if (e.target.closest('button')) { this.snap(); let n = this.book.sheets.length + 1; while (this.book.sheets.some(s => s.name === 'Sheet' + n)) n++; this.book.sheets.push(newSheet('Sheet' + n)); this.si = this.book.sheets.length - 1; this.renderTabs(); this.build(); } };
     t.ondblclick = e => { const tab = e.target.closest('.tab'); if (!tab) return; const i = +tab.dataset.i, old = this.book.sheets[i].name; const nm = (prompt('Rename sheet:', old) || '').trim().replace(/[\[\]:*?/\\]/g, '').slice(0, 31); if (nm && nm !== old) { if (this.book.sheets.some(s => s.name.toLowerCase() === nm.toLowerCase())) return toast('A sheet with that name already exists'); this.snap(); this.book.sheets[i].name = nm; this.renameRefs(old, nm); this.renderTabs(); this.refresh(); } };
-    t.oncontextmenu = e => { const tab = e.target.closest('.tab'); if (!tab) return; e.preventDefault(); if (this.book.sheets.length < 2) return toast('A workbook needs at least one sheet'); const i = +tab.dataset.i; if (!confirm(`Delete sheet "${this.book.sheets[i].name}"?`)) return; this.snap(); this.book.sheets.splice(i, 1); this.si = Math.min(this.si, this.book.sheets.length - 1); this.renderTabs(); this.build(); };
+    t.oncontextmenu = e => { const tab = e.target.closest('.tab'); if (!tab) return; e.preventDefault(); if (this.book.sheets.length < 2) return toast('A workbook needs at least one sheet'); const i = +tab.dataset.i; if (!confirm(T(`Delete sheet "${this.book.sheets[i].name}"?`))) return; this.snap(); this.book.sheets.splice(i, 1); this.si = Math.min(this.si, this.book.sheets.length - 1); this.renderTabs(); this.build(); };
   },
   renameRefs(old, nm) {
     const q = n => /^[A-Za-z_][\w.]*$/.test(n) ? n : `'${n.replace(/'/g, "''")}'`;
@@ -1730,7 +1776,8 @@ Mods.excel = {
       return new Blob(['﻿' + lines.join('\r\n')]);
     }
     this.recalc();
-    const risky = { n: 0 }, blob = buildXlsx(this.book, (si, r, c) => this.val(r, c, si), risky);
+    const risky = { n: 0 }, valueOf = (si, r, c) => this.val(r, c, si);
+    const blob = fmt === 'ods' ? buildOds(this.book, valueOf, risky) : buildXlsx(this.book, valueOf, risky);
     if (risky.n) toast(`${risky.n} formula(s) that could reach the network or run programs in Excel (WEBSERVICE, HYPERLINK, DDE, external links…) were saved as plain text.`, 7000);
     return blob;
   },
@@ -1921,7 +1968,7 @@ Mods.ppt = {
   pres: null, cur: 0, selId: null, editingId: null, undo: [], redo: [],
   get slide() { return this.pres.slides[this.cur]; },
   create() { this.pres = { h: 540, slides: [{ bg: '#ffffff', items: LAYOUTS.title().map(i => ({ ...i, id: uid() })) }] }; this.mount(); },
-  async open(z) { this.pres = await importPptx(z); if (!this.pres.slides.length) this.pres.slides.push({ bg: '#ffffff', items: [] }); this.mount(); },
+  async open(z, ext) { this.pres = ext === 'odp' ? await importOdp(z) : await importPptx(z); if (!this.pres.slides.length) this.pres.slides.push({ bg: '#ffffff', items: [] }); this.mount(); },
   mount() {
     this.cur = 0; this.selId = null; this.editingId = null; this.undo = []; this.redo = [];
     $('#ribbon').innerHTML = `
@@ -1932,7 +1979,7 @@ Mods.ppt = {
       ${textFmtGroup()}${alignGroup()}
       <div class="grp"><label class="clr" title="Shape fill">Fill<input type="color" data-c="fill" value="#4472c4"></label><button data-c="nofill" title="No fill">⊘</button><label class="clr" title="Slide background">Bg<input type="color" data-c="bg" value="#ffffff"></label><button data-c="front" title="Bring to front">⬆</button><button data-c="back" title="Send to back">⬇</button><button data-c="delEl" title="Delete object (Del)">✕</button></div>
       <div class="grp"><button data-c="present" title="Start slideshow (F5)">▶ Present</button><button data-c="print" title="Print / PDF">🖨</button></div>`;
-    $('#ws').innerHTML = `<div class="p-side" id="pSide"></div><div class="p-main" id="pMain"><div class="p-stage slide" id="pStage"></div></div>`;
+    $('#ws').innerHTML = `<nav class="p-side" id="pSide" aria-label="Slides"></nav><div class="p-main" id="pMain"><div class="p-stage slide" id="pStage" role="region" aria-label="Current slide" tabindex="0"></div></div>`;
     bindRibbon($('#ribbon'), (c, v, el) => this.cmd(c, v, el));
     this.bind(); this.renderThumbs(); this.renderStage();
     this._rz = () => this.fit(); window.addEventListener('resize', this._rz);
@@ -1968,7 +2015,7 @@ Mods.ppt = {
     const side = $('#pSide'); side.innerHTML = '';
     const sc = 172 / 960;
     this.pres.slides.forEach((s, i) => {
-      const t = document.createElement('div'); t.className = 'p-thumb' + (i === this.cur ? ' on' : ''); t.dataset.i = i;
+      const t = document.createElement('div'); t.className = 'p-thumb' + (i === this.cur ? ' on' : ''); t.dataset.i = i; t.tabIndex = 0; t.setAttribute('role', 'button'); t.setAttribute('aria-label', 'Slide ' + (i + 1)); if (i === this.cur) t.setAttribute('aria-current', 'true');
       t.innerHTML = `<div class="no">${i + 1}</div><div class="box" style="height:${this.pres.h * sc + 4}px"></div>`;
       const sl = this.staticSlide(s); sl.style.transform = `scale(${sc})`; sl.style.transformOrigin = '0 0'; sl.style.position = 'absolute';
       t.querySelector('.box').appendChild(sl); side.appendChild(t);
@@ -2048,6 +2095,7 @@ Mods.ppt = {
     st.addEventListener('input', () => { setDirty(); this.thumbSoon(); });
     st.addEventListener('focusout', e => { if (e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest('.ribbon')) return; setTimeout(() => { if (this.editingId && !document.activeElement.closest('.ribbon') && !this.elOf(this.editingId)?.contains(document.activeElement)) this.endEdit(); }, 0); });
     $('#pSide').addEventListener('click', e => { const t = e.target.closest('.p-thumb'); if (t) this.goto(+t.dataset.i); });
+    $('#pSide').addEventListener('keydown', e => { const t = e.target.closest('.p-thumb'); if (t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); this.goto(+t.dataset.i); const n = $('#pSide .p-thumb.on'); if (n) n.focus(); } });
     this._kd = e => {
       if (App.mode !== 'ppt' || modalEl || $('.present')) return;
       const a = document.activeElement, inText = a && (a.isContentEditable || /INPUT|SELECT|TEXTAREA/.test(a.tagName));
@@ -2055,6 +2103,17 @@ Mods.ppt = {
       if (e.key === 'Escape' && this.editingId) { this.endEdit(); return; }
       if (inText) return;
       const ctrl = e.ctrlKey || e.metaKey;
+      // keyboard access to slide objects: Tab / Shift+Tab on the slide selects the next / previous object, Enter or F2 edits it
+      if (e.key === 'Tab' && !ctrl && a && a.closest && a.closest('#pStage')) {
+        const items = this.slide.items, i = items.findIndex(x => x.id === this.selId), n = i + (e.shiftKey ? -1 : 1);
+        if (n >= 0 && n < items.length) {
+          e.preventDefault(); this.selId = items[n].id; this.markSel();
+          const it = items[n]; announce(`${{ text: 'Text box', rect: 'Rectangle', ellipse: 'Ellipse', image: 'Picture' }[it.type] || 'Object'} ${n + 1} of ${items.length}${it.html ? ': ' + (new DOMParser().parseFromString(cleanHtml(it.html), 'text/html').body.textContent || '').slice(0, 80) : ''}`);
+          return;
+        }
+        this.selId = null; this.markSel(); return;   // past the last object: let Tab leave the slide
+      }
+      if ((e.key === 'Enter' || e.key === 'F2') && this.selId) { const it = this.item(this.selId); if (it && it.type !== 'image') { e.preventDefault(); return this.startEdit(it.id); } }
       if (ctrl && e.key.toLowerCase() === 'z') { e.preventDefault(); return this.cmd('undo'); }
       if (ctrl && e.key.toLowerCase() === 'y') { e.preventDefault(); return this.cmd('redo'); }
       if (ctrl && e.key.toLowerCase() === 'd' && this.selId) { e.preventDefault(); return this.cmd('dupEl'); }
@@ -2133,7 +2192,7 @@ Mods.ppt = {
     document.addEventListener('fullscreenchange', function fc() { if (!document.fullscreenElement) { document.removeEventListener('fullscreenchange', fc); if (ov.isConnected) close(); } });
     show(); if (ov.requestFullscreen) ov.requestFullscreen().catch(() => { });
   },
-  async export() { this.syncEditing(); return buildPptx(this.pres); },
+  async export(fmt) { this.syncEditing(); return fmt === 'odp' ? buildOdp(this.pres) : buildPptx(this.pres); },
   printInto(pr) {
     const k = 680 / 960;
     this.pres.slides.forEach(s => { const w = document.createElement('div'); w.className = 'pslide'; w.style.cssText = `width:${960 * k}px;height:${this.pres.h * k}px;overflow:hidden;border:1px solid #ccc;position:relative`; const sl = this.staticSlide(s); sl.style.transform = `scale(${k})`; sl.style.transformOrigin = '0 0'; w.appendChild(sl); pr.appendChild(w); });
@@ -2343,9 +2402,749 @@ function buildPptx(pres) {
 }
 
 /* =====================================================================
+   ODF — OpenDocument (.odt / .ods / .odp), ISO/IEC 26300, the open document
+   standard adopted for e-governance in India. Read and write, no libraries.
+   ===================================================================== */
+const ODF = {
+  office: 'urn:oasis:names:tc:opendocument:xmlns:office:1.0', style: 'urn:oasis:names:tc:opendocument:xmlns:style:1.0',
+  text: 'urn:oasis:names:tc:opendocument:xmlns:text:1.0', table: 'urn:oasis:names:tc:opendocument:xmlns:table:1.0',
+  draw: 'urn:oasis:names:tc:opendocument:xmlns:drawing:1.0', fo: 'urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0',
+  svg: 'urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0', xlink: 'http://www.w3.org/1999/xlink',
+  presentation: 'urn:oasis:names:tc:opendocument:xmlns:presentation:1.0', number: 'urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0',
+  meta: 'urn:oasis:names:tc:opendocument:xmlns:meta:1.0', dc: 'http://purl.org/dc/elements/1.1/',
+  manifest: 'urn:oasis:names:tc:opendocument:xmlns:manifest:1.0', of: 'urn:oasis:names:tc:opendocument:xmlns:of:1.2',
+};
+const ODF_MIME = { odt: 'application/vnd.oasis.opendocument.text', ods: 'application/vnd.oasis.opendocument.spreadsheet', odp: 'application/vnd.oasis.opendocument.presentation' };
+const ODF_NS = ['office', 'style', 'text', 'table', 'draw', 'fo', 'svg', 'xlink', 'presentation', 'number', 'of', 'dc', 'meta'].map(p => `xmlns:${p}="${ODF[p]}"`).join(' ');
+/** namespaced attribute (prefix-independent, so files with unusual prefixes still work) */
+const oa = (el, ns, n) => el && el.getAttributeNS ? el.getAttributeNS(ODF[ns], n) || null : null;
+const okids = (el, ns, ...names) => el ? [...el.children].filter(c => c.namespaceURI === ODF[ns] && names.includes(c.localName)) : [];
+/** ODF length ("2.5cm", "12pt", "0.5in"…) -> points */
+function odfLen(v) { const m = /^\s*(-?[\d.]+)(cm|mm|in|pt|pc|px)?\s*$/.exec(v || ''); if (!m || !isFinite(+m[1])) return null; return +m[1] * { cm: 72 / 2.54, mm: 72 / 25.4, in: 72, pt: 1, pc: 12, px: 0.75 }[m[2] || 'pt']; }
+const cmOf = pt => (Math.round(pt * 2.54 / 72 * 1000) / 1000) + 'cm';
+const odfColor = v => v && v !== 'transparent' ? safeColor(v) : null;
+
+async function odfOpen(z, kind) {
+  const mt = ((await z.text('mimetype')) || '').trim();
+  const man = xml(await z.text('META-INF/manifest.xml'));
+  if (man && first(man, 'encryption-data')) throw new Error('This file is password-protected. Remove the password in LibreOffice first.');
+  if (mt && !mt.startsWith(ODF_MIME[kind])) throw new Error('This file is not an OpenDocument ' + { odt: 'text document', ods: 'spreadsheet', odp: 'presentation' }[kind] + '.');
+  const content = xml(await z.text('content.xml'));
+  if (!content || first(content, 'parsererror')) throw new Error('content.xml missing or damaged — not an OpenDocument file');
+  const stylesDoc = xml(await z.text('styles.xml'));
+  const styles = {};
+  for (const d of [stylesDoc, content]) if (d && !first(d, 'parsererror')) {
+    for (const s of d.getElementsByTagNameNS(ODF.style, '*')) {
+      if (s.localName !== 'style' && s.localName !== 'default-style') continue;
+      const fam = oa(s, 'style', 'family'), name = s.localName === 'default-style' ? 'default:' + fam : oa(s, 'style', 'name');
+      if (!name) continue;
+      const part = n => okids(s, 'style', n)[0] || null;
+      styles[name] = {
+        name, family: fam, parent: oa(s, 'style', 'parent-style-name') || (s.localName === 'style' ? 'default:' + fam : null), display: oa(s, 'style', 'display-name') || name,
+        outline: oa(s, 'style', 'default-outline-level'), list: oa(s, 'style', 'list-style-name'), data: oa(s, 'style', 'data-style-name'),
+        tp: part('text-properties'), pp: part('paragraph-properties'), cp: part('table-cell-properties'), gp: part('graphic-properties'), dp: part('drawing-page-properties'), colp: part('table-column-properties'),
+      };
+    }
+  }
+  return { content, stylesDoc, styles };
+}
+/** a style property, following the parent-style chain */
+function odfProp(styles, name, part, ns, prop, skipDefault) {
+  for (let i = 0, s = styles[name]; s && i < 25; i++, s = styles[s.parent]) { if (skipDefault && s.name.startsWith("default:")) break; const v = oa(s[part], ns, prop); if (v) return v; }
+  return null;
+}
+function odfStyleAttr(styles, name, key) { for (let i = 0, s = styles[name]; s && i < 25; i++, s = styles[s.parent]) if (s[key]) return s[key]; return null; }
+/** text formatting of a style as safe inline CSS. size(pt) -> css length */
+function odfTextCss(styles, name, size = pt => pt + 'pt') {
+  if (!name) return '';
+  const g = (ns, p) => odfProp(styles, name, "tp", ns, p, true), css = [];   // the document default (default-style) is not repeated as inline CSS
+  const fw = g('fo', 'font-weight'); if (fw === 'bold' || +fw >= 600) css.push('font-weight:bold');
+  if (g('fo', 'font-style') === 'italic') css.push('font-style:italic');
+  const u = g('style', 'text-underline-style'), st = g('style', 'text-line-through-style');
+  const dec = (u && u !== 'none' ? 'underline ' : '') + (st && st !== 'none' ? 'line-through' : ''); if (dec.trim()) css.push('text-decoration:' + dec.trim());
+  const col = odfColor(g('fo', 'color')); if (col) css.push('color:' + col);
+  const fs = odfLen(g('fo', 'font-size')); if (fs && fs > 0 && fs < 1000) css.push('font-size:' + size(Math.round(fs * 10) / 10));
+  const fn = safeFont(g('style', 'font-name') || (g('fo', 'font-family') || '').replace(/['"]/g, '').split(',')[0]); if (fn) css.push(`font-family:'${fn}'`);
+  const bg = odfColor(g('fo', 'background-color')); if (bg) css.push('background-color:' + bg);
+  const pos = g('style', 'text-position') || ''; if (/^super/.test(pos) || /^\d/.test(pos) && parseFloat(pos) > 0) css.push('vertical-align:super'); else if (/^sub/.test(pos) || /^-\d/.test(pos)) css.push('vertical-align:sub');
+  return css.join(';');
+}
+function odfAlign(styles, name) { return { center: 'center', end: 'right', right: 'right', justify: 'justify' }[odfProp(styles, name, 'pp', 'fo', 'text-align')] || null; }
+/** picture inside the package (never a link to outside) -> data: URL */
+async function odfImage(z, href) {
+  if (!href || /^[a-z][\w+.-]*:/i.test(href) || href.startsWith('/') || href.includes('..')) return null;
+  const path = href.replace(/^\.\//, ''), ext = path.split('.').pop().toLowerCase(), mime = IMG_MIME[ext];
+  if (!mime || ext === 'svg') return null;
+  const b = await z.bytes(path); return b ? `data:${mime};base64,${b64(b)}` : null;
+}
+/** plain text of an ODF paragraph (text:s, text:tab, text:line-break; notes skipped) */
+function odfPlain(p) {
+  let s = '';
+  for (const n of p.childNodes) {
+    if (n.nodeType === 3) s += n.nodeValue.replace(/[ \t\r\n]+/g, ' ');
+    else if (n.nodeType === 1) {
+      const ln = n.localName;
+      if (ln === 's') s += ' '.repeat(clamp(+oa(n, 'text', 'c') || 1, 1, 1000)); else if (ln === 'tab') s += '\t'; else if (ln === 'line-break') s += '\n';
+      else if (ln !== 'note' && ln !== 'annotation' && ln !== 'bookmark' && ln !== 'soft-page-break') s += odfPlain(n);
+    }
+  }
+  return s;
+}
+function odfPackage(kind, content, styles, media, title) {
+  const now = new Date().toISOString().replace(/\.\d+Z$/, '');
+  const meta = `<?xml version="1.0" encoding="UTF-8"?><office:document-meta ${ODF_NS} office:version="1.2"><office:meta><meta:generator>Office Lite</meta:generator><dc:title>${escX(title)}</dc:title><meta:creation-date>${now}</meta:creation-date><dc:date>${now}</dc:date></office:meta></office:document-meta>`;
+  const mf = `<?xml version="1.0" encoding="UTF-8"?><manifest:manifest xmlns:manifest="${ODF.manifest}" manifest:version="1.2"><manifest:file-entry manifest:full-path="/" manifest:version="1.2" manifest:media-type="${ODF_MIME[kind]}"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/><manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/><manifest:file-entry manifest:full-path="meta.xml" manifest:media-type="text/xml"/>${media.map(m => `<manifest:file-entry manifest:full-path="Pictures/${m.name}" manifest:media-type="image/${m.name.split('.').pop()}"/>`).join('')}</manifest:manifest>`;
+  // "mimetype" must be the first entry, stored uncompressed (our zip writer stores every entry)
+  return zip([{ name: 'mimetype', data: ODF_MIME[kind] }, { name: 'content.xml', data: content }, { name: 'styles.xml', data: styles }, { name: 'meta.xml', data: meta }, { name: 'META-INF/manifest.xml', data: mf }, ...media.map(m => ({ name: 'Pictures/' + m.name, data: m.bytes }))]);
+}
+/** text with tabs and runs of spaces, as ODF paragraph content */
+const odfText = s => s.split('\t').map(seg => escX(seg).replace(/^ | {2,}/g, m => (m.length === 1 ? '<text:s/>' : ' ' + `<text:s text:c="${m.length - 1}"/>`))).join('<text:tab/>');
+/** shared bank of automatic styles for runs/paragraphs */
+function odfBank() {
+  const auto = [], keys = {}, fonts = new Set(['Calibri']);
+  const add = (prefix, key, xmlFn) => { if (keys[key]) return keys[key]; const n = prefix + (auto.length + 1); keys[key] = n; auto.push(xmlFn(n)); return n; };
+  const textProps = r => {
+    let p = '';
+    if (r.b) p += ' fo:font-weight="bold" style:font-weight-complex="bold"'; if (r.i) p += ' fo:font-style="italic" style:font-style-complex="italic"';
+    if (r.u) p += ' style:text-underline-style="solid" style:text-underline-width="auto" style:text-underline-color="font-color"';
+    if (r.s) p += ' style:text-line-through-style="solid"';
+    const c = hex(r.color); if (c) p += ` fo:color="#${c}"`;
+    if (r.size) { const s = clamp(Math.round(r.size * 10) / 10, 1, 1600); p += ` fo:font-size="${s}pt" style:font-size-complex="${s}pt"`; }
+    const f = safeFont(r.font || ''); if (f) { fonts.add(f); p += ` style:font-name="${escX(f)}" style:font-name-complex="${escX(f)}"`; }
+    const h = hex(r.hl); if (h) p += ` fo:background-color="#${h}"`;
+    return p;
+  };
+  return {
+    auto, fonts, textProps,
+    t(r) { const p = textProps(r); return p ? add('T', 'T' + p, n => `<style:style style:name="${n}" style:family="text"><style:text-properties${p}/></style:style>`) : null; },
+    p(parent, align, indentPt) {
+      const al = { center: 'center', right: 'end', end: 'end', justify: 'justify' }[align];
+      if (!al && !indentPt) return parent;
+      return add('P', `P|${parent}|${al}|${indentPt}`, n => `<style:style style:name="${n}" style:family="paragraph" style:parent-style-name="${parent}"><style:paragraph-properties${al ? ` fo:text-align="${al}"` : ''}${indentPt ? ` fo:margin-left="${cmOf(indentPt)}"` : ''}/></style:style>`);
+    },
+    raw(prefix, key, xmlFn) { return add(prefix, key, xmlFn); },
+    fontDecls() { return [...fonts].map(f => `<style:font-face style:name="${escX(f)}" svg:font-family="'${escX(f)}'"/>`).join(''); },
+  };
+}
+/** runs from flowParas -> ODF paragraph content */
+function odfRuns(bank, runs, imgFn) {
+  return runs.map(r => {
+    if (r.img) return imgFn ? imgFn(r.img) : '';
+    const n = bank.t(r), t = odfText(r.t);
+    return n ? `<text:span text:style-name="${n}">${t}</text:span>` : t;
+  }).join('');
+}
+
+/* ---------- ODT (Writer) ---------- */
+async function importOdt(z) {
+  const { content, stylesDoc, styles } = await odfOpen(z, 'odt');
+  const listKinds = {};
+  for (const d of [stylesDoc, content]) if (d) for (const ls of d.getElementsByTagNameNS(ODF.text, 'list-style')) {
+    const k = {}; for (const lv of ls.children) k[+oa(lv, 'text', 'level') || 1] = lv.localName === 'list-level-style-number' ? 'ol' : 'ul';
+    listKinds[oa(ls, 'style', 'name')] = k;
+  }
+  const headingOf = name => {
+    for (let i = 0, s = styles[name]; s && i < 25; i++, s = styles[s.parent]) {
+      if (s.outline && +s.outline > 0) return +s.outline;
+      const m = /^heading[ _]*(?:20_)?(\d)$/i.exec(s.display) || /^heading[ _]*(?:20_)?(\d)$/i.exec(s.name);
+      if (m) return +m[1]; if (/^title$/i.test(s.display)) return 1;
+    }
+    return 0;
+  };
+  async function inline(node) {
+    let out = '';
+    for (const n of node.childNodes) {
+      if (n.nodeType === 3) { out += escH(n.nodeValue.replace(/[ \t\r\n]+/g, ' ')); continue; }
+      if (n.nodeType !== 1) continue;
+      const ln = n.localName;
+      if (ln === 's') out += '&nbsp;'.repeat(clamp(+oa(n, 'text', 'c') || 1, 1, 200));
+      else if (ln === 'tab') out += '\t';
+      else if (ln === 'line-break') out += '<br>';
+      else if (ln === 'span') { const css = odfTextCss(styles, oa(n, 'text', 'style-name')), inner = await inline(n); out += css && inner ? `<span style="${css}">${inner}</span>` : inner; }
+      else if (ln === 'frame') {
+        const im = okids(n, 'draw', 'image')[0], tb = okids(n, 'draw', 'text-box')[0];
+        if (im) {
+          const src = await odfImage(z, oa(im, 'xlink', 'href'));
+          if (src) { const w = odfLen(oa(n, 'svg', 'width')), h = odfLen(oa(n, 'svg', 'height')); out += `<img src="${src}"${w && h ? ` style="width:${Math.round(w / 0.75)}px;height:${Math.round(h / 0.75)}px"` : ''}>`; }
+        } else if (tb) out += escH(odfPlain(tb));
+      }
+      else if (['note', 'annotation', 'annotation-end', 'bookmark', 'bookmark-start', 'bookmark-end', 'reference-mark', 'soft-page-break', 'change', 'change-start', 'change-end', 'toc-mark', 'alphabetical-index-mark'].includes(ln)) continue;
+      else out += await inline(n);   // links (text kept), fields, meta: keep their text
+    }
+    return out;
+  }
+  async function para(n) {
+    const sn = oa(n, 'text', 'style-name');
+    const lvl = n.localName === 'h' ? +(oa(n, 'text', 'outline-level') || 1) : headingOf(sn);
+    const tag = lvl ? 'h' + clamp(lvl, 1, 3) : 'p', al = odfAlign(styles, sn), ml = odfLen(odfProp(styles, sn, 'pp', 'fo', 'margin-left'));
+    const css = [al ? 'text-align:' + al : '', ml > 0 ? `margin-left:${Math.round(ml / 0.75)}px` : ''].filter(Boolean).join(';');
+    const tcss = lvl ? '' : odfTextCss(styles, sn), inner = await inline(n);
+    return { tag, css, inner: inner ? (tcss ? `<span style="${tcss}">${inner}</span>` : inner) : '' };
+  }
+  async function list(n, name, level) {
+    name = oa(n, 'text', 'style-name') || name;
+    const k = listKinds[name] || {}, kind = k[level] || k[1] || 'ul';
+    let h = `<${kind}>`;
+    for (const it of okids(n, 'text', 'list-item', 'list-header')) {
+      let li = '';
+      for (const c of it.children) {
+        if (c.localName === 'p' || c.localName === 'h') { const p = await para(c); li += (li && !/<\/[uo]l>$/.test(li) ? '<br>' : '') + p.inner; }
+        else if (c.localName === 'list') li += await list(c, name, level + 1);
+      }
+      h += `<li>${li || '<br>'}</li>`;
+    }
+    return h + `</${kind}>`;
+  }
+  async function table(t) {
+    let h = '<table><tbody>', rows = 0;
+    const rowsOf = el => okids(el, 'table', 'table-row', 'table-header-rows', 'table-rows', 'table-row-group').flatMap(x => x.localName === 'table-row' ? [x] : rowsOf(x));
+    for (const tr of rowsOf(t)) {
+      const rep = clamp(+oa(tr, 'table', 'number-rows-repeated') || 1, 1, 50);
+      let rowH = '<tr>';
+      for (const tc of okids(tr, 'table', 'table-cell')) {
+        const span = clamp(+oa(tc, 'table', 'number-columns-spanned') || 1, 1, 50), crep = clamp(+oa(tc, 'table', 'number-columns-repeated') || 1, 1, 50);
+        const bg = odfColor(odfProp(styles, oa(tc, 'table', 'style-name'), 'cp', 'fo', 'background-color'));
+        const cell = `<td${span > 1 ? ` colspan="${span}"` : ''}${bg ? ` style="background-color:${bg}"` : ''}>${await blocks(tc) || '<br>'}</td>`;
+        rowH += cell.repeat(crep);
+      }
+      rowH += '</tr>';
+      for (let i = 0; i < rep && rows < 2000; i++, rows++) h += rowH;
+    }
+    return h + '</tbody></table>';
+  }
+  async function blocks(c) {
+    let html = '';
+    for (const n of c.children) {
+      const ln = n.localName;
+      if (ln === 'p' || ln === 'h') { const p = await para(n); html += `<${p.tag}${p.css ? ` style="${p.css}"` : ''}>${p.inner || '<br>'}</${p.tag}>`; }
+      else if (ln === 'list') html += await list(n, null, 1);
+      else if (ln === 'table' && n.namespaceURI === ODF.table) html += await table(n);
+      else if (ln === 'table-of-content' || ln === 'alphabetical-index' || ln === 'illustration-index' || ln === 'table-index' || ln === 'bibliography' || ln === 'user-index') html += await blocks(okids(n, 'text', 'index-body')[0] || n);
+      else if (ln === 'section' || ln === 'index-body' || ln === 'index-title') html += await blocks(n);
+    }
+    return html;
+  }
+  const body = content.getElementsByTagNameNS(ODF.office, 'text')[0];
+  if (!body) throw new Error('No text body found in this .odt file.');
+  return (await blocks(body)) || '<p><br></p>';
+}
+function buildOdt(root) {
+  const bank = odfBank(), media = [];
+  const imgXml = img => {
+    const d = imageForOffice(img.src, img); if (!d) return '';
+    const name = `image${media.length + 1}.${d.ext}`; media.push({ name, bytes: d.bytes });
+    let w = img.width || parseFloat(img.style.width) || img.naturalWidth || 300, h = img.height || parseFloat(img.style.height) || img.naturalHeight || 200;
+    if (w > 602) { h = h * 602 / w; w = 602; }
+    return `<draw:frame draw:name="Picture${media.length}" text:anchor-type="as-char" svg:width="${cmOf(w * 0.75)}" svg:height="${cmOf(h * 0.75)}" draw:z-index="0"><draw:image xlink:href="Pictures/${name}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>`;
+  };
+  const para = (p, o = {}) => {
+    const parent = o.h ? 'Heading_20_' + o.h : o.style || 'Standard', sn = bank.p(parent, p.align, o.indent);
+    const tag = o.h ? 'text:h' : 'text:p';
+    return `<${tag} text:style-name="${sn}"${o.h ? ` text:outline-level="${o.h}"` : ''}>${odfRuns(bank, p.runs, imgXml)}</${tag}>`;
+  };
+  const blockIndent = el => { const ml = parseFloat(el.style && el.style.marginLeft) || 0; let bq = 0, a = el; while (a && a !== root) { if (a.tagName === 'BLOCKQUOTE') bq++; a = a.parentElement; } return ml * 0.75 + bq * 36; };
+  function list(el, top) {
+    let x = `<text:list${top ? ` text:style-name="${el.tagName === 'OL' ? 'L2' : 'L1'}"` : ''}>`;
+    for (const li of el.children) {
+      if (li.tagName !== 'LI') {
+        if (/^(UL|OL)$/.test(li.tagName)) x += `<text:list-item>${list(li, false)}</text:list-item>`;
+        else { const ps = flowParas(li, 0.75); if (ps.length) x += `<text:list-header>${ps.map(p => para(p, { style: 'List_20_Paragraph' })).join('')}</text:list-header>`; }
+        continue;
+      }
+      const clone = li.cloneNode(true); clone.querySelectorAll('ul,ol').forEach(n => n.remove());
+      const ps = flowParas(clone, 0.75, {}, li.style.textAlign || null);
+      x += '<text:list-item>' + (ps.length ? ps : [{ runs: [] }]).map(p => para(p, { style: 'List_20_Paragraph' })).join('');
+      [...li.children].filter(n => /^(UL|OL)$/.test(n.tagName)).forEach(n => { x += list(n, false); });
+      x += '</text:list-item>';
+    }
+    return x + '</text:list>';
+  }
+  let tableNo = 0;
+  function table(t, out) {
+    const rows = [...t.rows]; if (!rows.length) return;
+    const ncol = Math.max(...rows.map(r => [...r.cells].reduce((s, c) => s + (c.colSpan || 1), 0)), 1);
+    let x = `<table:table table:name="Table${++tableNo}" table:style-name="Tbl"><table:table-column table:number-columns-repeated="${ncol}"/>`;
+    for (const r of rows) {
+      x += '<table:table-row>'; let used = 0;
+      for (const c of r.cells) {
+        const span = Math.min(c.colSpan || 1, ncol - used); if (span < 1) break; used += span;
+        const inner = []; blocks(c, inner);
+        const bg = hex(c.style.backgroundColor);
+        const cs = bg ? bank.raw('Cell', 'cell' + bg, n => `<style:style style:name="${n}" style:family="table-cell"><style:table-cell-properties fo:background-color="#${bg}" fo:border="0.5pt solid #808080" fo:padding="0.1cm"/></style:style>`) : 'Cell';
+        x += `<table:table-cell table:style-name="${cs}" office:value-type="string"${span > 1 ? ` table:number-columns-spanned="${span}"` : ''}>${inner.join('') || '<text:p/>'}</table:table-cell>` + '<table:covered-table-cell/>'.repeat(span - 1);
+      }
+      for (; used < ncol; used++) x += '<table:table-cell table:style-name="Cell" office:value-type="string"><text:p/></table:table-cell>';
+      x += '</table:table-row>';
+    }
+    out.push(x + '</table:table>');
+  }
+  function blocks(container, out) {
+    let inl = [];
+    const flush = () => {
+      if (!inl.length) return;
+      const wrap = document.createElement('div'); inl.forEach(n => wrap.appendChild(n.cloneNode(true)));
+      if (wrap.textContent.trim() || wrap.querySelector('img,br')) flowParas(wrap, 0.75).forEach(p => out.push(para(p)));
+      inl = [];
+    };
+    for (const n of container.childNodes) {
+      if (n.nodeType === 3 || (n.nodeType === 1 && !BLOCK_TAGS.test(n.tagName))) { inl.push(n); continue; }
+      if (n.nodeType !== 1) continue;
+      flush();
+      const tag = n.tagName;
+      if (tag === 'TABLE') table(n, out);
+      else if (tag === 'UL' || tag === 'OL') out.push(list(n, true));
+      else if (tag === 'HR') out.push('<text:p text:style-name="HR"/>');
+      else if ([...n.children].some(c => /^(TABLE|UL|OL|H[1-6]|P|DIV|BLOCKQUOTE)$/.test(c.tagName))) blocks(n, out);
+      else {
+        const hm = /^H([1-6])$/.exec(tag), ps = flowParas(n, 0.75, {}, n.style.textAlign || n.getAttribute('align') || null);
+        (ps.length ? ps : [{ runs: [] }]).forEach(p => out.push(para(p, { h: hm ? Math.min(3, +hm[1]) : 0, indent: blockIndent(n) })));
+      }
+    }
+    flush();
+  }
+  const body = []; blocks(root, body);
+  if (!body.length) body.push('<text:p text:style-name="Standard"/>');
+  const content = `<?xml version="1.0" encoding="UTF-8"?><office:document-content ${ODF_NS} office:version="1.2"><office:font-face-decls>${bank.fontDecls()}</office:font-face-decls><office:automatic-styles><style:style style:name="Tbl" style:family="table"><style:table-properties style:width="16cm" table:align="margins"/></style:style><style:style style:name="Cell" style:family="table-cell"><style:table-cell-properties fo:border="0.5pt solid #808080" fo:padding="0.1cm"/></style:style>${bank.auto.join('')}</office:automatic-styles><office:body><office:text>${body.join('')}</office:text></office:body></office:document-content>`;
+  const hs = (n, sz, col) => `<style:style style:name="Heading_20_${n}" style:display-name="Heading ${n}" style:family="paragraph" style:parent-style-name="Heading" style:next-style-name="Standard" style:default-outline-level="${n}" style:class="text"><style:paragraph-properties fo:margin-top="${n === 1 ? '0.42' : '0.21'}cm" fo:margin-bottom="0.21cm" fo:keep-with-next="always"/><style:text-properties fo:font-size="${sz}pt" fo:color="#${col}" style:font-size-complex="${sz}pt"/></style:style>`;
+  const lvlB = i => `<text:list-level-style-bullet text:level="${i}" text:bullet-char="${['•', '◦', '▪'][(i - 1) % 3]}"><style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="listtab" text:list-tab-stop-position="${(i * 0.635).toFixed(3)}cm" fo:text-indent="-0.635cm" fo:margin-left="${(i * 0.635).toFixed(3)}cm"/></style:list-level-properties></text:list-level-style-bullet>`;
+  const lvlN = i => `<text:list-level-style-number text:level="${i}" style:num-suffix="." style:num-format="${['1', 'a', 'i'][(i - 1) % 3]}"><style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="listtab" text:list-tab-stop-position="${(i * 0.635).toFixed(3)}cm" fo:text-indent="-0.635cm" fo:margin-left="${(i * 0.635).toFixed(3)}cm"/></style:list-level-properties></text:list-level-style-number>`;
+  const lv = f => Array.from({ length: 10 }, (_, i) => f(i + 1)).join('');
+  const stylesXml = `<?xml version="1.0" encoding="UTF-8"?><office:document-styles ${ODF_NS} office:version="1.2"><office:font-face-decls>${bank.fontDecls()}</office:font-face-decls><office:styles><style:default-style style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.28cm" fo:line-height="108%"/><style:text-properties style:font-name="Calibri" fo:font-size="11pt" fo:language="en" fo:country="IN" style:font-name-complex="Calibri" style:font-size-complex="11pt" style:language-complex="hi" style:country-complex="IN"/></style:default-style><style:style style:name="Standard" style:family="paragraph" style:class="text"/><style:style style:name="Heading" style:family="paragraph" style:parent-style-name="Standard" style:next-style-name="Standard" style:class="text"/>${hs(1, 20, '2F5496')}${hs(2, 16, '2F5496')}${hs(3, 13, '1F3763')}<style:style style:name="List_20_Paragraph" style:display-name="List Paragraph" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:margin-bottom="0cm"/></style:style><style:style style:name="HR" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties fo:border-bottom="0.5pt solid #000000" fo:padding-bottom="0.05cm"/></style:style><text:list-style style:name="L1">${lv(lvlB)}</text:list-style><text:list-style style:name="L2">${lv(lvlN)}</text:list-style></office:styles><office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="21.001cm" fo:page-height="29.7cm" style:print-orientation="portrait" fo:margin-top="2.54cm" fo:margin-bottom="2.54cm" fo:margin-left="2.54cm" fo:margin-right="2.54cm"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1"/></office:master-styles></office:document-styles>`;
+  return odfPackage('odt', content, stylesXml, media, baseName());
+}
+
+/* ---------- ODS (Calc) ---------- */
+/** ODF formula "of:=SUM([.A1:.B3];[$Sheet2.C1])" -> Excel syntax "SUM(A1:B3,Sheet2!C1)" */
+function odfToExcelFormula(f) {
+  if (/^msoxl:/i.test(f)) return f.replace(/^msoxl:=?/i, '');
+  const s = f.replace(/^(of|oooc):/i, '').replace(/^=/, '');
+  const part = p => { const m = /^\$?(?:'((?:[^']|'')+)'|([^.']*))\.(.+)$/.exec(p); return m ? { sheet: m[1] !== undefined ? m[1].replace(/''/g, "'") : m[2], cell: m[3] } : { sheet: '', cell: p.replace(/^\./, '') }; };
+  const qs = n => /^[A-Za-z_][\w.]*$/.test(n) && !/^[A-Za-z]{1,3}\d+$/.test(n) ? n : `'${n.replace(/'/g, "''")}'`;
+  return s.split(/("(?:[^"]|"")*")/).map((seg, i) => i % 2 ? seg : seg
+    .replace(/\[([^\]]*)\]/g, (m, ref) => { const [a, b] = ref.split(':').map(part); return (a.sheet ? qs(a.sheet) + '!' : '') + a.cell + (b ? ':' + b.cell : ''); })
+    .replace(/;/g, ',').replace(/\b(?:COM\.MICROSOFT|ORG\.OPENOFFICE|ORG\.LIBREOFFICE)\./gi, '').replace(/\b(TRUE|FALSE)\(\)/gi, '$1')).join('');
+}
+/** Excel syntax -> ODF OpenFormula (stored as of:=…) */
+function excelToOdfFormula(raw) {
+  const RE = /((?:'(?:[^']|'')+'|[A-Za-z_][\w.]*)!)?(\$?[A-Za-z]{1,3}\$?\d+)(?::(\$?[A-Za-z]{1,3}\$?\d+))?(?![\w(!])/g;
+  return 'of:=' + raw.split(/("(?:[^"]|"")*")/).map((seg, i) => i % 2 ? seg : seg
+    .replace(RE, (m, sh, a, b, off, all) => { const prev = all[off - 1]; if (prev && /[\w.:$]/.test(prev) && !sh) return m; const S = sh ? '$' + sh.slice(0, -1) : ''; return `[${S}.${a}${b ? ':.' + b : ''}]`; })
+    .replace(/\[[^\]]*\]|,/g, m => m === ',' ? ';' : m)
+    .replace(/(^|[^\w.])CONCAT\(/gi, '$1CONCATENATE(').replace(/(^|[^\w.])(IFS|TEXTJOIN|XLOOKUP|MAXIFS|MINIFS|SWITCH)\(/gi, '$1COM.MICROSOFT.$2(')).join('');
+}
+const odfSerial = iso => { const m = /^(-?\d{4,})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d)(?::(\d\d(?:\.\d+)?))?)?/.exec(iso || ''); if (!m) return null; return (Date.UTC(+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), 0) + (+(m[6] || 0)) * 1000 - Date.UTC(1899, 11, 30)) / 864e5; };
+const odfDuration = v => { const m = /^-?P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?$/.exec(v || ''); if (!m) return null; return ((+(m[1] || 0)) * 24 + (+(m[2] || 0)) + (+(m[3] || 0)) / 60 + (+(m[4] || 0)) / 3600) / 24; };
+async function importOds(z) {
+  const { content, stylesDoc, styles } = await odfOpen(z, 'ods');
+  const dataFmt = {};
+  for (const d of [stylesDoc, content]) if (d) for (const el of d.getElementsByTagNameNS(ODF.number, '*')) {
+    const ln = el.localName; if (!/-style$/.test(ln)) continue;
+    let f = null;
+    if (ln === 'percentage-style') f = 'percent';
+    else if (ln === 'currency-style') { const sym = (okids(el, 'number', 'currency-symbol')[0] || {}).textContent || ''; f = /\$/.test(sym) ? 'usd' : /€|EUR/.test(sym) ? 'eur' : /£|GBP/.test(sym) ? 'gbp' : 'currency'; }
+    else if (ln === 'date-style') f = okids(el, 'number', 'hours').length ? 'datetime' : 'date';
+    else if (ln === 'time-style') f = 'time';
+    else if (ln === 'text-style') f = 'text';
+    else if (ln === 'number-style') { const n = okids(el, 'number', 'number')[0]; if (n) f = +(oa(n, 'number', 'decimal-places') || 0) === 0 ? (oa(n, 'number', 'grouping') === 'true' ? 'int' : null) : 'number'; }
+    if (f) dataFmt[oa(el, 'style', 'name')] = f;
+  }
+  const cellStyleCache = {};
+  const cellStyle = name => {
+    if (!name) return null; if (name in cellStyleCache) return cellStyleCache[name];
+    const s = {}, g = (part, ns, p) => odfProp(styles, name, part, ns, p);
+    const fw = g('tp', 'fo', 'font-weight'); if (fw === 'bold' || +fw >= 600) s.b = true;
+    if (g('tp', 'fo', 'font-style') === 'italic') s.i = true;
+    const u = g('tp', 'style', 'text-underline-style'); if (u && u !== 'none') s.u = true;
+    const col = odfColor(g('tp', 'fo', 'color')); if (col && col.toLowerCase() !== '#000000') s.color = col;
+    const bg = odfColor(g('cp', 'fo', 'background-color')); if (bg) s.bg = bg;
+    const al = { center: 'center', end: 'right', right: 'right', left: 'left' }[g('pp', 'fo', 'text-align')]; if (al) s.align = al;
+    const ds = odfStyleAttr(styles, name, 'data'); if (ds && dataFmt[ds]) s.fmt = dataFmt[ds];
+    return (cellStyleCache[name] = Object.keys(s).length ? s : null);
+  };
+  const MAX_CELLS = 500000; let cellCount = 0;
+  const sheets = [];
+  const ss = content.getElementsByTagNameNS(ODF.office, 'spreadsheet')[0];
+  if (!ss) throw new Error('No spreadsheet found in this .ods file.');
+  for (const t of okids(ss, 'table', 'table')) {
+    const sh = newSheet(oa(t, 'table', 'name') || 'Sheet' + (sheets.length + 1)), colDef = [];
+    let c = 0;
+    const cols = el => okids(el, 'table', 'table-column', 'table-columns', 'table-header-columns', 'table-column-group').flatMap(x => x.localName === 'table-column' ? [x] : cols(x));
+    for (const col of cols(t)) {
+      const rep = +oa(col, 'table', 'number-columns-repeated') || 1, w = odfLen(odfProp(styles, oa(col, 'table', 'style-name'), 'colp', 'style', 'column-width')), ds = oa(col, 'table', 'default-cell-style-name');
+      for (let k = 0; k < rep && c < 1024; k++, c++) { if (w && c < 200) sh.colW[c] = Math.round(w / 0.75); colDef[c] = ds; }
+      if (c >= 1024) break;
+    }
+    const rowsOf = el => okids(el, 'table', 'table-row', 'table-header-rows', 'table-rows', 'table-row-group').flatMap(x => x.localName === 'table-row' ? [x] : rowsOf(x));
+    let r = 0;
+    for (const tr of rowsOf(t)) {
+      const rrep = +oa(tr, 'table', 'number-rows-repeated') || 1, rowCells = [];
+      let cc = 0;
+      for (const tc of okids(tr, 'table', 'table-cell', 'covered-table-cell')) {
+        const crep = +oa(tc, 'table', 'number-columns-repeated') || 1;
+        const f = oa(tc, 'table', 'formula'), vt = oa(tc, 'office', 'value-type'), ps = okids(tc, 'text', 'p');
+        let v = '';
+        if (f) v = '=' + odfToExcelFormula(f);
+        else if (vt === 'float' || vt === 'percentage' || vt === 'currency') { const n = +oa(tc, 'office', 'value'); v = isFinite(n) ? String(n) : ''; }
+        else if (vt === 'date') { const n = odfSerial(oa(tc, 'office', 'date-value')); v = n === null ? '' : String(Math.round(n * 1e10) / 1e10); }
+        else if (vt === 'time') { const n = odfDuration(oa(tc, 'office', 'time-value')); v = n === null ? '' : String(Math.round(n * 1e10) / 1e10); }
+        else if (vt === 'boolean') v = oa(tc, 'office', 'boolean-value') === 'true' ? 'TRUE' : 'FALSE';
+        else if (ps.length) {
+          v = ps.map(odfPlain).join('\n');
+          if (/^['=]/.test(v) || (v !== '' && typeof parseLiteral(v) !== 'string')) v = "'" + v;   // text stays text
+        }
+        if (v !== '') {
+          const st = cellStyle(oa(tc, 'table', 'style-name') || colDef[cc]);
+          for (let k = 0; k < Math.min(crep, 256); k++) rowCells.push([cc + k, v, st]);
+        }
+        cc += crep; if (cc > 16384) break;
+      }
+      if (rowCells.length) for (let k = 0; k < Math.min(rrep, 1000); k++, r++) {
+        if (r >= 1048576) break;
+        for (const [col, v, st] of rowCells) {
+          if (col >= 16384) continue;
+          const cell = { v: k ? shiftFormula(v, k, 0) : v }; if (st) cell.s = { ...st };
+          sh.cells[key(r, col)] = cell;
+          if (++cellCount > MAX_CELLS) throw new Error(`This spreadsheet has more than ${MAX_CELLS.toLocaleString()} cells, which is too large for Office Lite.`);
+        }
+      }
+      else r += rrep;
+      if (r >= 1048576) break;
+    }
+    sheets.push(sh);
+  }
+  if (!sheets.length) sheets.push(newSheet('Sheet1'));
+  return { sheets };
+}
+function buildOds(book, valueOf, risky) {
+  const bank = odfBank(), cellKey = {}, colKey = {};
+  const NUMFMT = {
+    number: ['N2', '<number:number-style style:name="N2"><number:number number:decimal-places="2" number:min-integer-digits="1" number:grouping="true"/></number:number-style>'],
+    int: ['N0', '<number:number-style style:name="N0"><number:number number:decimal-places="0" number:min-integer-digits="1" number:grouping="true"/></number:number-style>'],
+    percent: ['NPCT', '<number:percentage-style style:name="NPCT"><number:number number:decimal-places="2" number:min-integer-digits="1"/><number:text>%</number:text></number:percentage-style>'],
+    currency: ['NINR', '<number:currency-style style:name="NINR"><number:currency-symbol number:language="en" number:country="IN">₹</number:currency-symbol><number:number number:decimal-places="2" number:min-integer-digits="1" number:grouping="true"/></number:currency-style>'],
+    usd: ['NUSD', '<number:currency-style style:name="NUSD"><number:currency-symbol number:language="en" number:country="US">$</number:currency-symbol><number:number number:decimal-places="2" number:min-integer-digits="1" number:grouping="true"/></number:currency-style>'],
+    eur: ['NEUR', '<number:currency-style style:name="NEUR"><number:currency-symbol>€</number:currency-symbol><number:number number:decimal-places="2" number:min-integer-digits="1" number:grouping="true"/></number:currency-style>'],
+    gbp: ['NGBP', '<number:currency-style style:name="NGBP"><number:currency-symbol number:language="en" number:country="GB">£</number:currency-symbol><number:number number:decimal-places="2" number:min-integer-digits="1" number:grouping="true"/></number:currency-style>'],
+    date: ['NDATE', '<number:date-style style:name="NDATE"><number:day number:style="long"/><number:text>-</number:text><number:month number:style="long"/><number:text>-</number:text><number:year number:style="long"/></number:date-style>'],
+    datetime: ['NDT', '<number:date-style style:name="NDT"><number:day number:style="long"/><number:text>-</number:text><number:month number:style="long"/><number:text>-</number:text><number:year number:style="long"/><number:text> </number:text><number:hours number:style="long"/><number:text>:</number:text><number:minutes number:style="long"/></number:date-style>'],
+    time: ['NTIME', '<number:time-style style:name="NTIME"><number:hours number:style="long"/><number:text>:</number:text><number:minutes number:style="long"/><number:text>:</number:text><number:seconds number:style="long"/></number:time-style>'],
+    text: ['NTEXT', '<number:text-style style:name="NTEXT"><number:text-content/></number:text-style>'],
+  };
+  const usedFmt = new Set(), auto = [];
+  const cellStyleName = s => {
+    if (!s) return null;
+    const tp = bank.textProps({ b: s.b, i: s.i, u: s.u, color: s.color }), bg = hex(s.bg), al = { left: 'start', center: 'center', right: 'end' }[s.align], nf = NUMFMT[s.fmt];
+    if (!tp && !bg && !al && !nf) return null;
+    const k = [tp, bg, al, s.fmt].join('|'); if (cellKey[k]) return cellKey[k];
+    if (nf) usedFmt.add(s.fmt);
+    const n = cellKey[k] = 'ce' + (Object.keys(cellKey).length + 1);
+    auto.push(`<style:style style:name="${n}" style:family="table-cell" style:parent-style-name="Default"${nf ? ` style:data-style-name="${nf[0]}"` : ''}>${bg || al ? `<style:table-cell-properties${bg ? ` fo:background-color="#${bg}"` : ''}${al ? ' style:text-align-source="fix"' : ''}/>` : ''}${al ? `<style:paragraph-properties fo:text-align="${al}"/>` : ''}${tp ? `<style:text-properties${tp}/>` : ''}</style:style>`);
+    return n;
+  };
+  const colStyle = px => { const k = Math.round(px); if (colKey[k]) return colKey[k]; const n = colKey[k] = 'co' + (Object.keys(colKey).length + 1); auto.push(`<style:style style:name="${n}" style:family="table-column"><style:table-column-properties fo:break-before="auto" style:column-width="${cmOf(k * 0.75)}"/></style:style>`); return n; };
+  const CUR = { currency: 'INR', usd: 'USD', eur: 'EUR', gbp: 'GBP' };
+  const p2 = n => String(n).padStart(2, '0');
+  const numAttrs = (n, fmt) => {
+    if (fmt === 'percent') return `office:value-type="percentage" office:value="${n}"`;
+    if (CUR[fmt]) return `office:value-type="currency" office:currency="${CUR[fmt]}" office:value="${n}"`;
+    if (fmt === 'date' || fmt === 'datetime') { const d = new Date(Date.UTC(1899, 11, 30) + Math.round(n * 864e5)); if (!isNaN(d)) return `office:value-type="date" office:date-value="${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())}${fmt === 'datetime' ? `T${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}:${p2(d.getUTCSeconds())}` : ''}"`; }
+    if (fmt === 'time') { const s = Math.round(n * 86400), sign = s < 0 ? '-' : '', a = Math.abs(s); return `office:value-type="time" office:time-value="${sign}PT${Math.floor(a / 3600)}H${p2(Math.floor(a / 60) % 60)}M${p2(a % 60)}S"`; }
+    return `office:value-type="float" office:value="${n}"`;
+  };
+  const textP = s => String(s).split('\n').map(l => `<text:p>${odfText(l)}</text:p>`).join('');
+  const tables = book.sheets.map((sh, si) => {
+    let maxR = -1, maxC = -1; const rows = {};
+    for (const [k, cell] of Object.entries(sh.cells)) { const p = parseRef(k); if (!p) continue; (rows[p.r] = rows[p.r] || {})[p.c] = cell; maxR = Math.max(maxR, p.r); maxC = Math.max(maxC, p.c); }
+    const ncol = Math.max(maxC + 1, 1);
+    let cols = '';
+    for (let c = 0; c < ncol; c++) cols += `<table:table-column table:style-name="${colStyle(sh.colW[c] || 80)}" table:default-cell-style-name="Default"/>`;
+    let data = '', emptyRun = 0;
+    const flushEmpty = () => { if (emptyRun) data += `<table:table-row${emptyRun > 1 ? ` table:number-rows-repeated="${emptyRun}"` : ''}><table:table-cell table:number-columns-repeated="${ncol}"/></table:table-row>`; emptyRun = 0; };
+    for (let r = 0; r <= maxR; r++) {
+      const row = rows[r]; if (!row) { emptyRun++; continue; }
+      flushEmpty();
+      data += '<table:table-row>'; let gap = 0;
+      for (let c = 0; c < ncol; c++) {
+        const cell = row[c], raw = cell && cell.v;
+        const s0 = cell ? { ...(cell.s || {}) } : null; if (s0 && !s0.fmt) { const af = autoFmt(raw); if (af) s0.fmt = af; }
+        const sn = cell ? cellStyleName(s0) : null, sa = sn ? ` table:style-name="${sn}"` : '';
+        if (raw === undefined || raw === null || raw === '') { if (sn) { if (gap) { data += `<table:table-cell${gap > 1 ? ` table:number-columns-repeated="${gap}"` : ''}/>`; gap = 0; } data += `<table:table-cell${sa}/>`; } else gap++; continue; }
+        if (gap) { data += `<table:table-cell${gap > 1 ? ` table:number-columns-repeated="${gap}"` : ''}/>`; gap = 0; }
+        if (raw[0] === '=' && raw.length > 1 && riskyFormula(raw)) { if (risky) risky.n++; data += `<table:table-cell${sa} office:value-type="string">${textP(raw)}</table:table-cell>`; continue; }
+        if (raw[0] === '=' && raw.length > 1) {
+          const v = valueOf(si, r, c), fa = ` table:formula="${escX(excelToOdfFormula(raw.slice(1)))}"`;
+          if (typeof v === 'number' && isFinite(v)) data += `<table:table-cell${sa}${fa} ${numAttrs(v, s0.fmt)}>${textP(fmtValue(v, s0.fmt))}</table:table-cell>`;
+          else if (typeof v === 'boolean') data += `<table:table-cell${sa}${fa} office:value-type="boolean" office:boolean-value="${v}">${textP(v ? 'TRUE' : 'FALSE')}</table:table-cell>`;
+          else { const t = v instanceof FErr ? v.err : typeof v === 'number' ? '#NUM!' : str(v); data += `<table:table-cell${sa}${fa} office:value-type="string" office:string-value="${escX(t)}">${textP(t)}</table:table-cell>`; }
+          continue;
+        }
+        const lit = s0.fmt === 'text' ? (raw[0] === "'" ? raw.slice(1) : raw) : parseLiteral(raw);
+        if (typeof lit === 'number') data += `<table:table-cell${sa} ${numAttrs(lit, s0.fmt)}>${textP(fmtValue(lit, s0.fmt))}</table:table-cell>`;
+        else if (typeof lit === 'boolean') data += `<table:table-cell${sa} office:value-type="boolean" office:boolean-value="${lit}">${textP(lit ? 'TRUE' : 'FALSE')}</table:table-cell>`;
+        else data += `<table:table-cell${sa} office:value-type="string">${textP(lit)}</table:table-cell>`;
+      }
+      data += '</table:table-row>';
+    }
+    flushEmpty();
+    if (!data) data = `<table:table-row><table:table-cell/></table:table-row>`;
+    return `<table:table table:name="${escX((sh.name || 'Sheet' + (si + 1)).slice(0, 100))}" table:style-name="ta1">${cols}${data}</table:table>`;
+  });
+  const content = `<?xml version="1.0" encoding="UTF-8"?><office:document-content ${ODF_NS} office:version="1.2"><office:font-face-decls>${bank.fontDecls()}</office:font-face-decls><office:automatic-styles><style:style style:name="ta1" style:family="table" style:master-page-name="Default"><style:table-properties table:display="true" style:writing-mode="lr-tb"/></style:style>${[...usedFmt].map(f => NUMFMT[f][1]).join('')}${auto.join('')}</office:automatic-styles><office:body><office:spreadsheet>${tables.join('')}</office:spreadsheet></office:body></office:document-content>`;
+  const stylesXml = `<?xml version="1.0" encoding="UTF-8"?><office:document-styles ${ODF_NS} office:version="1.2"><office:font-face-decls>${bank.fontDecls()}</office:font-face-decls><office:styles><style:default-style style:family="table-cell"><style:text-properties style:font-name="Calibri" fo:font-size="11pt" fo:language="en" fo:country="IN"/></style:default-style><style:style style:name="Default" style:family="table-cell"/></office:styles><office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="21.001cm" fo:page-height="29.7cm" style:print-orientation="portrait" fo:margin-top="1.9cm" fo:margin-bottom="1.9cm" fo:margin-left="1.8cm" fo:margin-right="1.8cm"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Default" style:page-layout-name="pm1"/></office:master-styles></office:document-styles>`;
+  return odfPackage('ods', content, stylesXml, [], baseName());
+}
+
+/* ---------- ODP (Impress) ---------- */
+async function importOdp(z) {
+  const { content, stylesDoc, styles } = await odfOpen(z, 'odp');
+  let wPt = 28 * 72 / 2.54, hPt = 15.75 * 72 / 2.54;
+  const masters = {};
+  if (stylesDoc) {
+    const layouts = {}; for (const pl of stylesDoc.getElementsByTagNameNS(ODF.style, 'page-layout')) layouts[oa(pl, 'style', 'name')] = okids(pl, 'style', 'page-layout-properties')[0];
+    for (const mp of stylesDoc.getElementsByTagNameNS(ODF.style, 'master-page')) masters[oa(mp, 'style', 'name')] = mp;
+    const mp0 = stylesDoc.getElementsByTagNameNS(ODF.style, 'master-page')[0], plp = mp0 && layouts[oa(mp0, 'style', 'page-layout-name')];
+    const w = odfLen(oa(plp, 'fo', 'page-width')), h = odfLen(oa(plp, 'fo', 'page-height')); if (w > 0 && h > 0) { wPt = w; hPt = h; }
+  }
+  const S = 960 / wPt, H = Math.round(hPt * S);
+  const bgOf = name => { const fill = odfProp(styles, name, 'dp', 'draw', 'fill'); return fill === 'solid' ? odfColor(odfProp(styles, name, 'dp', 'draw', 'fill-color')) : null; };
+  const slides = [];
+  for (const page of content.getElementsByTagNameNS(ODF.draw, 'page')) {
+    const mp = masters[oa(page, 'draw', 'master-page-name')];
+    const slide = { bg: bgOf(oa(page, 'draw', 'style-name')) || (mp && bgOf(oa(mp, 'draw', 'style-name'))) || '#ffffff', items: [] };
+    const box = n => {
+      let x = odfLen(oa(n, 'svg', 'x')), y = odfLen(oa(n, 'svg', 'y'));
+      const tr = /translate\(\s*([-\d.]+\w*)[\s,]+([-\d.]+\w*)\s*\)/.exec(oa(n, 'draw', 'transform') || '');
+      if (x === null && tr) { x = odfLen(tr[1]); y = odfLen(tr[2]); }
+      return { x: Math.round((x || 0) * S), y: Math.round((y || 0) * S), w: Math.max(4, Math.round((odfLen(oa(n, 'svg', 'width')) || 100) * S)), h: Math.max(4, Math.round((odfLen(oa(n, 'svg', 'height')) || 40) * S)) };
+    };
+    const txt = (container, shapeStyle) => {
+      let fsMax = 0, any = false;
+      const sizeCss = pt => { const px = Math.round(pt * S * 10) / 10; fsMax = Math.max(fsMax, px); return px + 'px'; };
+      const paraHtml = (p, bullet) => {
+        const sn = oa(p, 'text', 'style-name'), al = odfAlign(styles, sn);
+        let inner = '';
+        for (const n of p.childNodes) {
+          if (n.nodeType === 3) inner += escH(n.nodeValue.replace(/[ \t\r\n]+/g, ' '));
+          else if (n.nodeType === 1) {
+            if (n.localName === 'span') { const css = odfTextCss(styles, oa(n, 'text', 'style-name'), sizeCss), t = escH(odfPlain(n)).replace(/\n/g, '<br>'); inner += css && t ? `<span style="${css}">${t}</span>` : t; }
+            else if (n.localName === 'line-break') inner += '<br>';
+            else if (n.localName === 's') inner += '&nbsp;'.repeat(clamp(+oa(n, 'text', 'c') || 1, 1, 200));
+            else if (n.localName === 'tab') inner += '\t';
+            else if (n.localName !== 'note' && n.localName !== 'annotation') inner += escH(odfPlain(n));
+          }
+        }
+        if (inner.replace(/<[^>]+>|&nbsp;/g, '').trim()) any = true;
+        const pcss = odfTextCss(styles, sn, sizeCss);
+        if (pcss && inner) inner = `<span style="${pcss}">${inner}</span>`;
+        return `<div${al ? ` style="text-align:${al}"` : ''}>${bullet && inner ? '• ' : ''}${inner || '<br>'}</div>`;
+      };
+      const walkT = (el, inList) => {
+        let h = '';
+        for (const c of el.children) {
+          if (c.localName === 'p' || c.localName === 'h') h += paraHtml(c, inList);
+          else if (c.localName === 'list' || c.localName === 'list-item' || c.localName === 'list-header') h += walkT(c, c.localName === 'list-header' ? false : true);
+        }
+        return h;
+      };
+      const html = walkT(container, false);
+      return { html, fsMax, empty: !any };
+    };
+    const defFs = name => { const v = odfLen(odfProp(styles, name, 'tp', 'fo', 'font-size')); return v ? Math.round(v * S) : Math.round(18 * S); };
+    const walk = async el => {
+      for (const n of el.children) {
+        if (n.namespaceURI !== ODF.draw) continue;
+        const ln = n.localName, gs = oa(n, 'draw', 'style-name') || oa(n, 'presentation', 'style-name');
+        if (ln === 'g') { await walk(n); continue; }
+        if (ln === 'frame') {
+          const im = okids(n, 'draw', 'image')[0], tb = okids(n, 'draw', 'text-box')[0], b = box(n);
+          if (im) { const src = await odfImage(z, oa(im, 'xlink', 'href')); if (src) slide.items.push({ id: uid(), type: 'image', src, ...b }); continue; }
+          if (!tb) continue;
+          const t = txt(tb), cls = oa(n, 'presentation', 'class');
+          if (t.empty && (oa(n, 'presentation', 'placeholder') === 'true' || cls)) continue;
+          const fs = defFs(oa(n, 'presentation', 'style-name') || gs) || (cls === 'title' ? Math.round(44 * S) : Math.round(32 * S));
+          const va = { middle: 'center', bottom: 'bottom' }[odfProp(styles, gs, 'gp', 'draw', 'textarea-vertical-align')];
+          slide.items.push({ id: uid(), type: 'text', ...b, fs: t.fsMax || fs, html: t.empty ? '' : t.html, ...(va ? { valign: va } : {}) });
+          continue;
+        }
+        if (ln === 'custom-shape' || ln === 'rect' || ln === 'ellipse' || ln === 'circle') {
+          const geo = okids(n, 'draw', 'enhanced-geometry')[0], gt = oa(geo, 'draw', 'type') || '';
+          const type = ln === 'ellipse' || ln === 'circle' || /ellipse|circle/.test(gt) ? 'ellipse' : 'rect';
+          const fillMode = odfProp(styles, gs, 'gp', 'draw', 'fill'), stroke = odfProp(styles, gs, 'gp', 'draw', 'stroke');
+          const fill = fillMode === 'none' ? null : odfColor(odfProp(styles, gs, 'gp', 'draw', 'fill-color')) || (fillMode === 'solid' ? '#729fcf' : null);
+          const line = stroke === 'none' ? null : odfColor(odfProp(styles, gs, 'gp', 'svg', 'stroke-color')) || (stroke ? '#3465a4' : null);
+          const t = txt(n), va = { top: 'top', bottom: 'bottom' }[odfProp(styles, gs, 'gp', 'draw', 'textarea-vertical-align')] || 'center';
+          const it = { id: uid(), type: fill || line ? type : 'text', ...box(n), fs: t.fsMax || defFs(gs), html: t.empty ? '' : t.html, valign: va, align: 'center' };
+          if (fill) it.fill = fill; if (line && it.type !== 'text') it.line = line;
+          if (it.type === 'text' && t.empty) continue;
+          slide.items.push(it);
+        }
+      }
+    };
+    await walk(page);
+    slides.push(slide);
+  }
+  return { h: H, slides };
+}
+function buildOdp(pres) {
+  const bank = odfBank(), media = [], H = pres.h || 540;
+  const tmp = document.createElement('div');
+  const graphic = (it, kind) => {
+    const fill = it.fill && hex(it.fill), line = it.line && hex(it.line), va = { center: 'middle', bottom: 'bottom' }[it.valign] || 'top';
+    return bank.raw('gr', ['g', kind, fill, line, va].join('|'), n => `<style:style style:name="${n}" style:family="graphic"><style:graphic-properties draw:stroke="${line ? 'solid' : 'none'}"${line ? ` svg:stroke-color="#${line}" svg:stroke-width="0.053cm"` : ''} draw:fill="${fill ? 'solid' : 'none'}"${fill ? ` draw:fill-color="#${fill}"` : ''} draw:textarea-vertical-align="${va}" draw:auto-grow-height="false" fo:min-height="0cm" fo:padding-top="0.13cm" fo:padding-bottom="0.13cm" fo:padding-left="0.25cm" fo:padding-right="0.25cm" fo:wrap-option="wrap"/></style:style>`);
+  };
+  const paras = it => {
+    tmp.innerHTML = cleanHtml(it.html || '');
+    const base = { size: it.fs || 18 }; if (it.color) base.color = it.color; if (it.font) base.font = it.font;
+    const ps = flowParas(tmp, 1, base, it.align || null);
+    return (ps.length ? ps : [{ runs: [], align: it.align }]).map(p => `<text:p text:style-name="${bank.p('Standard', p.align || it.align, 0)}">${odfRuns(bank, p.runs.filter(r => !r.img && r.t))}</text:p>`).join('');
+  };
+  const pos = it => `svg:x="${cmOf(it.x)}" svg:y="${cmOf(it.y)}" svg:width="${cmOf(Math.max(1, it.w))}" svg:height="${cmOf(Math.max(1, it.h))}"`;
+  const pages = pres.slides.map((s, si) => {
+    const bg = hex(s.bg) || 'FFFFFF';
+    const dp = bank.raw('dp', 'dp' + bg, n => `<style:style style:name="${n}" style:family="drawing-page"><style:drawing-page-properties draw:background-size="full" draw:fill="solid" draw:fill-color="#${bg}"/></style:style>`);
+    let shapes = '';
+    for (const it of s.items) {
+      if (it.type === 'image') {
+        const d = imageForOffice(it.src); if (!d) continue;
+        const name = `image${media.length + 1}.${d.ext}`; media.push({ name, bytes: d.bytes });
+        shapes += `<draw:frame draw:style-name="${graphic({}, 'img')}" ${pos(it)}><draw:image xlink:href="Pictures/${name}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"><text:p/></draw:image></draw:frame>`;
+      } else if (it.type === 'text') shapes += `<draw:frame draw:style-name="${graphic(it, 'text')}" ${pos(it)}><draw:text-box>${paras(it)}</draw:text-box></draw:frame>`;
+      else {
+        const ell = it.type === 'ellipse';
+        shapes += `<draw:custom-shape draw:style-name="${graphic(it, 'shape')}" ${pos(it)}>${paras(it)}<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="${ell ? 'ellipse' : 'rectangle'}" draw:enhanced-path="${ell ? 'U 10800 10800 10800 10800 0 360 Z N' : 'M 0 0 L 21600 0 21600 21600 0 21600 Z N'}"/></draw:custom-shape>`;
+      }
+    }
+    return `<draw:page draw:name="page${si + 1}" draw:style-name="${dp}" draw:master-page-name="Default">${shapes}</draw:page>`;
+  });
+  const content = `<?xml version="1.0" encoding="UTF-8"?><office:document-content ${ODF_NS} office:version="1.2"><office:font-face-decls>${bank.fontDecls()}</office:font-face-decls><office:automatic-styles>${bank.auto.join('')}</office:automatic-styles><office:body><office:presentation>${pages.join('')}</office:presentation></office:body></office:document-content>`;
+  const stylesXml = `<?xml version="1.0" encoding="UTF-8"?><office:document-styles ${ODF_NS} office:version="1.2"><office:font-face-decls>${bank.fontDecls()}</office:font-face-decls><office:styles><style:default-style style:family="graphic"><style:graphic-properties draw:fill="none" draw:stroke="none"/><style:paragraph-properties fo:margin-top="0cm" fo:margin-bottom="0cm"/><style:text-properties style:font-name="Calibri" fo:font-size="18pt" fo:language="en" fo:country="IN"/></style:default-style><style:style style:name="Standard" style:family="paragraph"/></office:styles><office:automatic-styles><style:page-layout style:name="PM1"><style:page-layout-properties fo:margin-top="0cm" fo:margin-bottom="0cm" fo:margin-left="0cm" fo:margin-right="0cm" fo:page-width="${cmOf(960)}" fo:page-height="${cmOf(H)}" style:print-orientation="landscape"/></style:page-layout><style:style style:name="Mdp1" style:family="drawing-page"><style:drawing-page-properties draw:background-size="full" draw:fill="solid" draw:fill-color="#ffffff"/></style:style></office:automatic-styles><office:master-styles><style:master-page style:name="Default" style:page-layout-name="PM1" draw:style-name="Mdp1"/></office:master-styles></office:document-styles>`;
+  return odfPackage('odp', content, stylesXml, media, baseName());
+}
+
+/* =====================================================================
+   Language (English / हिन्दी) and accessibility labels
+   UI text is translated where it is shown; document content is never touched.
+   ===================================================================== */
+const APP_VERSION = '1.1.0';
+const HI = {
+  'Home': 'होम', '⌂ Home': '⌂ होम', 'Open': 'खोलें', '💾 Save': '💾 सेव करें', 'Save as / Export': 'इस रूप में सेव / एक्सपोर्ट', 'File name': 'फ़ाइल का नाम', 'Ctrl+S': 'सेव करें (Ctrl+S)',
+  'Create new': 'नया बनाएँ', 'Blank document': 'खाली दस्तावेज़', 'Blank workbook': 'खाली वर्कबुक', 'Blank presentation': 'खाली प्रेज़ेंटेशन', 'Open file': 'फ़ाइल खोलें',
+  'Recent (this session)': 'हाल की फ़ाइलें (इस सत्र में)', 'Nothing opened yet': 'अभी तक कुछ नहीं खोला गया', 'Language': 'भाषा', 'Default format': 'डिफ़ॉल्ट फ़ॉर्मेट',
+  'Or drag and drop a document, spreadsheet, presentation, CSV or text file anywhere on this window.': 'या कोई दस्तावेज़, स्प्रेडशीट, प्रेज़ेंटेशन, CSV या टेक्स्ट फ़ाइल इस विंडो पर खींचकर छोड़ें।',
+  'Word · Excel · PowerPoint. Works offline, no install needed.': 'वर्ड · एक्सेल · पावरपॉइंट। बिना इंटरनेट के चलता है, इंस्टॉल की ज़रूरत नहीं।',
+  'Privacy:': 'गोपनीयता:', 'Keyboard:': 'कीबोर्ड:',
+  'Office Lite works only on this computer. It has no internet connection, collects no personal data, and sends nothing anywhere.': 'Office Lite केवल इसी कंप्यूटर पर काम करता है। यह इंटरनेट से नहीं जुड़ता, कोई व्यक्तिगत डेटा नहीं लेता और कहीं कुछ नहीं भेजता।',
+  'Tab moves between controls. Ctrl+O open, Ctrl+S save, Ctrl+Z undo, F5 slideshow. In PowerPoint, Tab selects the next object and Enter edits it.': 'Tab से अगले बटन पर जाएँ। Ctrl+O खोलें, Ctrl+S सेव, Ctrl+Z वापस, F5 स्लाइड शो। पावरपॉइंट में Tab से अगली वस्तु चुनें और Enter से संपादित करें।',
+  'Word': 'वर्ड', 'Excel': 'एक्सेल', 'PowerPoint': 'पावरपॉइंट', 'Ready': 'तैयार', 'English (India)': 'अंग्रेज़ी (भारत)', '● unsaved': '● सेव नहीं हुआ', 'saved': 'सेव हो गया',
+  'Undo (Ctrl+Z)': 'वापस लें (Ctrl+Z)', 'Redo (Ctrl+Y)': 'फिर से करें (Ctrl+Y)', 'Paragraph style': 'पैराग्राफ़ शैली', 'Normal': 'सामान्य', 'Heading 1': 'शीर्षक 1', 'Heading 2': 'शीर्षक 2', 'Heading 3': 'शीर्षक 3',
+  'Font': 'फ़ॉन्ट', 'Font size': 'फ़ॉन्ट आकार', 'Bold (Ctrl+B)': 'बोल्ड (Ctrl+B)', 'Italic (Ctrl+I)': 'इटैलिक (Ctrl+I)', 'Underline (Ctrl+U)': 'रेखांकित (Ctrl+U)', 'Strikethrough': 'काटी हुई रेखा',
+  'Font colour': 'फ़ॉन्ट रंग', 'Highlight colour': 'हाइलाइट रंग', 'Clear formatting': 'फ़ॉर्मेटिंग हटाएँ', 'Align left': 'बाएँ संरेखित', 'Center': 'बीच में', 'Align right': 'दाएँ संरेखित', 'Justify': 'दोनों ओर संरेखित',
+  'Bullets': 'बुलेट', 'Numbering': 'क्रमांकन', 'Decrease indent': 'इंडेंट घटाएँ', 'Increase indent': 'इंडेंट बढ़ाएँ', 'Insert table': 'तालिका डालें', '▦ Table': '▦ तालिका', 'Insert picture': 'चित्र डालें', '🖼 Picture': '🖼 चित्र',
+  'Horizontal line': 'क्षैतिज रेखा', 'Find & replace (Ctrl+H)': 'खोजें और बदलें (Ctrl+H)', '🔍 Find': '🔍 खोजें', 'Print / PDF (Ctrl+P)': 'प्रिंट / PDF (Ctrl+P)', 'Print / PDF': 'प्रिंट / PDF', '🖨 Print': '🖨 प्रिंट', 'Zoom': 'ज़ूम',
+  'Cut (Ctrl+X)': 'काटें (Ctrl+X)', 'Copy (Ctrl+C)': 'कॉपी (Ctrl+C)', 'Paste (Ctrl+V)': 'चिपकाएँ (Ctrl+V)', 'Fill colour': 'भराव रंग', 'No fill': 'भराव नहीं', 'Number format': 'संख्या फ़ॉर्मेट', 'General': 'सामान्य',
+  'Number (0.00)': 'संख्या (0.00)', 'Number (0)': 'संख्या (0)', 'Currency (₹)': 'मुद्रा (₹)', 'Currency ($)': 'मुद्रा ($)', 'Currency (€)': 'मुद्रा (€)', 'Currency (£)': 'मुद्रा (£)', 'Percentage': 'प्रतिशत', 'Date': 'तारीख़', 'Time': 'समय', 'Date & time': 'तारीख़ और समय', 'Text': 'टेक्स्ट',
+  'AutoSum': 'ऑटो योग', 'Σ Sum': 'Σ योग', 'Insert function': 'फ़ंक्शन डालें', 'fx Function…': 'fx फ़ंक्शन…', 'Insert row above': 'ऊपर पंक्ति डालें', 'Insert column left': 'बाएँ कॉलम डालें', 'Delete row(s)': 'पंक्ति हटाएँ', 'Delete column(s)': 'कॉलम हटाएँ',
+  '+Row': '+पंक्ति', '+Col': '+कॉलम', '−Row': '−पंक्ति', '−Col': '−कॉलम', 'Sort A→Z by current column': 'इस कॉलम से A→Z क्रम में लगाएँ', 'Sort Z→A': 'Z→A क्रम में लगाएँ', 'Find (Ctrl+F)': 'खोजें (Ctrl+F)', 'New sheet': 'नई शीट',
+  'Name box — type A1 or B2:D9 and press Enter': 'नाम बॉक्स — A1 या B2:D9 लिखकर Enter दबाएँ', 'Double-click to rename, right-click to delete': 'नाम बदलने के लिए डबल-क्लिक, हटाने के लिए राइट-क्लिक',
+  'New slide': 'नई स्लाइड', '＋ New slide…': '＋ नई स्लाइड…', 'Title and content': 'शीर्षक और सामग्री', 'Title slide': 'शीर्षक स्लाइड', 'Section header': 'खंड शीर्षक', 'Blank': 'खाली',
+  'Insert text box': 'टेक्स्ट बॉक्स डालें', '𝐓 Text': '𝐓 टेक्स्ट', 'Insert rectangle': 'आयत डालें', 'Insert ellipse': 'दीर्घवृत्त डालें', 'Shape fill': 'आकृति भराव', 'Slide background': 'स्लाइड पृष्ठभूमि',
+  'Bring to front': 'सबसे आगे लाएँ', 'Send to back': 'सबसे पीछे भेजें', 'Delete object (Del)': 'वस्तु हटाएँ (Del)', 'Duplicate slide': 'स्लाइड की प्रति बनाएँ', '⧉ Duplicate': '⧉ प्रति', 'Delete slide': 'स्लाइड हटाएँ',
+  'Move slide up': 'स्लाइड ऊपर करें', 'Move slide down': 'स्लाइड नीचे करें', 'Start slideshow (F5)': 'स्लाइड शो शुरू करें (F5)', '▶ Present': '▶ प्रस्तुत करें',
+  'Click to add title': 'शीर्षक जोड़ने के लिए क्लिक करें', 'Click to add subtitle': 'उपशीर्षक जोड़ने के लिए क्लिक करें', 'Click to add text': 'टेक्स्ट जोड़ने के लिए क्लिक करें', 'Section title': 'खंड का शीर्षक',
+  'Tip: click an object to select, drag to move, click again to type. F5 to present.': 'सुझाव: वस्तु चुनने के लिए क्लिक करें, हिलाने के लिए खींचें, लिखने के लिए फिर क्लिक करें। F5 से प्रस्तुत करें।',
+  'Cancel': 'रद्द करें', 'OK': 'ठीक है', 'Close': 'बंद करें', 'Find and replace': 'खोजें और बदलें', 'Find': 'खोजें', 'Find what': 'क्या खोजें', 'Replace with': 'इससे बदलें', 'Match case': 'अक्षर का केस मिलाएँ',
+  'Find next': 'अगला खोजें', 'Replace': 'बदलें', 'Replace all': 'सब बदलें', 'Rows': 'पंक्तियाँ', 'Columns': 'कॉलम', 'Insert table ': 'तालिका डालें',
+  'OpenDocument text (.odt)': 'OpenDocument टेक्स्ट (.odt)', 'Word document (.docx)': 'वर्ड दस्तावेज़ (.docx)', 'Plain text (.txt)': 'सादा टेक्स्ट (.txt)', 'Web page (.html)': 'वेब पेज (.html)', 'PDF / Print': 'PDF / प्रिंट',
+  'OpenDocument spreadsheet (.ods)': 'OpenDocument स्प्रेडशीट (.ods)', 'Excel workbook (.xlsx)': 'एक्सेल वर्कबुक (.xlsx)', 'CSV, current sheet (.csv)': 'CSV, वर्तमान शीट (.csv)',
+  'OpenDocument presentation (.odp)': 'OpenDocument प्रेज़ेंटेशन (.odp)', 'PowerPoint presentation (.pptx)': 'पावरपॉइंट प्रेज़ेंटेशन (.pptx)', 'PDF / Print (one slide per page)': 'PDF / प्रिंट (हर पेज पर एक स्लाइड)',
+  'Not found': 'नहीं मिला', 'Nothing to sort': 'क्रम में लगाने के लिए कुछ नहीं', 'A presentation needs at least one slide': 'प्रेज़ेंटेशन में कम से कम एक स्लाइड चाहिए', 'A workbook needs at least one sheet': 'वर्कबुक में कम से कम एक शीट चाहिए',
+  'A sheet with that name already exists': 'इस नाम की शीट पहले से है', 'Select a shape or text box first': 'पहले कोई आकृति या टेक्स्ट बॉक्स चुनें', 'Select a text box or shape first': 'पहले कोई टेक्स्ट बॉक्स या आकृति चुनें',
+  'Type a cell like B5 or a range like A1:C10': 'B5 जैसा सेल या A1:C10 जैसी रेंज लिखें',
+  'You have unsaved changes. Discard them?': 'कुछ बदलाव सेव नहीं हुए हैं। क्या उन्हें छोड़ दें?', 'You have unsaved changes. Leave this file anyway?': 'कुछ बदलाव सेव नहीं हुए हैं। फिर भी यह फ़ाइल छोड़ें?',
+  'Document': 'दस्तावेज़', 'Spreadsheet grid. Arrow keys move, Enter or F2 edits, type to replace.': 'स्प्रेडशीट ग्रिड। तीर कुंजियों से चलें, Enter या F2 से संपादित करें, लिखकर बदलें।',
+  'Slides': 'स्लाइडें', 'Current slide': 'वर्तमान स्लाइड', 'Ribbon': 'रिबन', 'Formula bar': 'सूत्र पट्टी', 'Version': 'संस्करण',
+};
+const HI_RE = [
+  [/^Version (.+)$/, 'संस्करण $1'], [/^Text box (\d+) of (\d+)(.*)$/, 'टेक्स्ट बॉक्स $1 / $2$3'], [/^Rectangle (\d+) of (\d+)(.*)$/, 'आयत $1 / $2$3'], [/^Ellipse (\d+) of (\d+)(.*)$/, 'दीर्घवृत्त $1 / $2$3'], [/^Picture (\d+) of (\d+)(.*)$/, 'चित्र $1 / $2$3'], [/^Slide (\d+) of (\d+)$/, 'स्लाइड $1 / $2'], [/^Slide (\d+)$/, 'स्लाइड $1'], [/^Page (\d+)$/, 'पृष्ठ $1'], [/^(\d+) words$/, '$1 शब्द'], [/^(\d+) characters$/, '$1 अक्षर'],
+  [/^Average: (.*)$/, 'औसत: $1'], [/^Count: (.*)$/, 'गिनती: $1'], [/^Sum: (.*)$/, 'योग: $1'], [/^Opened (.+)$/, '$1 खोली गई'], [/^Opening (.+)…$/, '$1 खोली जा रही है…'], [/^Saved (.+)$/, '$1 सेव हो गई'],
+  [/^Exported (.+)$/, '$1 एक्सपोर्ट हो गई'], [/^Downloaded (.+)$/, '$1 डाउनलोड हो गई'], [/^Could not open file: (.+)$/, 'फ़ाइल नहीं खुली: $1'], [/^Save failed: (.+)$/, 'सेव नहीं हुआ: $1'],
+  [/^Unsupported file type: (.+)$/, 'यह फ़ाइल प्रकार समर्थित नहीं है: $1'], [/^(\d+) replacement\(s\) made$/, '$1 बदलाव किए गए'], [/^Links are not opened \(offline mode\): (.+)$/, 'लिंक नहीं खोले जाते (ऑफ़लाइन मोड): $1'],
+  [/^(\d+) formula\(s\) that could reach the network.*$/, '$1 फ़ॉर्मूले, जो Excel/LibreOffice में इंटरनेट या दूसरे प्रोग्राम तक पहुँच सकते थे, सादे टेक्स्ट के रूप में सेव किए गए।'],
+  [/^Only the first (\d+) rows and (\d+) columns are shown.*$/, 'केवल पहली $1 पंक्तियाँ और $2 कॉलम दिखाए गए हैं। बाकी डेटा सुरक्षित है और सेव होगा।'],
+  [/^Delete sheet "(.*)"\?$/, 'शीट "$1" हटाएँ?'], [/^You have unsaved changes\. Discard them and open "(.*)"\?$/, 'कुछ बदलाव सेव नहीं हुए हैं। उन्हें छोड़कर "$1" खोलें?'], [/^"(.*)" not found$/, '"$1" नहीं मिला'],
+  [/^Sorted rows (.+) by column (.+)$/, 'पंक्तियाँ $1 को कॉलम $2 से क्रम में लगाया'], [/^(.+) - (Word|Excel|PowerPoint) \(Office Lite\)$/, '$1 - $2 (Office Lite)'],
+];
+let LANG = (() => { try { return localStorage.getItem('ol-lang') === 'hi' ? 'hi' : 'en'; } catch (e) { return 'en'; } })();
+/** translate one UI string (exact phrases first, then patterns); English is returned unchanged */
+function T(s) { return LANG === 'hi' ? toHi(s) : s; }
+function toHi(s) {
+  if (typeof s !== 'string') return s;
+  const t = s.trim(); if (!t) return s;
+  let r = HI[t];
+  if (!r) for (const [re, rep] of HI_RE) if (re.test(t)) { r = t.replace(re, rep); break; }
+  return r ? s.replace(t, r) : s;
+}
+// never translate document content: editors, grid cells, slide text, file names, sheet tabs, recent list, print
+const I18N_SKIP = '[contenteditable="true"], .x-grid, .ct, #recent, .x-tabs .tab, #printRoot, .present, input, textarea';
+const origText = new WeakMap(), origAttr = new WeakMap();
+const I18N_ATTRS = ['title', 'aria-label', 'data-ph'];
+function a11yLabel(el) {
+  // icon-only controls (↶, B, ✂, ▭ …) get their tooltip as accessible name
+  if ((el.tagName === 'BUTTON' || el.tagName === 'SELECT') && el.title && !el.hasAttribute('aria-label') && (el.tagName === 'SELECT' || !/\p{L}{2,}/u.test(el.textContent))) el.setAttribute('aria-label', el.title);
+  if (el.tagName === 'INPUT' && el.type === 'color' && !el.hasAttribute('aria-label')) { const l = el.closest('label[title]'); if (l) el.setAttribute('aria-label', l.title); }
+}
+function trEl(el) {
+  a11yLabel(el);
+  let o = origAttr.get(el);
+  for (const a of I18N_ATTRS) {
+    if (!el.hasAttribute(a)) continue;
+    if (a !== 'data-ph' && el.closest(I18N_SKIP) && !el.matches('input[title], input[aria-label], .x-grid')) continue;
+    const cur = el.getAttribute(a); if (!o) { o = {}; origAttr.set(el, o); }
+    if (!(a in o) || (cur !== o[a] && cur !== toHi(o[a]))) o[a] = cur;   // the app changed the attribute itself: new original
+    const want = T(o[a]); if (cur !== want) el.setAttribute(a, want);
+  }
+}
+function trText(n) {
+  const p = n.parentElement; if (!p || p.closest(I18N_SKIP) || p.closest('script,style')) return;
+  let en = origText.get(n);
+  if (en === undefined || (n.nodeValue !== en && n.nodeValue !== toHi(en))) en = n.nodeValue;
+  const out = T(en);
+  if (out !== en || origText.has(n)) { origText.set(n, en); if (n.nodeValue !== out) n.nodeValue = out; }
+}
+function trTree(root) {
+  if (!root) return;
+  if (root.nodeType === 3) return trText(root);
+  if (root.nodeType !== 1) return;
+  trEl(root);
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) n.nodeType === 3 ? trText(n) : trEl(n);
+}
+new MutationObserver(muts => { for (const m of muts) for (const n of m.addedNodes) trTree(n); }).observe(document.body, { childList: true, subtree: true });
+function setLang(l) {
+  LANG = l === 'hi' ? 'hi' : 'en';
+  try { localStorage.setItem('ol-lang', LANG); } catch (e) { }
+  document.documentElement.lang = LANG;
+  $('#langSel').value = LANG;
+  trTree(document.body);
+  if (App.mode) document.title = T(document.title);
+}
+/** screen-reader announcement (cell moves, object selection) */
+let srT; function announce(msg) { const el = $('#srLive'); clearTimeout(srT); srT = setTimeout(() => { el.textContent = T(msg); }, 60); }
+function updateHomeLabels() {
+  const odf = prefFormat() === 'odf';
+  for (const el of $$('[data-fmtlabel]')) { const m = el.dataset.fmtlabel; el.textContent = `${NAMES[m]} (.${(odf ? ODFX : OOXML)[m]})`; }
+  $('#fmtSel').value = odf ? 'odf' : 'ooxml';
+}
+
+/* =====================================================================
    Wiring
    ===================================================================== */
 $$('[data-new]').forEach(b => b.onclick = () => newDoc(b.dataset.new));
+$('#langSel').onchange = e => setLang(e.target.value);
+$('#langBtn').onclick = () => setLang(LANG === 'hi' ? 'en' : 'hi');
+$('#fmtSel').onchange = e => { try { localStorage.setItem('ol-format', e.target.value); } catch (x) { } updateHomeLabels(); };
+$('#verLine').textContent = 'Version ' + APP_VERSION + ' · ODF 1.2 / OOXML · offline';
+updateHomeLabels(); setLang(LANG);
 $('#openBtn').onclick = openPicker; $('#openBtn2').onclick = openPicker;
 $('#fileIn').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f, null); };
 $('#homeBtn').onclick = goHome;
@@ -2394,7 +3193,7 @@ window.addEventListener('dragover', e => e.preventDefault(), true);
 document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('a[href]'); if (a && !a.hasAttribute('download')) { e.preventDefault(); toast('Links are not opened (offline mode): ' + a.getAttribute('href')); } }, true);
 document.addEventListener('auxclick', e => { if (e.target.closest && e.target.closest('a[href]')) e.preventDefault(); }, true);
 window.open = () => null;
-window.OfficeLite = { unzip, zip, importDocx, buildDocx, importXlsx, buildXlsx, importPptx, buildPptx, evalFormula, Mods, App, openFile, newDoc, parseCSV };
+window.OfficeLite = { unzip, zip, importDocx, buildDocx, importXlsx, buildXlsx, importPptx, buildPptx, importOdt, buildOdt, importOds, buildOds, importOdp, buildOdp, evalFormula, Mods, App, openFile, newDoc, parseCSV };
 </script>
 </body>
 </html>

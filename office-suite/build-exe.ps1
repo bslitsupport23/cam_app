@@ -19,6 +19,8 @@ if ($html -notmatch [regex]::Escape("script-src $want;")) { throw "CSP hash does
 if ($html -match "script-src[^;]*unsafe-inline") { throw "CSP must not allow unsafe-inline scripts." }
 $markup = $html.Replace($m.Groups[1].Value, '')   # page markup and CSS, without the app script
 if ($markup -match '<script[^>]+src=|<link[^>]+href=|@import|url\(\s*["'']?(https?:)?//') { throw "External script/style reference found; the app must be fully self-contained." }
+$net = [regex]::Matches($m.Groups[1].Value, '\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|serviceWorker|RTCPeerConnection|WebTransport)\b') | ForEach-Object Value | Sort-Object -Unique
+if ($net) { throw "Network API found in the app script ($($net -join ', ')); Office Lite must never connect anywhere." }
 Write-Host "Safety checks passed ($want)"
 
 # 3) Icon (PNG inside an .ico container, drawn locally)
@@ -55,3 +57,25 @@ if ($LASTEXITCODE -ne 0) { throw "C# compile failed" }
 $h = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
 "$h  OfficeLite.exe" | Out-File -Encoding ascii (Join-Path $dist 'SHA256SUMS.txt')
 Write-Host "Built $exe ($([math]::Round((Get-Item $exe).Length / 1KB)) KB)  sha256=$h"
+
+# 6) SBOM (SPDX 2.3). Office Lite ships no third-party code, so the only package is Office Lite itself.
+#    The hash is of the embedded HTML app with LF line endings (unchanged by code-signing); the exe hash is in SHA256SUMS.txt.
+$src = Join-Path $here 'OfficeLite.html'
+$ver = [regex]::Match([IO.File]::ReadAllText($src), "APP_VERSION = '([0-9.]+)'").Groups[1].Value
+if (-not $ver) { throw 'APP_VERSION not found in OfficeLite.html' }
+$htmlSha = (Get-FileHash $embedded -Algorithm SHA256).Hash.ToLower()
+$now = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+$sbom = [ordered]@{
+  spdxVersion = 'SPDX-2.3'; dataLicense = 'CC0-1.0'; SPDXID = 'SPDXRef-DOCUMENT'
+  name = "Office Lite $ver"; documentNamespace = "https://spdx.org/spdxdocs/office-lite-$ver-$htmlSha"
+  creationInfo = [ordered]@{ created = $now; creators = @('Tool: office-suite/build-exe.ps1'); comment = 'No third-party libraries, fonts, images or runtime downloads are included. Build tool (not shipped): csc.exe from the .NET Framework 4.x that is part of Windows.' }
+  packages = @(
+    [ordered]@{ SPDXID = 'SPDXRef-OfficeLite'; name = 'Office Lite'; versionInfo = $ver; supplier = 'NOASSERTION'
+      downloadLocation = 'NOASSERTION'; filesAnalyzed = $false; licenseConcluded = 'MIT'; licenseDeclared = 'MIT'; copyrightText = 'NOASSERTION'
+      checksums = @([ordered]@{ algorithm = 'SHA256'; checksumValue = $htmlSha })
+      comment = 'Single self-contained HTML file (OfficeLite.html) wrapped by a small C# launcher (launcher/OfficeLite.cs). Runtime: Microsoft Edge WebView/browser already on the PC.' }
+  )
+  relationships = @([ordered]@{ spdxElementId = 'SPDXRef-DOCUMENT'; relationshipType = 'DESCRIBES'; relatedSpdxElement = 'SPDXRef-OfficeLite' })
+}
+[IO.File]::WriteAllText((Join-Path $dist 'sbom.spdx.json'), ($sbom | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding $false))
+Write-Host "SBOM written (Office Lite $ver, html sha256=$htmlSha)"

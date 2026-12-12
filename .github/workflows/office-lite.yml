@@ -18,6 +18,8 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 15
+    env:
+      HAS_SIGNING_CERT: ${{ secrets.SIGNING_CERT_PFX_BASE64 != '' }}
 
     steps:
       # Actions are pinned to full commit SHAs (a moved tag cannot change what runs here).
@@ -29,6 +31,33 @@ jobs:
       - name: Build OfficeLite.exe (safety checks + compile, no downloads)
         shell: powershell
         run: ./office-suite/build-exe.ps1
+
+      # Optional Authenticode signing. Runs only when the repo owner has added the two secrets
+      # (an organisation code-signing certificate as base64 PFX + its password). Without them the
+      # exe stays unsigned and this step is skipped. The PFX is written to the runner temp folder
+      # and deleted at once; the password is never echoed.
+      - name: Code-sign OfficeLite.exe (only if signing secrets are configured)
+        if: env.HAS_SIGNING_CERT == 'true'
+        shell: powershell
+        env:
+          SIGN_PFX: ${{ secrets.SIGNING_CERT_PFX_BASE64 }}
+          SIGN_PWD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'sign.pfx'
+          try {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGN_PFX))
+            $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe |
+              Where-Object FullName -match '\x64\' | Sort-Object FullName -Descending | Select-Object -First 1
+            if (-not $signtool) { throw 'signtool.exe not found on the runner' }
+            $exe = 'office-suite/dist/OfficeLite.exe'
+            & $signtool.FullName sign /f $pfx /p $env:SIGN_PWD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /d 'Office Lite' $exe
+            if ($LASTEXITCODE -ne 0) { throw 'signing failed' }
+            & $signtool.FullName verify /pa /v $exe
+            if ($LASTEXITCODE -ne 0) { throw 'signature verification failed' }
+            $h = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+            "$h  OfficeLite.exe" | Out-File -Encoding ascii office-suite/dist/SHA256SUMS.txt
+            'Signed and re-hashed'
+          } finally { Remove-Item $pfx -Force -ErrorAction SilentlyContinue }
 
       - name: Verify the shipped page runs under its own CSP and a tampered copy is blocked
         shell: powershell
@@ -56,6 +85,7 @@ jobs:
           path: |
             office-suite/dist/OfficeLite.exe
             office-suite/dist/SHA256SUMS.txt
+            office-suite/dist/sbom.spdx.json
           if-no-files-found: error
           retention-days: 30
 
@@ -80,4 +110,5 @@ jobs:
           files: |
             dist/OfficeLite.exe
             dist/SHA256SUMS.txt
+            dist/sbom.spdx.json
           generate_release_notes: true

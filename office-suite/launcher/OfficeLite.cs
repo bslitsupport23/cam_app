@@ -17,8 +17,8 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Office Lite")]
 [assembly: AssemblyCompany("Office Lite")]
 [assembly: AssemblyCopyright("Office Lite")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 static class OfficeLiteLauncher
 {

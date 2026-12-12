@@ -2,6 +2,8 @@
 
 This document is for the **person reviewing the code**. It explains what was built, what technology was used, how each part works, what the security model is, how it was tested, and what is known to be missing or risky. Every claim here can be checked against the code. Function names are given so you can search for them; line numbers change as the code is edited.
 
+> **Version 1.1.0** adds OpenDocument, a Hindi interface, accessibility work and compliance documents; see section 12 and `docs/COMPLIANCE.md`.
+>
 > **Honest status.** This software was written by an AI assistant (Claude). It was reviewed by the assistant and by three independent AI review passes (security, file formats, app logic), and tested as described in section 9. It has **not** been reviewed by a professional security auditor, and it has not been used by real users yet. Treat it as a v1 that needs your human review before it is deployed widely.
 
 ---
@@ -67,10 +69,15 @@ office-suite/
   OfficeLite.html                   the application (single file)
   Open Office Lite.bat              offline Edge launcher (batch version)
   launcher/OfficeLite.cs            offline Edge launcher (exe version, embeds OfficeLite.html)
-  build-exe.ps1                     build script: safety gates + icon + compile + checksum
+  build-exe.ps1                     build script: safety gates + icon + compile + checksum + SBOM
   update-csp-hash.ps1               re-pins the CSP to the script's SHA-256 after code edits
   README.md                         user guide
+  CHANGELOG.md                      version history
+  LICENSE                           MIT licence (owner to confirm)
+  PRIVACY.md                        DPDP Act privacy statement
+  ACCESSIBILITY.md                  WCAG 2.1 AA / GIGW accessibility statement
   docs/REVIEW-GUIDE.md              this file
+  docs/COMPLIANCE.md                Indian government guidelines -> code -> evidence, and official steps still needed
   .gitattributes                    keeps OfficeLite.html with LF line endings
   .gitignore                        dist/ and obj/ build output
 ```
@@ -129,7 +136,7 @@ Functions: see the `FN` table. When saving `.xlsx`, `CONCAT` is written as `CONC
 | DOCX | paragraphs, Heading styles (also localised names, via `outlineLvl`), bold/italic/underline/strike, colour, size, font, highlight/shading, alignment, left indent, bullet and numbered lists (nesting), tables (with column span and cell shading), inline images, tabs, line breaks | `document.xml`, `styles.xml` (Normal, Heading1–3, ListParagraph), `numbering.xml`, `core.xml`, images | headers/footers, footnotes, comments, track changes, section and page settings (always A4), floating images, text boxes, fields, hyperlinks (kept as text) |
 | XLSX | all sheets, strings (shared + inline + rich text), numbers, booleans, errors, formulas (including shared formulas), bold/italic/underline, font colour, fill, horizontal alignment, number formats (number/currency/percent/date/text), column widths | workbook, sheets (inline strings, formulas with cached values), styles, `core.xml`. Excel recalculates on open (`fullCalcOnLoad`). | merged cells, borders, row heights, charts, conditional formatting, data validation, comments, defined names, pivot tables, macros (never executed, never written) |
 | PPTX | slide size, slides in order, text shapes (with placeholder position inheritance from layout/master), runs (size/bold/italic/underline/colour/font), alignment, vertical anchor, rectangles/ellipses with fill/outline, pictures, groups (flattened), tables (as plain text), theme colours, backgrounds | presentation, 1 master, 1 blank layout, theme, slides, images | animations, transitions, speaker notes, master/layout design, gradients/effects, charts, SmartArt, video |
-| CSV | `,` `;` and tab delimiters, quoted fields, UTF-8 BOM | UTF-8 with BOM, CRLF, computed values | formulas (CSV only stores values) |
+| ODT / ODS / ODP (ODF 1.2) | **ODT:** paragraphs, headings (outline level or heading style), bold/italic/underline/strike, colour, size, font, background, alignment, margin indent, bullet and numbered lists (nesting), tables (spans, repeated/covered cells, cell background), images inside the package, sections and index bodies (as text), tabs and spaces. **ODS:** all sheets, strings, floats, percentage/currency/date/time/boolean values, OpenFormula formulas (`of:=`, `[.A1]`, `[$Sheet2.A1]`, `;`), repeated rows/columns (capped), cell styles (bold/italic/underline/colour/fill/align) and data styles, column widths. **ODP:** page size, slides, backgrounds, text frames, images, rectangles/ellipses/custom shapes with fill and line, groups, rotation-free transforms. | `mimetype` (first, stored), `META-INF/manifest.xml`, `meta.xml`, `styles.xml`, `content.xml`, `Pictures/`. ODT: A4 page, Heading 1â€“3, list styles, tables. ODS: number/currency (INR/USD/EUR/GBP)/percent/date/time styles, cached values, risky formulas as text. ODP: one page layout and master, graphic/paragraph/text styles. | as for the Office formats, plus: ODF change tracking, fields, frames anchored to page, conditional styles, charts and OLE objects, master-page designs, Calc named ranges and validation. Password-protected ODF files are refused. || CSV | `,` `;` and tab delimiters, quoted fields, UTF-8 BOM | UTF-8 with BOM, CRLF, computed values | formulas (CSV only stores values) |
 
 The ZIP writer stores entries **uncompressed**. This is valid, and Office opens such files, but they are larger than files Office itself writes.
 
@@ -314,3 +321,47 @@ Three independent AI review passes (security, file formats, app logic) read the 
 * Every XML part of generated `.docx`/`.xlsx`/`.pptx` parses as well-formed XML. No console errors. The network log shows only the page itself.
 * Build: `update-csp-hash.ps1` and `build-exe.ps1` pass locally, and the launcher compiles.
 * **Not repeated this round:** opening the files in real Microsoft Office. Office 2013 was used for this in the first round (section 9.1), but it is no longer installed on the build PC, so the fixes in 11.2 were checked only against the file-format rules and by re-importing. **Please open a few saved files in your Office version before wide use.**
+
+---
+
+## 12. Version 1.1.0: OpenDocument, Hindi, accessibility, compliance
+
+### 12.1 What was added and where
+
+| Feature | Code (search these names in `OfficeLite.html`) |
+|---|---|
+| ODF helpers | `ODF`, `ODF_MIME`, `ODF_NS`, `oa` (namespaced attribute), `okids`, `odfLen`, `odfColor`, `odfOpen` (checks `mimetype`, refuses `manifest:encryption-data`, collects styles), `odfProp` (follows `style:parent-style-name`), `odfTextCss`, `odfImage` (package-internal paths only; no `..`, no leading `/`, no URL scheme, no SVG), `odfPackage` (writes `mimetype` first, stored) |
+| Writer | `importOdt`, `buildOdt`, `odfRuns`, `odfBank` (automatic styles deduplicated) |
+| Calc | `importOds`, `buildOds`, `odfToExcelFormula`, `excelToOdfFormula`, `odfSerial`, `odfDuration` |
+| Impress | `importOdp`, `buildOdp` |
+| Format choice | `OOXML`, `ODFX`, `OWN`, `prefFormat` (`localStorage` key `ol-format`), `NATIVE`, `App.fmt` |
+| Hindi | `HI`, `HI_RE`, `T`, `toHi`, `trEl`, `trText`, `trTree`, `setLang` (`ol-lang`), `I18N_SKIP` (document content is never translated) |
+| Accessibility | `a11yLabel`, `announce` (`#srLive`), `modal()` (role, focus trap, Esc, focus return), PowerPoint `_kd` (Tab through slide objects), thumbnail keyboard handler, CSS `:focus-visible`, `prefers-reduced-motion` |
+| Build/CI | `build-exe.ps1` network-API gate and SBOM step; workflow optional code-signing step |
+
+### 12.2 Security review of the new code
+
+- ODF XML is parsed with `DOMParser` (`application/xml`), which never runs scripts; a parse error stops the import.
+- All text from ODF files is inserted through the same escaping (`escH`) and the HTML allow-list sanitizer as DOCX/PPTX. Colours go through `odfColor` (hex only) and font names through the same font filter as DOCX.
+- Images: only `Pictures/...`-style paths inside the zip are read; external `xlink:href` (http, file, UNC, `javascript:`) is ignored.
+- `office:scripts`, event listeners and macro libraries are ignored (never read). `text:a` links become plain text.
+- Repeated rows/columns are capped (256 repeated cells per row run, 1,000 repeated rows, 500,000 cells total) to stop "repeat 1,048,576 times" denial-of-service files.
+- Risky formulas are written to `.ods` as text, exactly as for `.xlsx` (`riskyFormula`).
+- Translation only edits text nodes and `title`/`aria-label`/`data-ph` attributes, with `nodeValue`/`setAttribute` (no `innerHTML`).
+
+### 12.3 Tests done (in Edge, through the page's own functions)
+
+- **ODT round trip:** headings 1â€“3, alignment, bold/italic/colour/size/font, multiple spaces and tabs, table with colspan and cell background, nested bullet/numbered lists: all came back. `mimetype` is the first entry and stored; every XML part is well-formed.
+- **ODS round trip:** `SUM`, cross-sheet reference, `IF` with `;`, currency + bold + fill, date-time, time, percent, text `'007`, column width, second sheet; recalculated values correct; a `WEBSERVICE` formula came back as text.
+- **ODP round trip:** slide size 960Ã—540, title text with bold run, slide background, ellipse with fill and line colour, picture: positions, sizes and colours identical.
+- **Malicious ODT** (macro event listener, script in font name, CSS injection in colour, `javascript:` link, external image, `<script>` as text): nothing executed; font name stripped of markup characters, colour dropped, link and external image dropped, script shown as text.
+- **Hindi:** ribbon titles and accessible names switch to Hindi and back to English; a cell containing "Save" stays "Save". (A bug where switching back to English kept Hindi labels was found and fixed in this round.)
+- **Accessibility:** Save-as dialog has `role=dialog`, `aria-modal`, a title, focus inside, Esc closes it; slide thumbnails are focusable buttons; no visible control without an accessible name.
+- No console errors; the network log shows only the page itself.
+
+### 12.4 Not tested (do this before deployment)
+
+- ODF files were **not opened in LibreOffice or MS Office** (neither is installed on the development PC). Do this with real department files.
+- No screen-reader test (NVDA/JAWS/Narrator) and no independent accessibility audit.
+- Hindi strings were not reviewed by a native speaker.
+- The code-signing step has not run, because no certificate is configured yet.

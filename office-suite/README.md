@@ -1,6 +1,6 @@
 # Office Lite
 
-A small offline office suite in one file. It has Word, Excel and PowerPoint, and it opens and saves real `.docx`, `.xlsx` and `.pptx` files. You don't install anything, it needs no internet, and it uses no outside libraries.
+A small offline office suite in one file. It has Word, Excel and PowerPoint, and it opens and saves **OpenDocument** (`.odt`, `.ods`, `.odp`, the Government of India open standard and the default) and **Microsoft Office** (`.docx`, `.xlsx`, `.pptx`) files. Interface in **English and à¤¹à¤¿à¤¨à¥à¤¦à¥€**. Version 1.1.0 (see [CHANGELOG.md](CHANGELOG.md)). You don't install anything, it needs no internet, and it uses no outside libraries.
 
 ## 100% offline
 
@@ -21,6 +21,13 @@ A small offline office suite in one file. It has Word, Excel and PowerPoint, and
 
 **Not covered:** the app has not had a professional security audit. Saving a complex Office file drops features it doesn't support (charts, headers, animations…), so keep the original. A huge or malformed file can make the tab slow or crash it, but it cannot break out of the browser.
 
+## Hindi, accessibility, government use
+
+* **à¤¹à¤¿à¤¨à¥à¤¦à¥€ interface:** choose à¤¹à¤¿à¤¨à¥à¤¦à¥€ on the home screen, or press the **à¤…/A** button in the title bar. Only menus and messages change; your document text is never touched.
+* **Default save format:** OpenDocument (`.odt/.ods/.odp`). Change it on the home screen to Microsoft Office if you exchange files with Office users.
+* **Keyboard and screen readers:** every button has a spoken name, dialogs close with Esc, slides and slide objects are reachable with Tab, and the selected cell is announced. See [ACCESSIBILITY.md](ACCESSIBILITY.md) (self-assessed against WCAG 2.1 AA, not yet audited).
+* **Compliance documents:** [docs/COMPLIANCE.md](docs/COMPLIANCE.md) (guideline â†’ code â†’ evidence, and the official steps still needed), [PRIVACY.md](PRIVACY.md) (DPDP Act), [LICENSE](LICENSE) (MIT), and an SPDX SBOM (`sbom.spdx.json`) produced by every build.
+
 ## Start
 
 Double-click **`Open Office Lite.bat`**. It opens in its own Edge window. You can also double-click `OfficeLite.html` to open it in any modern browser.
@@ -29,16 +36,17 @@ Double-click **`Open Office Lite.bat`**. It opens in its own Edge window. You ca
 
 | App | Open | Save | Basic operations |
 |---|---|---|---|
-| **Word** | .docx, .txt | .docx, .txt, .html, PDF (print) | Bold, italic, underline, strikethrough, font, size, colour, highlight, Heading 1–3, alignment, bullets, numbering, indent, tables, pictures, links, find & replace, word count, zoom, print |
-| **Excel** | .xlsx, .xlsm, .csv | .xlsx, .csv, PDF (print) | Formulas (`SUM AVERAGE MIN MAX COUNT COUNTA IF IFERROR AND OR ROUND SUMIF COUNTIF AVERAGEIF VLOOKUP HLOOKUP CONCAT LEN LEFT RIGHT MID UPPER LOWER TRIM TODAY NOW MOD ABS SQRT POWER MEDIAN PRODUCT`…), cross-sheet references (`Sheet2!A1`), bold/italic/underline, colours, fill, alignment, number formats (₹ / $ / € / £ currency, %, date, time, date & time), AutoSum, insert/delete rows and columns (formulas adjust), sort, copy/cut/paste (formulas shift), Ctrl+D fill down, multiple sheets (double-click a tab to rename, right-click to delete), column resize (double-click the header edge to auto-fit), find & replace, status-bar Sum/Average/Count |
-| **PowerPoint** | .pptx | .pptx, PDF (print) | New slide (4 layouts), duplicate/delete/reorder slides, text boxes, rectangles, ellipses, pictures, drag to move, corner handle to resize, text formatting, shape fill, slide background, bring to front / send to back, slideshow (F5, arrow keys, Esc) |
+| **Word** | .odt, .docx, .txt | .odt, .docx, .txt, .html, PDF (print) | Bold, italic, underline, strikethrough, font, size, colour, highlight, Heading 1–3, alignment, bullets, numbering, indent, tables, pictures, links, find & replace, word count, zoom, print |
+| **Excel** | .ods, .xlsx, .xlsm, .csv | .ods, .xlsx, .csv, PDF (print) | Formulas (`SUM AVERAGE MIN MAX COUNT COUNTA IF IFERROR AND OR ROUND SUMIF COUNTIF AVERAGEIF VLOOKUP HLOOKUP CONCAT LEN LEFT RIGHT MID UPPER LOWER TRIM TODAY NOW MOD ABS SQRT POWER MEDIAN PRODUCT`…), cross-sheet references (`Sheet2!A1`), bold/italic/underline, colours, fill, alignment, number formats (₹ / $ / € / £ currency, %, date, time, date & time), AutoSum, insert/delete rows and columns (formulas adjust), sort, copy/cut/paste (formulas shift), Ctrl+D fill down, multiple sheets (double-click a tab to rename, right-click to delete), column resize (double-click the header edge to auto-fit), find & replace, status-bar Sum/Average/Count |
+| **PowerPoint** | .odp, .pptx | .odp, .pptx, PDF (print) | New slide (4 layouts), duplicate/delete/reorder slides, text boxes, rectangles, ellipses, pictures, drag to move, corner handle to resize, text formatting, shape fill, slide background, bring to front / send to back, slideshow (F5, arrow keys, Esc) |
 
 Shortcuts: **Ctrl+S** save, **Ctrl+Shift+S** save as, **Ctrl+O** open, **Ctrl+Z / Ctrl+Y** undo/redo, **Ctrl+P** print. You can also drag and drop a file onto the window to open it.
 
 ## Limits
 
 * It's a "basic operations" editor. Complex layouts (text wrapping around pictures, headers and footers, charts, SmartArt, animations, pivot tables, macros) are not shown, and they are dropped if you re-save the file.
-* The old binary formats (`.doc`, `.xls`, `.ppt`) are not supported. Save them as `.docx`/`.xlsx`/`.pptx` in Office first.
+* The old binary formats (`.doc`, `.xls`, `.ppt`) are not supported. Save them as `.odt`/`.ods`/`.odp` or `.docx`/`.xlsx`/`.pptx` in Office or LibreOffice first.
+* OpenDocument support covers the same basic features as the Office formats. ODF files have so far been tested only by saving and re-opening them in Office Lite; they have **not yet been checked in LibreOffice or MS Office** (see docs/COMPLIANCE.md, Part B).
 * In Edge/Chrome, **Save** writes straight back to the file you opened. In other browsers it downloads a copy.
 * Excel: the grid shows up to 3,000 rows × 60 columns (more data is kept and saved), and files with more than 500,000 filled cells are refused. Merged cells, borders and defined names are not kept.
 * For safety, formulas that could reach the internet or start programs when the file is opened in Excel (`WEBSERVICE`, `HYPERLINK`, DDE links, links to other workbooks…) are saved as plain text. You get a message when this happens.
@@ -48,7 +56,7 @@ The full technical documentation, security model and list of every review findin
 
 ## Tested
 
-Files saved by Office Lite were opened in Microsoft Word, Excel and PowerPoint (2013) without any repair prompt. Files created in Office were opened in Office Lite with their headings, lists, tables, formulas, formats, slide positions and shape colours intact.
+Version 1.0 (Office formats): files saved by Office Lite were opened in Microsoft Word, Excel and PowerPoint (2013) without any repair prompt. Files created in Office were opened in Office Lite with their headings, lists, tables, formulas, formats, slide positions and shape colours intact.
 
 ## Get the exe (GitHub)
 
@@ -56,9 +64,9 @@ The exe is built on GitHub's servers from the **`office-lite`** branch. This is 
 
 1. Push the `office-lite` branch.
 2. Open **Actions** → *Build Office Lite EXE* and wait for the green tick (about 2–3 minutes).
-3. Download the artifact. It contains `OfficeLite.exe` (about 190 KB) and `SHA256SUMS.txt`.
+3. Download the artifact. It contains `OfficeLite.exe` (about 280 KB), `SHA256SUMS.txt` and `sbom.spdx.json`. The exe is Authenticode-signed only if the repository owner has added a code-signing certificate as the secrets `SIGNING_CERT_PFX_BASE64` and `SIGNING_CERT_PASSWORD`.
 4. Double-click `OfficeLite.exe`. It opens Office Lite in an offline-locked Edge window (separate profile, all traffic sent to a dead proxy, background services off). The app is unpacked to `%LOCALAPPDATA%\OfficeLite`.
 
-To publish a release instead, push a tag such as `office-lite-v1.0.0`.
+To publish a release instead, push a tag such as `office-lite-v1.1.0`.
 
-The build does nothing but compile with the C# compiler that ships with Windows. It downloads no packages. It fails if the CSP hash doesn't match the shipped script, or if any external script or style reference appears. To build locally: `powershell -ExecutionPolicy Bypass -File build-exe.ps1` → `dist\OfficeLite.exe`.
+The build does nothing but compile with the C# compiler that ships with Windows. It downloads no packages. It fails if the CSP hash doesn't match the shipped script, if any external script or style reference appears, or if the script uses any network API. To build locally: `powershell -ExecutionPolicy Bypass -File build-exe.ps1` → `dist\OfficeLite.exe`.
