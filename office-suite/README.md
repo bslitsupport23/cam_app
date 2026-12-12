@@ -10,6 +10,16 @@ A small offline office suite in one file. It has Word, Excel and PowerPoint, and
 * **The launcher locks Edge too.** `Open Office Lite.bat` runs a separate Edge profile with all traffic sent to a dead proxy (`127.0.0.1:9`), and sync, updates, telemetry and extensions turned off.
 * The `http://schemas.openxmlformats.org/...` strings in the code are fixed XML namespace names that every Office file must contain. They are labels, not addresses that get contacted.
 
+## Safe with untrusted files
+
+* **Only the app's own code can run.** The CSP is pinned to the SHA-256 hash of the app's script. The browser refuses any other script, inline event handler or `javascript:` link, even if one gets into a document.
+* **Allowlist sanitizer.** All HTML that comes from a file or from pasting is reduced to basic formatting tags and attributes. Font names and colours read from files are checked before they are used. A booby-trapped .docx/.pptx (script in font names, colours and text) was tested, and nothing executed.
+* **Macros never run.** `.xlsm` macros are ignored, and only cell values and formulas are read.
+* **Files stay local.** Nothing is uploaded. **Save** only writes to the file you opened, and only when you click it.
+* Developers: after editing the `<script>` in `OfficeLite.html`, run `update-csp-hash.ps1`. Otherwise the browser will (correctly) refuse to run the changed code.
+
+**Not covered:** the app has not had a professional security audit. Saving a complex Office file drops features it doesn't support (charts, headers, animations…), so keep the original. A huge or malformed file can make the tab slow or crash it, but it cannot break out of the browser.
+
 ## Start
 
 Double-click **`Open Office Lite.bat`**. It opens in its own Edge window. You can also double-click `OfficeLite.html` to open it in any modern browser.

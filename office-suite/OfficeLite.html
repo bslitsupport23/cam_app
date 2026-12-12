@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- 100% offline lock: the browser itself refuses ANY network request from this page
      (no scripts, styles, fonts, images, frames or connections from outside). Images only from data:/blob:. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-18KhdNTqerozOZBEEGWuVM6klJaCR/elnXjTqGznxk4='; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Office Lite</title>
 <style>
@@ -232,6 +232,41 @@ function imageForOffice(src, imgEl) {
 }
 function readAsDataURL(file) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); }); }
 function loadImg(src) { return new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(i); i.src = src; }); }
+
+/* =====================================================================
+   Safety: everything that comes from a file or the clipboard passes through these
+   ===================================================================== */
+const SAFE_TAGS = new Set(['P', 'DIV', 'SPAN', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'DEL', 'SUB', 'SUP', 'BR', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'LI', 'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TD', 'TH', 'IMG', 'A', 'FONT', 'BLOCKQUOTE', 'PRE', 'CODE', 'HR', 'MARK', 'SMALL', 'BIG']);
+const DROP_TAGS = /^(SCRIPT|STYLE|META|LINK|TITLE|BASE|IFRAME|FRAME|FRAMESET|OBJECT|EMBED|APPLET|VIDEO|AUDIO|SOURCE|TRACK|PICTURE|CANVAS|FORM|INPUT|BUTTON|SELECT|TEXTAREA|SVG|MATH|TEMPLATE|NOSCRIPT|XML|HEAD)$/;
+const SAFE_ATTR = { style: 1, colspan: 1, rowspan: 1, align: 1, color: 1, face: 1, size: 1, href: 1, src: 1 };
+/** Allowlist sanitizer: keeps only basic formatting tags/attributes; no scripts, handlers, remote images or CSS urls. */
+function cleanHtml(html) {
+  if (!html) return '';
+  const d = new DOMParser().parseFromString('<body>' + html, 'text/html'); // inert document: nothing runs or loads
+  (function walk(node) {
+    for (const n of [...node.childNodes]) {
+      if (n.nodeType === 3) continue;
+      if (n.nodeType !== 1) { n.remove(); continue; }
+      const tag = n.tagName.toUpperCase();
+      if (DROP_TAGS.test(tag)) { n.remove(); continue; }
+      walk(n);
+      if (!SAFE_TAGS.has(tag)) { n.replaceWith(...n.childNodes); continue; } // unwrap unknown tags, keep their text
+      for (const a of [...n.attributes]) {
+        const name = a.name.toLowerCase(), v = a.value;
+        if (!SAFE_ATTR[name]) n.removeAttribute(a.name);
+        else if (name === 'style' && /url\s*\(|expression\s*\(|@import|behavior\s*:|-moz-binding|javascript:/i.test(v)) n.removeAttribute(a.name);
+        else if (name === 'src' && (tag !== 'IMG' || !/^data:image\/(png|jpe?g|gif|bmp|webp);base64,[a-z0-9+/=\s]+$/i.test(v))) n.removeAttribute(a.name);
+        else if (name === 'href' && !/^(https?:|mailto:|#)/i.test(v.trim())) n.removeAttribute(a.name);
+      }
+      if (tag === 'IMG' && !n.hasAttribute('src')) n.remove();
+    }
+  })(d.body);
+  return d.body.innerHTML;
+}
+/** colour from a file: only #RRGGBB or a plain CSS colour name */
+const safeColor = v => !v ? null : /^#?[0-9a-f]{6}$/i.test(v) ? '#' + v.replace('#', '') : /^[a-z]{3,20}$/i.test(v) ? v : null;
+/** font name from a file: letters, digits, spaces, dot, dash only */
+const safeFont = v => v ? v.replace(/[^\w .\-ऀ-ॿ]/g, '').trim().slice(0, 60) : '';
 
 /* =====================================================================
    ZIP (read with DecompressionStream, write uncompressed) — no libraries
@@ -592,7 +627,7 @@ Mods.word = {
         <select data-c="zoom" title="Zoom">${[50, 75, 90, 100, 125, 150, 200].map(z => `<option value="${z}"${z === 100 ? ' selected' : ''}>${z}%</option>`).join('')}</select></div>`;
     $('#ws').innerHTML = `<div class="w-scroll"><div class="w-page" contenteditable="true" spellcheck="true"></div></div>`;
     const ed = this.ed = $('.w-page');
-    ed.innerHTML = html || '<p><br></p>';
+    ed.innerHTML = cleanHtml(html) || '<p><br></p>';
     document.execCommand('defaultParagraphSeparator', false, 'p');
     bindRibbon($('#ribbon'), (c, v) => this.cmd(c, v));
     ed.addEventListener('input', () => { setDirty(); this.status(); });
@@ -606,17 +641,7 @@ Mods.word = {
       const html = e.clipboardData.getData('text/html');
       if (!html) return;
       e.preventDefault();
-      const d = new DOMParser().parseFromString(html, 'text/html');
-      d.querySelectorAll('script,style,meta,link,title,xml').forEach(x => x.remove());
-      d.querySelectorAll('iframe,object,embed,video,audio,source,picture,form,input,svg').forEach(x => x.remove());
-      d.querySelectorAll('*').forEach(x => {
-        x.removeAttribute('class'); x.removeAttribute('id'); x.removeAttribute('srcset');
-        [...x.attributes].forEach(a => { if (a.name.startsWith('on')) x.removeAttribute(a.name); });
-        if (x.style && /url\(/i.test(x.getAttribute('style') || '')) x.removeAttribute('style');
-      });
-      // offline: drop pictures that point to the internet (only embedded data: pictures are kept)
-      d.querySelectorAll('img').forEach(img => { if (!/^data:/i.test(img.getAttribute('src') || '')) img.remove(); });
-      exec('insertHTML', d.body.innerHTML);
+      exec('insertHTML', cleanHtml(html));
     });
     this.status(); ed.focus();
   },
@@ -744,7 +769,7 @@ async function importDocx(z) {
         const sz = attr(kid(rp, 'sz'), 'w:val'); if (sz) css.push(`font-size:${+sz / 2}pt`);
         const hl = attr(kid(rp, 'highlight'), 'w:val'); if (hl && HL_COLORS[hl]) css.push('background-color:' + HL_COLORS[hl]);
         const shd = attr(kid(rp, 'shd'), 'w:fill'); if (!hl && shd && /^[0-9a-f]{6}$/i.test(shd)) css.push('background-color:#' + shd);
-        const fonts = kid(rp, 'rFonts'), fa = attr(fonts, 'w:ascii') || attr(fonts, 'w:hAnsi'); if (fa) css.push(`font-family:'${fa.replace(/'/g, '')}'`);
+        const fonts = kid(rp, 'rFonts'), fa = attr(fonts, 'w:ascii') || attr(fonts, 'w:hAnsi'); if (fa) css.push(`font-family:'${safeFont(fa)}'`);
         const va = attr(kid(rp, 'vertAlign'), 'w:val'); if (va === 'superscript') css.push('vertical-align:super;font-size:smaller'); if (va === 'subscript') css.push('vertical-align:sub;font-size:smaller');
       }
       let inner = '';
@@ -1622,7 +1647,7 @@ async function importXlsx(z) {
   const xfs = [];
   if (sd) {
     const fmtCodes = {}; all(sd, 'numFmt').forEach(n => fmtCodes[attr(n, 'numFmtId')] = attr(n, 'formatCode') || '');
-    const argb = el => { const v = attr(el, 'rgb'); return v && v.length >= 6 ? '#' + v.slice(-6) : null; };
+    const argb = el => { const v = attr(el, 'rgb'); return v && v.length >= 6 ? safeColor(v.slice(-6)) : null; };
     const fonts = kids(kid(sd.documentElement, 'fonts'), 'font').map(f => ({ b: kid(f, 'b') && attr(kid(f, 'b'), 'val') !== '0', i: kid(f, 'i') && attr(kid(f, 'i'), 'val') !== '0', u: kid(f, 'u') && attr(kid(f, 'u'), 'val') !== 'none', color: argb(kid(f, 'color')) }));
     const fills = kids(kid(sd.documentElement, 'fills'), 'fill').map(f => { const p = kid(f, 'patternFill'); return p && attr(p, 'patternType') === 'solid' ? argb(kid(p, 'fgColor')) : null; });
     for (const x of kids(kid(sd.documentElement, 'cellXfs'), 'xf')) {
@@ -1790,7 +1815,7 @@ Mods.ppt = {
       if (it.valign) vw.style.justifyContent = { center: 'center', bottom: 'flex-end', top: 'flex-start' }[it.valign];
       const ct = document.createElement('div'); ct.className = 'ct';
       ct.style.fontSize = (it.fs || 18) + 'px'; if (it.align) ct.style.textAlign = it.align; if (it.color) ct.style.color = it.color; if (it.font) ct.style.fontFamily = it.font;
-      ct.innerHTML = it.html || ''; if (live && it.ph) ct.dataset.ph = it.ph;
+      ct.innerHTML = cleanHtml(it.html); if (live && it.ph) ct.dataset.ph = it.ph;
       vw.appendChild(ct); el.appendChild(vw);
     }
     if (live) { const rs = document.createElement('div'); rs.className = 'rs'; el.appendChild(rs); }
@@ -1987,7 +2012,8 @@ async function importPptx(z) {
   const thRel = relOfType(prels, 'theme'); const td = thRel ? xml(await z.text(thRel.path)) : null;
   if (td) { const cs = first(td, 'clrScheme'); if (cs) for (const c of cs.children) { const v = first(c, 'srgbClr'), s = first(c, 'sysClr'); theme[c.localName] = '#' + (v ? attr(v, 'val') : s ? (attr(s, 'lastClr') || '000000') : '000000'); } }
   Object.assign(theme, { tx1: theme.dk1, bg1: theme.lt1, tx2: theme.dk2, bg2: theme.lt2 });
-  const colorOf = holder => {
+  const colorOf = holder => safeColor(rawColorOf(holder));
+  const rawColorOf = holder => {
     if (!holder) return null;
     const sf = holder.localName === 'solidFill' ? holder : kid(holder, 'solidFill') || (kid(holder, 'gradFill') && first(kid(holder, 'gradFill'), 'gs'));
     if (!sf) return null;
@@ -1999,7 +2025,8 @@ async function importPptx(z) {
     }
     return null;
   };
-  const bgOf = d => { const bg = first(d, 'bg'); if (!bg) return null; const pr = kid(bg, 'bgPr'); if (pr) return colorOf(pr); const ref = kid(bg, 'bgRef'); if (ref) { for (const c of ref.children) { if (c.localName === 'srgbClr') return '#' + attr(c, 'val'); if (c.localName === 'schemeClr') return theme[attr(c, 'val')]; } } return null; };
+  const bgOf = d => safeColor(rawBgOf(d));
+  const rawBgOf = d => { const bg = first(d, 'bg'); if (!bg) return null; const pr = kid(bg, 'bgPr'); if (pr) return colorOf(pr); const ref = kid(bg, 'bgRef'); if (ref) { for (const c of ref.children) { if (c.localName === 'srgbClr') return '#' + attr(c, 'val'); if (c.localName === 'schemeClr') return theme[attr(c, 'val')]; } } return null; };
   const xfrmOf = spPr => { const x = kid(spPr, 'xfrm'); if (!x) return null; const o = kid(x, 'off'), e = kid(x, 'ext'), co = kid(x, 'chOff'), ce = kid(x, 'chExt'); if (!o || !e) return null; return { x: +attr(o, 'x'), y: +attr(o, 'y'), w: +attr(e, 'cx'), h: +attr(e, 'cy'), chx: co ? +attr(co, 'x') : 0, chy: co ? +attr(co, 'y') : 0, chw: ce ? +attr(ce, 'cx') : 0, chh: ce ? +attr(ce, 'cy') : 0 }; };
   const normType = t => ({ ctrTitle: 'title', title: 'title', subTitle: 'body', body: 'body', obj: 'body' })[t] || t;
   const findPh = (d, type, idx) => {
@@ -2020,7 +2047,7 @@ async function importPptx(z) {
     const lRel = relOfType(rels, 'slideLayout'), ldoc = lRel ? xml(await z.text(lRel.path)) : null;
     const lrels = lRel ? await readRels(z, relsPathFor(lRel.path), lRel.path) : {};
     const mRel = relOfType(lrels, 'slideMaster'), mdoc = mRel ? xml(await z.text(mRel.path)) : null;
-    const slide = { bg: bgOf(doc) || bgOf(ldoc) || bgOf(mdoc) || theme.lt1 || '#ffffff', items: [] };
+    const slide = { bg: bgOf(doc) || bgOf(ldoc) || bgOf(mdoc) || safeColor(theme.lt1) || '#ffffff', items: [] };
     const txt = (txBody, defFs, defAlign) => {
       let fsMax = 0; const ps = kids(txBody, 'p');
       const html = ps.map(p => {
@@ -2033,8 +2060,8 @@ async function importPptx(z) {
             const s = attr(rp, 'sz'); if (s) { const px = Math.round(+s / 100 * PT * 10) / 10; css.push(`font-size:${px}px`); fsMax = Math.max(fsMax, px); }
             if (attr(rp, 'b') === '1') css.push('font-weight:bold'); if (attr(rp, 'i') === '1') css.push('font-style:italic');
             const u = attr(rp, 'u'), st = attr(rp, 'strike'); const dec = (u && u !== 'none' ? 'underline ' : '') + (st && st !== 'noStrike' ? 'line-through' : ''); if (dec.trim()) css.push('text-decoration:' + dec.trim());
-            const col = colorOf(rp); if (col) css.push('color:' + col);
-            const lat = attr(kid(rp, 'latin'), 'typeface'); if (lat && !lat.startsWith('+')) css.push(`font-family:'${lat.replace(/'/g, '')}'`);
+            const col = safeColor(colorOf(rp)); if (col) css.push('color:' + col);
+            const lat = attr(kid(rp, 'latin'), 'typeface'); if (lat && !lat.startsWith('+')) css.push(`font-family:'${safeFont(lat)}'`);
             inner += css.length ? `<span style="${css.join(';')}">${escH(t)}</span>` : escH(t);
           } else if (r.localName === 'br') inner += '<br>';
         }
