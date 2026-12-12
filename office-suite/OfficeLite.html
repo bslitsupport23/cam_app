@@ -1,0 +1,2196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Office Lite</title>
+<style>
+:root{--accent:#2b579a;--bg:#f3f2f1;--line:#d6d6d6;--text:#252423}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font-family:"Segoe UI",system-ui,sans-serif;color:var(--text);background:var(--bg)}
+button,select,input{font:inherit}
+[hidden]{display:none!important}
+/* ---------- home ---------- */
+#home{height:100%;overflow:auto}
+.home-head{background:#fff;border-bottom:1px solid var(--line);padding:16px 40px;display:flex;align-items:center;gap:12px}
+.logo{width:34px;height:34px;border-radius:8px;background:linear-gradient(135deg,#d83b01,#2b579a 55%,#217346);color:#fff;display:grid;place-items:center;font-weight:700}
+.home-head h1{font-size:20px;margin:0;font-weight:600}
+.home-head span{color:#666;font-size:13px}
+.home-body{padding:24px 40px;max-width:1100px}
+.home-body h2{font-size:15px;font-weight:600;margin:22px 0 12px}
+.tiles{display:flex;gap:18px;flex-wrap:wrap}
+.tile{width:190px;background:#fff;border:1px solid var(--line);border-radius:8px;cursor:pointer;overflow:hidden;text-align:left;padding:0}
+.tile:hover{border-color:#888;box-shadow:0 4px 14px rgba(0,0,0,.08)}
+.tile .pic{height:118px;display:grid;place-items:center;font-size:46px;font-weight:700;color:#fff}
+.tile .cap{padding:10px 12px;font-size:13px;font-weight:600}
+.tile .cap small{display:block;color:#666;margin-top:2px;font-weight:400}
+.drop-hint{margin-top:24px;border:2px dashed #bbb;border-radius:10px;padding:26px;text-align:center;color:#666;background:#fafafa}
+body.dragging .drop-hint{border-color:#2b579a;background:#eef4fb}
+.recent{background:#fff;border:1px solid var(--line);border-radius:8px;max-width:640px}
+.recent div{padding:8px 14px;border-bottom:1px solid #eee;font-size:13px;display:flex;gap:10px}
+.recent div:last-child{border-bottom:0}
+.recent b{font-weight:600;width:70px}
+/* ---------- shell ---------- */
+#app{height:100%;display:flex;flex-direction:column}
+.titlebar{background:var(--accent);color:#fff;display:flex;align-items:center;gap:8px;padding:6px 12px;min-height:42px}
+.titlebar .appname{font-weight:600;margin-right:6px}
+.titlebar input.fname{background:rgba(255,255,255,.15);border:1px solid transparent;color:#fff;padding:4px 8px;border-radius:4px;width:250px}
+.titlebar input.fname:focus{background:#fff;color:#000;outline:none}
+.titlebar .dirty{font-size:12px;opacity:.85}
+.titlebar .sp{flex:1}
+.titlebar button{background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.3);padding:5px 12px;border-radius:4px;cursor:pointer}
+.titlebar button:hover{background:rgba(255,255,255,.25)}
+.ribbon{background:#fff;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;align-items:center;gap:2px;padding:5px 8px}
+.ribbon .grp{display:flex;align-items:center;gap:2px;padding:0 7px;border-right:1px solid #e5e5e5}
+.ribbon .grp:last-child{border-right:0}
+.ribbon button{min-width:30px;height:30px;padding:0 7px;border:1px solid transparent;background:transparent;border-radius:4px;cursor:pointer;color:#333;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:4px}
+.ribbon button:hover{background:#f0f0f0;border-color:#ddd}
+.ribbon button.on{background:#dfe9f5;border-color:#a9c3e5}
+.ribbon select{height:28px;border:1px solid #ccc;border-radius:3px;background:#fff;padding:0 4px;max-width:150px}
+.ribbon input[type=color]{width:26px;height:24px;border:1px solid #ccc;padding:1px;background:#fff;border-radius:3px;cursor:pointer}
+.ribbon label.clr{display:flex;align-items:center;gap:3px;font-size:13px;color:#444;padding:0 3px}
+.ribbon svg{pointer-events:none;width:16px;height:16px;stroke:#333;stroke-width:1.6;fill:none}
+.workspace{flex:1;overflow:hidden;position:relative;display:flex;min-height:0}
+.statusbar{background:var(--accent);color:#fff;font-size:12px;padding:3px 12px;display:flex;gap:18px;min-height:22px}
+.toast{position:fixed;bottom:44px;left:50%;transform:translateX(-50%);background:#333;color:#fff;padding:9px 18px;border-radius:6px;font-size:13px;z-index:2000;opacity:0;transition:opacity .2s;pointer-events:none;max-width:80vw}
+.toast.show{opacity:1}
+.modal-back{position:fixed;inset:0;background:rgba(0,0,0,.3);display:grid;place-items:center;z-index:1500}
+.modal{background:#fff;border-radius:8px;padding:18px 20px;min-width:360px;box-shadow:0 10px 40px rgba(0,0,0,.25)}
+.modal h3{margin:0 0 12px;font-size:16px}
+.modal .row{display:flex;gap:8px;align-items:center;margin:8px 0}
+.modal .row label{width:100px;font-size:13px}
+.modal input[type=text],.modal input[type=number],.modal select{flex:1;padding:5px 8px;border:1px solid #bbb;border-radius:4px}
+.modal .opt{display:block;padding:7px 10px;border:1px solid #ddd;border-radius:5px;margin:6px 0;cursor:pointer;font-size:14px}
+.modal .opt:hover{background:#f3f6fb;border-color:#9bb6dd}
+.modal .btns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.modal .btns button{padding:6px 14px;border-radius:4px;border:1px solid #bbb;background:#f5f5f5;cursor:pointer}
+.modal .btns button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+/* ---------- word ---------- */
+.w-scroll{flex:1;overflow:auto;padding:28px 0;background:#e9e9e9}
+.w-page{width:794px;min-height:1123px;margin:0 auto;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.2);padding:96px;outline:none;font-family:Calibri,Carlito,"Segoe UI",sans-serif;font-size:11pt;line-height:1.35;white-space:pre-wrap;word-wrap:break-word;tab-size:4}
+.w-page p,.w-page div{margin:0 0 8pt}
+.w-page h1{font-size:20pt;color:#2f5496;font-weight:400;margin:12pt 0 6pt}
+.w-page h2{font-size:16pt;color:#2f5496;font-weight:400;margin:10pt 0 4pt}
+.w-page h3{font-size:13pt;color:#1f3763;font-weight:400;margin:8pt 0 4pt}
+.w-page ul,.w-page ol{margin:0 0 8pt;padding-left:28px}
+.w-page li{margin:0}
+.w-page table{border-collapse:collapse;width:100%;margin:6pt 0;white-space:normal}
+.w-page td,.w-page th{border:1px solid #888;padding:3px 6px;vertical-align:top;min-width:30px}
+.w-page td p,.w-page td div{margin:0}
+.w-page img{max-width:100%}
+/* ---------- excel ---------- */
+.x-wrap{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0}
+.x-fbar{display:flex;align-items:center;gap:6px;padding:4px 8px;background:#fff;border-bottom:1px solid var(--line)}
+.x-fbar .nm{width:84px;text-align:center;border:1px solid #ccc;padding:3px;font-size:13px}
+.x-fbar .fx{color:#777;font-style:italic;padding:0 6px;font-family:Georgia,serif}
+.x-fbar input.fin{flex:1;border:1px solid #ccc;padding:4px 6px;font-family:Consolas,monospace;font-size:13px}
+.x-grid{flex:1;overflow:auto;background:#fff;position:relative;outline:none}
+table.x{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:14px;font-family:Calibri,Carlito,"Segoe UI",sans-serif}
+table.x th{background:#f3f3f3;color:#555;font-weight:400;font-size:12px;border-right:1px solid #d4d4d4;border-bottom:1px solid #d4d4d4;position:sticky;top:0;z-index:2;height:22px;user-select:none;cursor:default}
+table.x th.rh{position:sticky;left:0;z-index:1;width:46px}
+table.x thead th.rh{z-index:3}
+table.x th.hl{background:#d3e6da;color:#0e5c2f;font-weight:600}
+table.x td{border-right:1px solid #e3e3e3;border-bottom:1px solid #e3e3e3;height:22px;padding:0 4px;white-space:nowrap;overflow:hidden;cursor:cell;user-select:none}
+table.x td.num{text-align:right}
+table.x td.sel{background-image:linear-gradient(rgba(33,115,70,.14),rgba(33,115,70,.14))}
+table.x td.act{outline:2px solid #217346;outline-offset:-2px}
+table.x td.err{color:#c00}
+table.x td input.ced{width:100%;height:100%;border:0;outline:none;font:inherit;padding:0;background:#fff;color:#000}
+.x-tabs{display:flex;align-items:center;background:#f3f3f3;border-top:1px solid var(--line);padding:0 6px;height:30px;gap:2px;overflow-x:auto}
+.x-tabs .tab{padding:4px 14px;cursor:pointer;font-size:13px;white-space:nowrap}
+.x-tabs .tab.on{background:#fff;color:#217346;font-weight:600;border-bottom:2px solid #217346}
+.x-tabs button{border:0;background:none;font-size:18px;cursor:pointer;color:#555;padding:0 8px}
+/* ---------- powerpoint ---------- */
+.p-side{width:212px;background:#f3f3f3;border-right:1px solid var(--line);overflow:auto;padding:10px 8px}
+.p-thumb{display:flex;gap:6px;margin-bottom:10px;cursor:pointer}
+.p-thumb .no{width:16px;font-size:12px;color:#666;text-align:right}
+.p-thumb .box{width:172px;overflow:hidden;border:2px solid transparent;background:#fff;box-shadow:0 0 0 1px #ccc;position:relative;flex:none}
+.p-thumb.on .box{border-color:#b7472a}
+.p-main{flex:1;overflow:hidden;background:#e6e6e6;position:relative;min-width:0}
+.p-stage{position:absolute;left:0;top:0;transform-origin:0 0;box-shadow:0 2px 12px rgba(0,0,0,.25)}
+.slide{width:960px;height:540px;position:relative;overflow:hidden;background:#fff;font-family:Calibri,Carlito,"Segoe UI",sans-serif;color:#000}
+.el{position:absolute}
+.el .vw{width:100%;height:100%;display:flex;flex-direction:column;justify-content:flex-start;overflow:hidden;padding:4px 8px}
+.el.shape .vw{justify-content:center}
+.el .ct{outline:none;line-height:1.15;white-space:pre-wrap;word-wrap:break-word;min-height:1em}
+.el .ct div{margin:0}
+.el.ellipse{border-radius:50%}
+.el.img img{width:100%;height:100%;display:block;pointer-events:none}
+.p-stage .el{cursor:move}
+.p-stage .el.editing{cursor:text}
+.p-stage .el:hover{outline:1px dashed #999}
+.p-stage .el.sel{outline:1.5px solid #b7472a}
+.p-stage .el.text .ct:empty::before{content:attr(data-ph);color:#999}
+.el .rs{display:none;position:absolute;right:-7px;bottom:-7px;width:13px;height:13px;background:#fff;border:1.5px solid #b7472a;cursor:nwse-resize;z-index:5}
+.p-stage .el.sel .rs{display:block}
+.present{position:fixed;inset:0;background:#000;z-index:1800;overflow:hidden;cursor:none}
+.present .slide{position:absolute;left:0;top:0;transform-origin:0 0}
+.present .count{position:fixed;bottom:10px;right:18px;color:#777;font-size:13px}
+/* ---------- print ---------- */
+@media screen{#printRoot{display:none}}
+@media print{
+  body>*:not(#printRoot){display:none!important}
+  #printRoot{display:block}
+  #printRoot .w-page{box-shadow:none;margin:0;width:auto;min-height:0;padding:0}
+  #printRoot .pslide{page-break-after:always;margin-bottom:10px}
+  #printRoot table.xp{border-collapse:collapse;font-family:Calibri,sans-serif;font-size:11pt}
+  #printRoot table.xp td{border:1px solid #bbb;padding:2px 5px}
+}
+</style>
+</head>
+<body>
+
+<!-- ================= HOME ================= -->
+<div id="home">
+  <div class="home-head"><div class="logo">O</div><h1>Office Lite</h1><span>Word · Excel · PowerPoint. Works offline, no install needed.</span></div>
+  <div class="home-body">
+    <h2>Create new</h2>
+    <div class="tiles">
+      <button class="tile" data-new="word"><div class="pic" style="background:#2b579a">W</div><div class="cap">Blank document<small>Word (.docx)</small></div></button>
+      <button class="tile" data-new="excel"><div class="pic" style="background:#217346">X</div><div class="cap">Blank workbook<small>Excel (.xlsx)</small></div></button>
+      <button class="tile" data-new="ppt"><div class="pic" style="background:#b7472a">P</div><div class="cap">Blank presentation<small>PowerPoint (.pptx)</small></div></button>
+      <button class="tile" id="openBtn"><div class="pic" style="background:#605e5c">📂</div><div class="cap">Open file<small>.docx .xlsx .pptx .csv .txt</small></div></button>
+    </div>
+    <div class="drop-hint">Or drag and drop a Word, Excel, PowerPoint, CSV or text file anywhere on this window.</div>
+    <h2>Recent (this session)</h2>
+    <div class="recent" id="recent"><div style="color:#888">Nothing opened yet</div></div>
+  </div>
+</div>
+
+<!-- ================= APP SHELL ================= -->
+<div id="app" hidden>
+  <div class="titlebar">
+    <button id="homeBtn" title="Home">⌂ Home</button>
+    <span class="appname" id="appName">Word</span>
+    <input class="fname" id="fname" spellcheck="false" title="File name">
+    <span class="dirty" id="dirty"></span>
+    <span class="sp"></span>
+    <button id="openBtn2">Open</button>
+    <button id="saveBtn" title="Ctrl+S">💾 Save</button>
+    <button id="saveAsBtn">Save as / Export</button>
+  </div>
+  <div class="ribbon" id="ribbon"></div>
+  <div class="workspace" id="ws"></div>
+  <div class="statusbar" id="status"></div>
+</div>
+
+<input type="file" id="fileIn" hidden accept=".docx,.xlsx,.xlsm,.pptx,.csv,.txt">
+<input type="file" id="imgIn" hidden accept="image/*">
+<div class="toast" id="toast"></div>
+<div id="printRoot"></div>
+
+<script>
+'use strict';
+/* =====================================================================
+   Utilities
+   ===================================================================== */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const escX = s => String(s).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F￾￿]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const escH = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+let toastT;
+function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), ms); }
+
+const _cx = document.createElement('canvas').getContext('2d');
+/** any CSS colour -> 'RRGGBB' (null for transparent/invalid) */
+function hex(c) {
+  if (!c) return null;
+  _cx.fillStyle = '#010203'; _cx.fillStyle = c;
+  const v = _cx.fillStyle;
+  if (v === '#010203' && !/^#?010203$/i.test(c)) return null;
+  if (v[0] === '#') return v.slice(1).toUpperCase();
+  const m = v.match(/[\d.]+/g); if (!m) return null;
+  if (m.length === 4 && +m[3] === 0) return null;
+  return m.slice(0, 3).map(x => (+x | 0).toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+function b64(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+function dataUrlBytes(url) {
+  const m = /^data:([^;,]+)?(;base64)?,(.*)$/s.exec(url); if (!m) return null;
+  const mime = m[1] || 'application/octet-stream';
+  let bytes;
+  if (m[2]) { const bin = atob(m[3]); bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); }
+  else bytes = new TextEncoder().encode(decodeURIComponent(m[3]));
+  return { mime, bytes };
+}
+const IMG_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', webp: 'image/webp', svg: 'image/svg+xml' };
+/** returns {ext, bytes} in a format Office accepts (png/jpeg/gif); converts others via canvas */
+function imageForOffice(src, imgEl) {
+  const d = dataUrlBytes(src); if (!d) return null;
+  const ext = { 'image/png': 'png', 'image/jpeg': 'jpeg', 'image/gif': 'gif' }[d.mime];
+  if (ext) return { ext, bytes: d.bytes };
+  try {
+    const im = imgEl || Object.assign(new Image(), { src });
+    const c = document.createElement('canvas'); c.width = im.naturalWidth || 300; c.height = im.naturalHeight || 200;
+    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+    return { ext: 'png', bytes: dataUrlBytes(c.toDataURL('image/png')).bytes };
+  } catch (e) { return null; }
+}
+function readAsDataURL(file) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); }); }
+function loadImg(src) { return new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(i); i.src = src; }); }
+
+/* =====================================================================
+   ZIP (read with DecompressionStream, write uncompressed) — no libraries
+   ===================================================================== */
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u8) { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC_T[(c ^ u8[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+async function inflateRaw(data) {
+  const s = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(s).arrayBuffer());
+}
+async function unzip(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf);
+  let eocd = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('This is not a valid Office file (zip structure missing).');
+  const cnt = dv.getUint16(eocd + 10, true); let off = dv.getUint32(eocd + 16, true);
+  const files = {}, lower = {}, dec = new TextDecoder();
+  for (let n = 0; n < cnt; n++) {
+    if (dv.getUint32(off, true) !== 0x02014b50) break;
+    const method = dv.getUint16(off + 10, true), csize = dv.getUint32(off + 20, true);
+    const nl = dv.getUint16(off + 28, true), el = dv.getUint16(off + 30, true), cl = dv.getUint16(off + 32, true);
+    const lho = dv.getUint32(off + 42, true);
+    const name = dec.decode(u8.subarray(off + 46, off + 46 + nl)).replace(/^\//, '');
+    off += 46 + nl + el + cl;
+    const start = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true);
+    files[name] = { method, data: u8.subarray(start, start + csize) }; lower[name.toLowerCase()] = name;
+  }
+  const get = n => files[n] || files[lower[String(n).toLowerCase()]];
+  return {
+    has: n => !!get(n),
+    async bytes(n) { const f = get(n); if (!f) return null; if (f.method === 0) return f.data; if (f.method === 8) return inflateRaw(f.data); throw new Error('Unsupported zip compression'); },
+    async text(n) { const b = await this.bytes(n); return b ? new TextDecoder().decode(b) : null; },
+  };
+}
+function zip(entries) {
+  const enc = new TextEncoder(), parts = [], central = []; let offset = 0;
+  for (const e of entries) {
+    const nb = enc.encode(e.name), data = typeof e.data === 'string' ? enc.encode(e.data) : e.data, crc = crc32(data);
+    const lh = new Uint8Array(30 + nb.length), v = new DataView(lh.buffer);
+    v.setUint32(0, 0x04034b50, true); v.setUint16(4, 20, true); v.setUint16(6, 0x0800, true); v.setUint16(8, 0, true);
+    v.setUint16(10, 0, true); v.setUint16(12, 0x21, true); v.setUint32(14, crc, true); v.setUint32(18, data.length, true);
+    v.setUint32(22, data.length, true); v.setUint16(26, nb.length, true); v.setUint16(28, 0, true); lh.set(nb, 30);
+    parts.push(lh, data);
+    const ch = new Uint8Array(46 + nb.length), c = new DataView(ch.buffer);
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true);
+    c.setUint16(10, 0, true); c.setUint16(12, 0, true); c.setUint16(14, 0x21, true); c.setUint32(16, crc, true);
+    c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, nb.length, true);
+    c.setUint32(42, offset, true); ch.set(nb, 46); central.push(ch);
+    offset += lh.length + data.length;
+  }
+  const cdSize = central.reduce((s, x) => s + x.length, 0), end = new Uint8Array(22), ev = new DataView(end.buffer);
+  ev.setUint32(0, 0x06054b50, true); ev.setUint16(8, entries.length, true); ev.setUint16(10, entries.length, true);
+  ev.setUint32(12, cdSize, true); ev.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, end]);
+}
+
+/* =====================================================================
+   XML helpers
+   ===================================================================== */
+const xml = s => s ? new DOMParser().parseFromString(s, 'application/xml') : null;
+const all = (el, ln) => el ? [...el.getElementsByTagNameNS('*', ln)] : [];
+const first = (el, ln) => el ? el.getElementsByTagNameNS('*', ln)[0] || null : null;
+const kid = (el, ln) => el ? [...el.children].find(c => c.localName === ln) || null : null;
+const kids = (el, ln) => el ? [...el.children].filter(c => c.localName === ln) : [];
+const attr = (el, name) => el ? el.getAttribute(name) : null;
+function resolvePath(baseDir, target) {
+  if (target.startsWith('/')) return target.slice(1);
+  const parts = (baseDir ? baseDir.split('/') : []).concat(target.split('/')), out = [];
+  for (const p of parts) { if (p === '..') out.pop(); else if (p && p !== '.') out.push(p); }
+  return out.join('/');
+}
+const dirOf = p => p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
+const relsPathFor = p => (dirOf(p) ? dirOf(p) + '/' : '') + '_rels/' + p.split('/').pop() + '.rels';
+async function readRels(z, relsPath, ownerPath) {
+  const map = {}; const d = xml(await z.text(relsPath)); if (!d) return map;
+  const base = dirOf(ownerPath);
+  for (const r of all(d, 'Relationship')) {
+    const type = (attr(r, 'Type') || '').split('/').pop(), target = attr(r, 'Target') || '';
+    map[attr(r, 'Id')] = { type, target, external: attr(r, 'TargetMode') === 'External', path: resolvePath(base, target) };
+  }
+  return map;
+}
+const relOfType = (rels, t) => Object.values(rels).find(r => r.type === t);
+async function relImage(z, rels, rid) {
+  const r = rels[rid]; if (!r || r.external) return null;
+  const ext = r.path.split('.').pop().toLowerCase(), mime = IMG_MIME[ext]; if (!mime) return null;
+  const b = await z.bytes(r.path); return b ? `data:${mime};base64,${b64(b)}` : null;
+}
+const isOn = el => !!el && !['0', 'false', 'off'].includes(attr(el, 'w:val') || '');
+
+/* =====================================================================
+   Rich-text (HTML) -> runs/paragraphs (shared by Word & PowerPoint export)
+   ===================================================================== */
+const BLOCK_TAGS = /^(DIV|P|H[1-6]|LI|UL|OL|BLOCKQUOTE|PRE|SECTION|ARTICLE|HEADER|FOOTER|TABLE|TBODY|THEAD|TR|TD|TH|HR)$/;
+function fmtOf(n, fmt, pxToPt) {
+  const f = { ...fmt }, tag = n.tagName, st = n.style;
+  if (tag === 'B' || tag === 'STRONG') f.b = 1;
+  if (tag === 'I' || tag === 'EM') f.i = 1;
+  if (tag === 'U') f.u = 1;
+  if (tag === 'S' || tag === 'STRIKE' || tag === 'DEL') f.s = 1;
+  if (tag === 'FONT') { if (n.color) f.color = n.color; if (n.face) f.font = n.face; }
+  if (st) {
+    const fw = st.fontWeight; if (fw === 'bold' || fw === 'bolder' || +fw >= 600) f.b = 1; else if (fw === 'normal' || (+fw && +fw < 600)) f.b = 0;
+    if (st.fontStyle === 'italic') f.i = 1; else if (st.fontStyle === 'normal') f.i = 0;
+    const td = (st.textDecoration || '') + ' ' + (st.textDecorationLine || '');
+    if (td.includes('underline')) f.u = 1; if (td.includes('line-through')) f.s = 1;
+    if (st.color) f.color = st.color;
+    if (st.backgroundColor) f.hl = st.backgroundColor;
+    if (st.fontFamily) f.font = st.fontFamily.replace(/["']/g, '').split(',')[0].trim();
+    if (st.fontSize) { const m = /([\d.]+)(pt|px)/.exec(st.fontSize); if (m) f.size = m[2] === 'pt' ? +m[1] : +m[1] * pxToPt; }
+  }
+  return f;
+}
+/** Splits an element's content into paragraphs [{align, indent, runs:[{t,b,i,u,s,color,hl,size,font}|{img}]}] */
+function flowParas(root, pxToPt, baseFmt = {}, baseAlign = null) {
+  const paras = []; let cur = null;
+  const ensure = al => (cur = cur || { align: al, runs: [] });
+  const end = () => { if (cur) { paras.push(cur); cur = null; } };
+  (function walk(node, fmt, al) {
+    for (const n of node.childNodes) {
+      if (n.nodeType === 3) { const t = n.nodeValue.replace(/ /g, ' ').replace(/[\r\n]+/g, ' '); if (t) ensure(al).runs.push({ ...fmt, t }); }
+      else if (n.nodeType === 1) {
+        const tag = n.tagName;
+        if (tag === 'BR') { ensure(al); end(); }
+        else if (tag === 'IMG') ensure(al).runs.push({ img: n });
+        else if (tag === 'STYLE' || tag === 'SCRIPT') continue;
+        else if (BLOCK_TAGS.test(tag)) {
+          end();
+          const a2 = (n.style && n.style.textAlign) || n.getAttribute('align') || al;
+          if (!n.childNodes.length) { ensure(a2); end(); continue; }
+          walk(n, fmtOf(n, fmt, pxToPt), a2); end();
+        } else walk(n, fmtOf(n, fmt, pxToPt), al);
+      }
+    }
+  })(root, baseFmt, baseAlign);
+  end();
+  return paras;
+}
+
+/* =====================================================================
+   App shell
+   ===================================================================== */
+const COLORS = { word: '#2b579a', excel: '#217346', ppt: '#b7472a' };
+const NAMES = { word: 'Word', excel: 'Excel', ppt: 'PowerPoint' };
+const NATIVE = { word: 'docx', excel: 'xlsx', ppt: 'pptx' };
+const FORMATS = {
+  word: [['docx', 'Word document (.docx)'], ['txt', 'Plain text (.txt)'], ['html', 'Web page (.html)'], ['pdf', 'PDF / Print']],
+  excel: [['xlsx', 'Excel workbook (.xlsx)'], ['csv', 'CSV, current sheet (.csv)'], ['pdf', 'PDF / Print']],
+  ppt: [['pptx', 'PowerPoint presentation (.pptx)'], ['pdf', 'PDF / Print (one slide per page)']],
+};
+const MIME = {
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  txt: 'text/plain', csv: 'text/csv', html: 'text/html',
+};
+const App = { mode: null, handle: null, handleExt: null, dirty: false };
+const Mods = {};
+const recent = [];
+
+function setDirty(d = true) { App.dirty = d; $('#dirty').textContent = d ? '● unsaved' : 'saved'; }
+function startApp(mode, name) {
+  if (App.mode && Mods[App.mode].unmount) Mods[App.mode].unmount();
+  App.mode = mode;
+  document.documentElement.style.setProperty('--accent', COLORS[mode]);
+  $('#home').hidden = true; $('#app').hidden = false;
+  $('#appName').textContent = NAMES[mode];
+  $('#fname').value = name || ({ word: 'Document1', excel: 'Book1', ppt: 'Presentation1' })[mode];
+  document.title = $('#fname').value + ' - ' + NAMES[mode] + ' (Office Lite)';
+  $('#ribbon').innerHTML = ''; $('#ws').innerHTML = ''; $('#status').innerHTML = '';
+}
+function goHome() {
+  if (App.dirty && !confirm('You have unsaved changes. Leave this file anyway?')) return;
+  if (App.mode && Mods[App.mode].unmount) Mods[App.mode].unmount();
+  App.mode = null; App.handle = null; App.dirty = false;
+  $('#app').hidden = true; $('#home').hidden = false; document.title = 'Office Lite';
+  document.documentElement.style.setProperty('--accent', '#2b579a');
+  renderRecent();
+}
+function renderRecent() {
+  const r = $('#recent');
+  r.innerHTML = recent.length ? recent.slice(-8).reverse().map(x => `<div><b style="color:${COLORS[x.mode]}">${NAMES[x.mode]}</b>${escH(x.name)}<span style="margin-left:auto;color:#888">${x.when}</span></div>`).join('') : '<div style="color:#888">Nothing opened yet</div>';
+}
+function newDoc(mode) {
+  if (App.mode && App.dirty && !confirm('You have unsaved changes. Discard them?')) return;
+  App.handle = null; App.handleExt = null;
+  startApp(mode); Mods[mode].create(); setDirty(false); $('#dirty').textContent = '';
+}
+
+async function openFile(file, handle) {
+  const ext = file.name.split('.').pop().toLowerCase();
+  if (['doc', 'xls', 'ppt'].includes(ext)) return toast(`The old .${ext} format isn't supported. Open it in Office and save it as .${ext}x first.`, 5000);
+  const mode = { docx: 'word', txt: 'word', xlsx: 'excel', xlsm: 'excel', csv: 'excel', pptx: 'ppt' }[ext];
+  if (!mode) return toast('Unsupported file type: .' + ext);
+  if (App.mode && App.dirty && !confirm('You have unsaved changes. Discard them and open "' + file.name + '"?')) return;
+  try {
+    toast('Opening ' + file.name + '…', 8000);
+    let data;
+    if (ext === 'txt' || ext === 'csv') data = await file.text();
+    else data = await unzip(await file.arrayBuffer());
+    const base = file.name.replace(/\.[^.]+$/, '');
+    startApp(mode, base);
+    await Mods[mode].open(data, ext);
+    App.handle = ext === NATIVE[mode] ? handle || null : null; App.handleExt = App.handle ? ext : null;
+    setDirty(false); $('#dirty').textContent = '';
+    recent.push({ mode, name: file.name, when: new Date().toLocaleTimeString() });
+    toast('Opened ' + file.name);
+  } catch (e) { console.error(e); toast('Could not open file: ' + e.message, 5000); goHomeForce(); }
+}
+function goHomeForce() { App.dirty = false; goHome(); }
+async function openPicker() {
+  if (window.showOpenFilePicker) {
+    try {
+      const [hd] = await showOpenFilePicker({ types: [{ description: 'Office files', accept: { [MIME.docx]: ['.docx'], [MIME.xlsx]: ['.xlsx', '.xlsm'], [MIME.pptx]: ['.pptx'], 'text/csv': ['.csv'], 'text/plain': ['.txt'] } }] });
+      return openFile(await hd.getFile(), hd);
+    } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  $('#fileIn').click();
+}
+function download(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+const baseName = () => ($('#fname').value.trim() || 'Untitled').replace(/[\\/:*?"<>|]+/g, '_');
+async function save(asNew, fmt) {
+  const mode = App.mode; if (!mode) return;
+  fmt = fmt || NATIVE[mode];
+  if (fmt === 'pdf') return printDoc();
+  let blob;
+  try { blob = await Mods[mode].export(fmt); } catch (e) { console.error(e); return toast('Save failed: ' + e.message, 5000); }
+  if (!(blob instanceof Blob)) blob = new Blob([blob], { type: MIME[fmt] });
+  else blob = new Blob([blob], { type: MIME[fmt] });
+  const fname = baseName() + '.' + fmt;
+  if (!asNew && App.handle && App.handleExt === fmt) {
+    try { const w = await App.handle.createWritable(); await w.write(blob); await w.close(); setDirty(false); return toast('Saved ' + App.handle.name); }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  if (window.showSaveFilePicker) {
+    try {
+      const hd = await showSaveFilePicker({ suggestedName: fname, types: [{ description: fmt.toUpperCase() + ' file', accept: { [MIME[fmt]]: ['.' + fmt] } }] });
+      const w = await hd.createWritable(); await w.write(blob); await w.close();
+      if (fmt === NATIVE[mode]) { App.handle = hd; App.handleExt = fmt; $('#fname').value = hd.name.replace(/\.[^.]+$/, ''); }
+      setDirty(false); return toast('Saved ' + hd.name);
+    } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  download(blob, fname); setDirty(false); toast('Downloaded ' + fname);
+}
+function saveAsDialog() {
+  modal(`<h3>Save as / Export</h3>${FORMATS[App.mode].map(([f, l]) => `<div class="opt" data-f="${f}">${l}</div>`).join('')}<div class="btns"><button data-x>Cancel</button></div>`, m => {
+    m.addEventListener('click', e => { const o = e.target.closest('.opt'); if (o) { closeModal(); save(true, o.dataset.f); } });
+  });
+}
+function printDoc() {
+  const pr = $('#printRoot'); pr.innerHTML = ''; Mods[App.mode].printInto(pr);
+  setTimeout(() => { window.print(); }, 50);
+}
+window.addEventListener('afterprint', () => { $('#printRoot').innerHTML = ''; });
+
+let modalEl = null;
+function modal(html, init) {
+  closeModal();
+  modalEl = document.createElement('div'); modalEl.className = 'modal-back';
+  modalEl.innerHTML = `<div class="modal">${html}</div>`;
+  document.body.appendChild(modalEl);
+  modalEl.addEventListener('mousedown', e => { if (e.target === modalEl) closeModal(); });
+  modalEl.addEventListener('click', e => { if (e.target.closest('[data-x]')) closeModal(); });
+  const m = modalEl.querySelector('.modal'); if (init) init(m);
+  const inp = m.querySelector('input'); if (inp) setTimeout(() => { inp.focus(); inp.select && inp.select(); }, 0);
+  return m;
+}
+function closeModal() { if (modalEl) { modalEl.remove(); modalEl = null; } }
+function askNumbers(title, fields, cb) {
+  modal(`<h3>${title}</h3>${fields.map(f => `<div class="row"><label>${f.label}</label><input type="${f.type || 'number'}" name="${f.name}" value="${escH(f.value)}"></div>`).join('')}<div class="btns"><button data-x>Cancel</button><button class="primary" data-ok>OK</button></div>`, m => {
+    const ok = () => { const v = {}; fields.forEach(f => v[f.name] = m.querySelector(`[name=${f.name}]`).value); closeModal(); cb(v); };
+    m.querySelector('[data-ok]').onclick = ok;
+    m.addEventListener('keydown', e => { if (e.key === 'Enter') ok(); if (e.key === 'Escape') closeModal(); });
+  });
+}
+function pickImage(cb) {
+  const inp = $('#imgIn'); inp.value = '';
+  inp.onchange = async () => { const f = inp.files[0]; if (!f) return; const src = await readAsDataURL(f); const im = await loadImg(src); cb(src, im.naturalWidth || 300, im.naturalHeight || 200); };
+  inp.click();
+}
+
+/* --- rich-text editing helpers shared by Word and PowerPoint --- */
+let savedRange = null;
+document.addEventListener('selectionchange', () => {
+  const s = getSelection(); if (!s.rangeCount) return;
+  const r = s.getRangeAt(0), n = r.commonAncestorContainer, el = n.nodeType === 1 ? n : n.parentNode;
+  const ed = el && el.closest && el.closest('[contenteditable="true"]');
+  // only remember selections made while the editor itself has focus (focusing a ribbon <select> collapses it)
+  if (ed && ed.contains(document.activeElement)) savedRange = { r: r.cloneRange(), ed };
+  if (App.mode && Mods[App.mode].onSel) Mods[App.mode].onSel();
+});
+function restoreSel() {
+  if (savedRange && document.contains(savedRange.ed) && savedRange.ed.isContentEditable) {
+    savedRange.ed.focus(); const s = getSelection(); s.removeAllRanges(); s.addRange(savedRange.r); return true;
+  }
+  return false;
+}
+function exec(cmd, val = null) { document.execCommand('styleWithCSS', false, true); return document.execCommand(cmd, false, val); }
+function applyFontSize(root, size, unit) {
+  document.execCommand('styleWithCSS', false, false);
+  document.execCommand('fontSize', false, '7');
+  document.execCommand('styleWithCSS', false, true);
+  const made = [];
+  root.querySelectorAll('font[size="7"]').forEach(f => {
+    const sp = document.createElement('span'); sp.style.fontSize = size + unit;
+    if (f.color) sp.style.color = f.color; if (f.face) sp.style.fontFamily = f.face;
+    while (f.firstChild) sp.appendChild(f.firstChild); f.replaceWith(sp);
+    sp.querySelectorAll('[style*="font-size"]').forEach(x => x.style.fontSize = '');
+    made.push(sp);
+  });
+  if (made.length) { // keep the text selected so the next command still applies to it
+    const r = document.createRange(); r.setStartBefore(made[0]); r.setEndAfter(made[made.length - 1]);
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    savedRange = { r: r.cloneRange(), ed: root.closest('[contenteditable="true"]') || root };
+  }
+}
+function bindRibbon(root, handler) {
+  root.addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); });
+  root.addEventListener('click', e => { const b = e.target.closest('button[data-c]'); if (b) handler(b.dataset.c, b.dataset.v, b); });
+  root.addEventListener('change', e => { const t = e.target; if (t.dataset && t.dataset.c) handler(t.dataset.c, t.value, t); });
+}
+const ICON = {
+  left: '<svg viewBox="0 0 16 16"><path d="M2 3h12M2 6.5h8M2 10h12M2 13.5h8"/></svg>',
+  center: '<svg viewBox="0 0 16 16"><path d="M2 3h12M4 6.5h8M2 10h12M4 13.5h8"/></svg>',
+  right: '<svg viewBox="0 0 16 16"><path d="M2 3h12M6 6.5h8M2 10h12M6 13.5h8"/></svg>',
+  justify: '<svg viewBox="0 0 16 16"><path d="M2 3h12M2 6.5h12M2 10h12M2 13.5h12"/></svg>',
+  ul: '<svg viewBox="0 0 16 16"><circle cx="2.5" cy="4" r=".8"/><circle cx="2.5" cy="8" r=".8"/><circle cx="2.5" cy="12" r=".8"/><path d="M5.5 4H14M5.5 8H14M5.5 12H14"/></svg>',
+  ol: '<svg viewBox="0 0 16 16"><path d="M2 2.5v3M5.5 4H14M5.5 8H14M5.5 12H14M1.5 9.5h1.5l-1.5 2.5h1.7"/></svg>',
+  indent: '<svg viewBox="0 0 16 16"><path d="M7 3h7M7 6.5h7M7 10h7M2 13.5h12M2 5l3 2.5L2 10"/></svg>',
+  outdent: '<svg viewBox="0 0 16 16"><path d="M7 3h7M7 6.5h7M7 10h7M2 13.5h12M5 5L2 7.5 5 10"/></svg>',
+};
+const FONTS = ['Calibri', 'Arial', 'Times New Roman', 'Cambria', 'Georgia', 'Verdana', 'Segoe UI', 'Tahoma', 'Courier New', 'Mangal', 'Nirmala UI', 'Comic Sans MS'];
+const fontSelect = () => `<select data-c="font" title="Font">${FONTS.map(f => `<option style="font-family:'${f}'">${f}</option>`).join('')}</select>`;
+const sizeSelect = (sizes, def) => `<select data-c="size" title="Font size">${sizes.map(s => `<option${s === def ? ' selected' : ''}>${s}</option>`).join('')}</select>`;
+const textFmtGroup = () => `<div class="grp"><button data-c="bold" title="Bold (Ctrl+B)"><b>B</b></button><button data-c="italic" title="Italic (Ctrl+I)"><i>I</i></button><button data-c="underline" title="Underline (Ctrl+U)"><u>U</u></button><button data-c="strikeThrough" title="Strikethrough"><s>ab</s></button>
+  <label class="clr" title="Font colour"><b style="color:#c00000">A</b><input type="color" data-c="foreColor" value="#c00000"></label>
+  <label class="clr" title="Highlight colour"><span style="background:#ff0">ab</span><input type="color" data-c="hiliteColor" value="#ffff00"></label>
+  <button data-c="removeFormat" title="Clear formatting">✕<small>fmt</small></button></div>`;
+const alignGroup = () => `<div class="grp"><button data-c="justifyLeft" title="Align left">${ICON.left}</button><button data-c="justifyCenter" title="Center">${ICON.center}</button><button data-c="justifyRight" title="Align right">${ICON.right}</button><button data-c="justifyFull" title="Justify">${ICON.justify}</button></div>`;
+
+/* =====================================================================
+   WORD
+   ===================================================================== */
+Mods.word = {
+  ed: null,
+  mount(html) {
+    $('#ribbon').innerHTML = `
+      <div class="grp"><button data-c="undo" title="Undo (Ctrl+Z)">↶</button><button data-c="redo" title="Redo (Ctrl+Y)">↷</button></div>
+      <div class="grp"><select data-c="block" title="Paragraph style"><option value="p">Normal</option><option value="h1">Heading 1</option><option value="h2">Heading 2</option><option value="h3">Heading 3</option></select>
+        ${fontSelect()}${sizeSelect([8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72], 11)}</div>
+      ${textFmtGroup()}${alignGroup()}
+      <div class="grp"><button data-c="insertUnorderedList" title="Bullets">${ICON.ul}</button><button data-c="insertOrderedList" title="Numbering">${ICON.ol}</button><button data-c="outdent" title="Decrease indent">${ICON.outdent}</button><button data-c="indent" title="Increase indent">${ICON.indent}</button></div>
+      <div class="grp"><button data-c="table" title="Insert table">▦ Table</button><button data-c="image" title="Insert picture">🖼 Picture</button><button data-c="link" title="Insert link">🔗</button><button data-c="hr" title="Horizontal line">―</button></div>
+      <div class="grp"><button data-c="find" title="Find & replace (Ctrl+H)">🔍 Find</button><button data-c="print" title="Print / PDF (Ctrl+P)">🖨 Print</button>
+        <select data-c="zoom" title="Zoom">${[50, 75, 90, 100, 125, 150, 200].map(z => `<option value="${z}"${z === 100 ? ' selected' : ''}>${z}%</option>`).join('')}</select></div>`;
+    $('#ws').innerHTML = `<div class="w-scroll"><div class="w-page" contenteditable="true" spellcheck="true"></div></div>`;
+    const ed = this.ed = $('.w-page');
+    ed.innerHTML = html || '<p><br></p>';
+    document.execCommand('defaultParagraphSeparator', false, 'p');
+    bindRibbon($('#ribbon'), (c, v) => this.cmd(c, v));
+    ed.addEventListener('input', () => { setDirty(); this.status(); });
+    ed.addEventListener('keydown', e => {
+      if (e.key === 'Tab') { e.preventDefault(); const li = getSelection().anchorNode && (getSelection().anchorNode.parentElement || {}).closest && getSelection().anchorNode.parentElement.closest('li'); if (li) exec(e.shiftKey ? 'outdent' : 'indent'); else exec('insertText', '\t'); }
+      if (e.ctrlKey && e.key.toLowerCase() === 'h') { e.preventDefault(); this.find(); }
+      if (e.ctrlKey && e.key.toLowerCase() === 'p') { e.preventDefault(); printDoc(); }
+    });
+    ed.addEventListener('paste', e => {
+      // keep pasted content light: strip scripts/styles/classes coming from web pages
+      const html = e.clipboardData.getData('text/html');
+      if (!html) return;
+      e.preventDefault();
+      const d = new DOMParser().parseFromString(html, 'text/html');
+      d.querySelectorAll('script,style,meta,link,title,xml').forEach(x => x.remove());
+      d.querySelectorAll('*').forEach(x => { x.removeAttribute('class'); x.removeAttribute('id'); [...x.attributes].forEach(a => { if (a.name.startsWith('on')) x.removeAttribute(a.name); }); });
+      exec('insertHTML', d.body.innerHTML);
+    });
+    this.status(); ed.focus();
+  },
+  create() { this.mount('<p><br></p>'); },
+  async open(data, ext) {
+    if (ext === 'txt') this.mount(data.split(/\r?\n/).map(l => `<p>${l ? escH(l) : '<br>'}</p>`).join(''));
+    else this.mount(await importDocx(data));
+  },
+  status() {
+    const t = this.ed.innerText, words = (t.match(/\S+/g) || []).length;
+    $('#status').innerHTML = `<span>Page ${Math.max(1, Math.ceil(this.ed.scrollHeight / 1123))}</span><span>${words} words</span><span>${t.replace(/\s/g, '').length} characters</span><span>English (India)</span>`;
+  },
+  onSel() {
+    if (!this.ed) return;
+    const s = getSelection(); if (!s.rangeCount || !this.ed.contains(s.anchorNode)) return;
+    for (const c of ['bold', 'italic', 'underline', 'strikeThrough', 'justifyLeft', 'justifyCenter', 'justifyRight', 'justifyFull', 'insertUnorderedList', 'insertOrderedList']) {
+      const b = $(`#ribbon button[data-c="${c}"]`); if (b) b.classList.toggle('on', document.queryCommandState(c));
+    }
+    const el = s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement;
+    const blk = el.closest('h1,h2,h3'); $('#ribbon [data-c=block]').value = blk && this.ed.contains(blk) ? blk.tagName.toLowerCase() : 'p';
+    const cs = getComputedStyle(el), pt = Math.round(parseFloat(cs.fontSize) * 0.75 * 2) / 2;
+    const ss = $('#ribbon [data-c=size]'); if ([...ss.options].some(o => +o.value === pt)) ss.value = pt;
+    const fs = $('#ribbon [data-c=font]'), fam = cs.fontFamily.replace(/["']/g, '').split(',')[0].trim();
+    if ([...fs.options].some(o => o.value === fam)) fs.value = fam;
+  },
+  cmd(c, v) {
+    const ed = this.ed;
+    if (!restoreSel()) ed.focus();
+    switch (c) {
+      case 'block': exec('formatBlock', '<' + v + '>'); break;
+      case 'font': exec('fontName', v); break;
+      case 'size': applyFontSize(ed, v, 'pt'); break;
+      case 'zoom': ed.style.zoom = v / 100; return;
+      case 'table': return askNumbers('Insert table', [{ label: 'Rows', name: 'r', value: 3 }, { label: 'Columns', name: 'c', value: 3 }], ({ r, c }) => {
+        r = clamp(+r || 1, 1, 100); c = clamp(+c || 1, 1, 30);
+        restoreSel() || ed.focus();
+        exec('insertHTML', `<table><tbody>${Array.from({ length: r }, () => `<tr>${'<td><br></td>'.repeat(c)}</tr>`).join('')}</tbody></table><p><br></p>`);
+        setDirty();
+      });
+      case 'image': return pickImage((src, w, h) => {
+        const W = Math.min(w, 600); restoreSel() || ed.focus();
+        exec('insertHTML', `<img src="${src}" style="width:${W}px;height:${Math.round(h * W / w)}px">`); setDirty();
+      });
+      case 'link': { const url = prompt('Link address (URL):', 'https://'); if (url) { restoreSel() || ed.focus(); exec('createLink', url); } break; }
+      case 'hr': exec('insertHTML', '<p>────────────────────────────────────────</p>'); break;
+      case 'find': return this.find();
+      case 'print': return printDoc();
+      default: exec(c, v);
+    }
+    setDirty(); this.onSel();
+  },
+  find() {
+    const sel = getSelection().toString();
+    modal(`<h3>Find and replace</h3>
+      <div class="row"><label>Find</label><input type="text" name="f" value="${escH(sel)}"></div>
+      <div class="row"><label>Replace with</label><input type="text" name="r"></div>
+      <div class="row"><label></label><label style="width:auto"><input type="checkbox" name="mc"> Match case</label></div>
+      <div class="btns"><button data-a="next">Find next</button><button data-a="one">Replace</button><button data-a="all">Replace all</button><button data-x>Close</button></div>`, m => {
+      const val = n => m.querySelector(`[name=${n}]`);
+      m.addEventListener('click', e => {
+        const a = e.target.dataset.a; if (!a) return;
+        const f = val('f').value, r = val('r').value, mc = val('mc').checked; if (!f) return;
+        if (a === 'all') { const n = this.replaceAll(f, r, mc); toast(n + ' replacement(s) made'); setDirty(); return; }
+        if (a === 'one') {
+          const s = getSelection(), st = s.toString();
+          if (s.rangeCount && this.ed.contains(s.anchorNode) && (mc ? st === f : st.toLowerCase() === f.toLowerCase())) { exec('insertText', r); setDirty(); }
+        }
+        this.ed.focus();
+        if (!window.find(f, mc, false, true)) toast('"' + f + '" not found');
+      });
+    });
+  },
+  replaceAll(f, r, mc) {
+    let n = 0; const re = new RegExp(f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), mc ? 'g' : 'gi');
+    const w = document.createTreeWalker(this.ed, NodeFilter.SHOW_TEXT); const nodes = []; while (w.nextNode()) nodes.push(w.currentNode);
+    nodes.forEach(t => { const v = t.nodeValue.replace(re, () => (n++, r)); if (v !== t.nodeValue) t.nodeValue = v; });
+    return n;
+  },
+  async export(fmt) {
+    if (fmt === 'txt') return new Blob([this.ed.innerText.replace(/\n/g, '\r\n')]);
+    if (fmt === 'html') return new Blob([`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escH(baseName())}</title><style>body{font-family:Calibri,sans-serif;font-size:11pt;max-width:800px;margin:40px auto;white-space:pre-wrap}table{border-collapse:collapse}td{border:1px solid #888;padding:3px 6px}h1,h2{color:#2f5496;font-weight:400}</style></head><body>${this.ed.innerHTML}</body></html>`]);
+    return buildDocx(this.ed);
+  },
+  printInto(pr) { const c = this.ed.cloneNode(true); c.removeAttribute('contenteditable'); c.style.zoom = 1; pr.appendChild(c); },
+  unmount() { this.ed = null; },
+};
+
+/* ---------- DOCX import ---------- */
+const HL_COLORS = { yellow: '#ffff00', green: '#00ff00', cyan: '#00ffff', magenta: '#ff00ff', blue: '#0000ff', red: '#ff0000', darkBlue: '#000080', darkCyan: '#008080', darkGreen: '#008000', darkMagenta: '#800080', darkRed: '#800000', darkYellow: '#808000', darkGray: '#808080', lightGray: '#c0c0c0', black: '#000000', white: '#ffffff' };
+async function importDocx(z) {
+  const docPath = 'word/document.xml';
+  const doc = xml(await z.text(docPath)); if (!doc) throw new Error('word/document.xml missing — not a Word document');
+  const rels = await readRels(z, relsPathFor(docPath), docPath);
+  // numbering: numId -> 'ul' | 'ol'
+  const numKind = {};
+  const nrel = relOfType(rels, 'numbering'), nd = nrel ? xml(await z.text(nrel.path)) : null;
+  if (nd) {
+    const abs = {}; all(nd, 'abstractNum').forEach(a => { const lv = kid(a, 'lvl'); const f = attr(kid(lv, 'numFmt'), 'w:val'); abs[attr(a, 'w:abstractNumId')] = f === 'bullet' || f === 'none' ? 'ul' : 'ol'; });
+    kids(nd.documentElement, 'num').forEach(n => numKind[attr(n, 'w:numId')] = abs[attr(kid(n, 'abstractNumId'), 'w:val')] || 'ul');
+  }
+  // style ids -> heading level (handles localized style names)
+  const headingOf = {};
+  const srel = relOfType(rels, 'styles'), sd = srel ? xml(await z.text(srel.path)) : null;
+  if (sd) all(sd, 'style').forEach(s => {
+    const id = attr(s, 'w:styleId'), nm = (attr(kid(s, 'name'), 'w:val') || '').toLowerCase();
+    const ol = attr(first(s, 'outlineLvl'), 'w:val');
+    let m = /^heading\s*(\d)/.exec(nm); if (m) headingOf[id] = +m[1];
+    else if (nm === 'title') headingOf[id] = 1; else if (nm === 'subtitle') headingOf[id] = 2;
+    else if (ol !== null && +ol < 9) headingOf[id] = +ol + 1;
+  });
+  const imgCache = {};
+  const image = async rid => (rid in imgCache) ? imgCache[rid] : (imgCache[rid] = await relImage(z, rels, rid));
+
+  async function runsHtml(p) {
+    let out = '';
+    const runs = all(p, 'r').filter(r => { let a = r.parentNode; while (a && a.localName !== 'p') { if (a.localName === 'del' || a.localName === 'txbxContent') return false; a = a.parentNode; } return a === p; });
+    for (const r of runs) {
+      const rp = kid(r, 'rPr'), css = [];
+      if (rp) {
+        if (isOn(kid(rp, 'b'))) css.push('font-weight:bold');
+        if (isOn(kid(rp, 'i'))) css.push('font-style:italic');
+        const u = kid(rp, 'u'), uOn = u && attr(u, 'w:val') !== 'none', st = isOn(kid(rp, 'strike')) || isOn(kid(rp, 'dstrike'));
+        if (uOn || st) css.push('text-decoration:' + (uOn ? 'underline ' : '') + (st ? 'line-through' : ''));
+        const col = attr(kid(rp, 'color'), 'w:val'); if (col && col !== 'auto' && /^[0-9a-f]{6}$/i.test(col)) css.push('color:#' + col);
+        const sz = attr(kid(rp, 'sz'), 'w:val'); if (sz) css.push(`font-size:${+sz / 2}pt`);
+        const hl = attr(kid(rp, 'highlight'), 'w:val'); if (hl && HL_COLORS[hl]) css.push('background-color:' + HL_COLORS[hl]);
+        const shd = attr(kid(rp, 'shd'), 'w:fill'); if (!hl && shd && /^[0-9a-f]{6}$/i.test(shd)) css.push('background-color:#' + shd);
+        const fonts = kid(rp, 'rFonts'), fa = attr(fonts, 'w:ascii') || attr(fonts, 'w:hAnsi'); if (fa) css.push(`font-family:'${fa.replace(/'/g, '')}'`);
+        const va = attr(kid(rp, 'vertAlign'), 'w:val'); if (va === 'superscript') css.push('vertical-align:super;font-size:smaller'); if (va === 'subscript') css.push('vertical-align:sub;font-size:smaller');
+      }
+      let inner = '';
+      for (const c of r.children) {
+        const ln = c.localName;
+        if (ln === 't') inner += escH(c.textContent);
+        else if (ln === 'tab') inner += '\t';
+        else if (ln === 'br' || ln === 'cr') inner += '<br>';
+        else if (ln === 'noBreakHyphen') inner += '-';
+        else if (ln === 'drawing' || ln === 'pict' || ln === 'object') {
+          const blip = first(c, 'blip'), idata = first(c, 'imagedata');
+          const rid = blip ? (attr(blip, 'r:embed') || attr(blip, 'r:link')) : idata ? attr(idata, 'r:id') : null;
+          const src = rid ? await image(rid) : null;
+          if (src) {
+            const ext = first(c, 'extent'); let st = '';
+            if (ext) st = ` style="width:${Math.round(+attr(ext, 'cx') / 9525)}px;height:${Math.round(+attr(ext, 'cy') / 9525)}px"`;
+            inner += `<img src="${src}"${st}>`;
+          }
+        }
+      }
+      if (!inner) continue;
+      out += css.length ? `<span style="${css.join(';')}">${inner}</span>` : inner;
+    }
+    // hyperlinks: wrap is lost per-run; keep text (good enough for basic editing)
+    return out;
+  }
+  async function paraInfo(p) {
+    const pp = kid(p, 'pPr'), sid = attr(kid(pp, 'pStyle'), 'w:val');
+    const jc = attr(kid(pp, 'jc'), 'w:val'), np = kid(pp, 'numPr');
+    const numId = attr(kid(np, 'numId'), 'w:val'), lvl = +(attr(kid(np, 'ilvl'), 'w:val') || 0);
+    const align = { center: 'center', right: 'right', end: 'right', both: 'justify', distribute: 'justify' }[jc];
+    const ind = attr(kid(pp, 'ind'), 'w:left') || attr(kid(pp, 'ind'), 'w:start');
+    const lv = headingOf[sid] || (/^heading\s?(\d)$/i.exec(sid || '') || [])[1];
+    const tag = lv ? 'h' + Math.min(3, +lv) : 'p';
+    const css = []; if (align) css.push('text-align:' + align);
+    if (!np && ind && +ind > 0) css.push(`margin-left:${Math.round(+ind / 15)}px`);
+    const inner = await runsHtml(p);
+    return { tag, css: css.join(';'), inner: inner || '<br>', list: np && numId && numId !== '0' ? { kind: numKind[numId] || 'ul', lvl } : null };
+  }
+  async function blocks(container) {
+    let html = '', stack = []; // open lists [{kind}]
+    const closeTo = n => { while (stack.length > n) html += `</li></${stack.pop().kind}>`; };
+    for (const n of container.children) {
+      if (n.localName === 'p') {
+        const pi = await paraInfo(n);
+        if (pi.list) {
+          const want = pi.list.lvl + 1;
+          if (stack.length >= want && stack[want - 1].kind !== pi.list.kind) closeTo(want - 1);
+          if (stack.length === want) html += '</li>';
+          else if (stack.length > want) { closeTo(want); html += '</li>'; }
+          while (stack.length < want) { stack.push({ kind: pi.list.kind }); html += `<${pi.list.kind}>`; if (stack.length < want) html += '<li>'; }
+          html += `<li${pi.css ? ` style="${pi.css}"` : ''}>${pi.inner}`;
+        } else { closeTo(0); html += `<${pi.tag}${pi.css ? ` style="${pi.css}"` : ''}>${pi.inner}</${pi.tag}>`; }
+      } else if (n.localName === 'tbl') {
+        closeTo(0);
+        html += '<table><tbody>';
+        for (const tr of kids(n, 'tr')) {
+          html += '<tr>';
+          for (const tc of kids(tr, 'tc')) {
+            const span = +(attr(first(kid(tc, 'tcPr'), 'gridSpan'), 'w:val') || 1);
+            const shd = attr(first(kid(tc, 'tcPr'), 'shd'), 'w:fill');
+            html += `<td${span > 1 ? ` colspan="${span}"` : ''}${shd && /^[0-9a-f]{6}$/i.test(shd) ? ` style="background-color:#${shd}"` : ''}>${await blocks(tc) || '<br>'}</td>`;
+          }
+          html += '</tr>';
+        }
+        html += '</tbody></table>';
+      } else if (n.localName === 'sdt') { closeTo(0); html += await blocks(kid(n, 'sdtContent') || n); }
+    }
+    closeTo(0);
+    return html;
+  }
+  const body = first(doc, 'body');
+  const html = await blocks(body);
+  return html || '<p><br></p>';
+}
+
+/* ---------- DOCX export ---------- */
+function buildDocx(root) {
+  const media = [], rels = [];
+  let picId = 1, olCount = 0; const nums = []; // extra ordered-list nums
+  const twip = px => Math.round(px * 15);
+  function rPr(r) {
+    let p = '';
+    if (r.font) p += `<w:rFonts w:ascii="${escX(r.font)}" w:hAnsi="${escX(r.font)}" w:cs="${escX(r.font)}"/>`;
+    if (r.b) p += '<w:b/><w:bCs/>'; if (r.i) p += '<w:i/><w:iCs/>'; if (r.s) p += '<w:strike/>';
+    const c = hex(r.color); if (c) p += `<w:color w:val="${c}"/>`;
+    if (r.size) { const hp = clamp(Math.round(r.size * 2), 2, 3276); p += `<w:sz w:val="${hp}"/><w:szCs w:val="${hp}"/>`; }
+    if (r.u) p += '<w:u w:val="single"/>';
+    const h = hex(r.hl); if (h) p += `<w:shd w:val="clear" w:color="auto" w:fill="${h}"/>`;
+    return p ? `<w:rPr>${p}</w:rPr>` : '';
+  }
+  function run(r) {
+    if (r.img) return imgRun(r.img);
+    return r.t.split('\t').map((seg, i) => `<w:r>${rPr(r)}${i ? '<w:tab/>' : ''}${seg ? `<w:t xml:space="preserve">${escX(seg)}</w:t>` : ''}</w:r>`).join('');
+  }
+  function imgRun(img) {
+    const d = imageForOffice(img.src, img); if (!d) return '';
+    const n = media.length + 1, rid = 'rIdImg' + n, name = `image${n}.${d.ext}`;
+    media.push({ name, bytes: d.bytes }); rels.push(`<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${name}"/>`);
+    let w = img.width || parseFloat(img.style.width) || img.naturalWidth || 300, h = img.height || parseFloat(img.style.height) || img.naturalHeight || 200;
+    if (w > 602) { h = h * 602 / w; w = 602; }
+    const cx = Math.round(w * 9525), cy = Math.round(h * 9525), id = picId++;
+    return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="Picture ${id}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="${name}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+  }
+  function para(p, o = {}) {
+    let pPr = '';
+    if (o.style) pPr += `<w:pStyle w:val="${o.style}"/>`;
+    if (o.num) pPr += `<w:numPr><w:ilvl w:val="${o.num.lvl}"/><w:numId w:val="${o.num.id}"/></w:numPr>`;
+    if (o.spacing0) pPr += '<w:spacing w:after="0"/>';
+    if (o.indent) pPr += `<w:ind w:left="${o.indent}"/>`;
+    const jc = { center: 'center', right: 'right', end: 'right', justify: 'both' }[p.align];
+    if (jc) pPr += `<w:jc w:val="${jc}"/>`;
+    return `<w:p>${pPr ? `<w:pPr>${pPr}</w:pPr>` : ''}${p.runs.map(run).join('')}</w:p>`;
+  }
+  const blockIndent = el => { const ml = parseFloat(el.style && el.style.marginLeft) || 0; let bq = 0, a = el; while (a && a !== root) { if (a.tagName === 'BLOCKQUOTE') bq++; a = a.parentElement; } return twip(ml) + bq * 720; };
+  function list(el, lvl, out) {
+    const ordered = el.tagName === 'OL';
+    let id = 1; if (ordered) { id = 3 + olCount++; nums.push(id); }
+    for (const li of el.children) {
+      if (li.tagName !== 'LI') { if (/^(UL|OL)$/.test(li.tagName)) list(li, Math.min(lvl + 1, 8), out); continue; }
+      const clone = li.cloneNode(true); clone.querySelectorAll('ul,ol').forEach(x => x.remove());
+      const ps = flowParas(clone, 0.75, {}, li.style.textAlign || null);
+      (ps.length ? ps : [{ runs: [] }]).forEach((p, i) => out.push(para(p, i === 0 ? { style: 'ListParagraph', num: { id, lvl } } : { style: 'ListParagraph' })));
+      [...li.children].filter(x => /^(UL|OL)$/.test(x.tagName)).forEach(x => list(x, Math.min(lvl + 1, 8), out));
+    }
+  }
+  function table(t, out) {
+    const rows = [...t.rows]; if (!rows.length) return;
+    const ncol = Math.max(...rows.map(r => [...r.cells].reduce((s, c) => s + (c.colSpan || 1), 0)), 1);
+    const cw = Math.floor(9026 / ncol);
+    let x = `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(b => `<w:${b} w:val="single" w:sz="4" w:space="0" w:color="808080"/>`).join('')}</w:tblBorders><w:tblLook w:val="04A0"/></w:tblPr><w:tblGrid>${`<w:gridCol w:w="${cw}"/>`.repeat(ncol)}</w:tblGrid>`;
+    for (const r of rows) {
+      x += '<w:tr>';
+      let used = 0;
+      for (const c of r.cells) {
+        const span = c.colSpan || 1; used += span;
+        const inner = []; blocks(c, inner, true);
+        const bg = hex(c.style.backgroundColor);
+        x += `<w:tc><w:tcPr><w:tcW w:w="${cw * span}" w:type="dxa"/>${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ''}${bg ? `<w:shd w:val="clear" w:color="auto" w:fill="${bg}"/>` : ''}</w:tcPr>${inner.join('') || '<w:p/>'}</w:tc>`;
+      }
+      for (; used < ncol; used++) x += `<w:tc><w:tcPr><w:tcW w:w="${cw}" w:type="dxa"/></w:tcPr><w:p/></w:tc>`;
+      x += '</w:tr>';
+    }
+    out.push(x + '</w:tbl>');
+  }
+  function blocks(container, out, inCell) {
+    let inl = [];
+    const flush = () => {
+      if (!inl.length) return;
+      const wrap = document.createElement('div'); inl.forEach(n => wrap.appendChild(n.cloneNode(true)));
+      if (wrap.textContent.trim() || wrap.querySelector('img,br')) flowParas(wrap, 0.75).forEach(p => out.push(para(p, { spacing0: inCell })));
+      inl = [];
+    };
+    for (const n of container.childNodes) {
+      if (n.nodeType === 3 || (n.nodeType === 1 && !BLOCK_TAGS.test(n.tagName))) { inl.push(n); continue; }
+      if (n.nodeType !== 1) continue;
+      flush();
+      const tag = n.tagName;
+      if (tag === 'TABLE') table(n, out);
+      else if (tag === 'UL' || tag === 'OL') list(n, 0, out);
+      else if (tag === 'HR') out.push('<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr></w:pPr></w:p>');
+      else if ([...n.children].some(c => /^(TABLE|UL|OL|H[1-6]|P|DIV|BLOCKQUOTE)$/.test(c.tagName))) blocks(n, out, inCell);
+      else {
+        const hm = /^H([1-6])$/.exec(tag), style = hm ? 'Heading' + Math.min(3, +hm[1]) : null;
+        const ind = blockIndent(n);
+        const ps = flowParas(n, 0.75, {}, n.style.textAlign || n.getAttribute('align') || null);
+        (ps.length ? ps : [{ runs: [] }]).forEach(p => out.push(para(p, { style, indent: ind || 0, spacing0: inCell })));
+      }
+    }
+    flush();
+  }
+  const body = []; blocks(root, body, false);
+  if (!body.length || body[body.length - 1].startsWith('<w:tbl')) body.push('<w:p/>');
+  const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
+  const document_ = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${NS}><w:body>${body.join('')}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const hstyle = (n, sz, col) => `<w:style w:type="paragraph" w:styleId="Heading${n}"><w:name w:val="heading ${n}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="9"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="${n === 1 ? 240 : 120}" w:after="${n === 1 ? 120 : 80}"/><w:outlineLvl w:val="${n - 1}"/></w:pPr><w:rPr><w:color w:val="${col}"/><w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/></w:rPr></w:style>`;
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ${W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:eastAsia="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-IN" w:eastAsia="en-US" w:bidi="hi-IN"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="259" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${hstyle(1, 40, '2F5496')}${hstyle(2, 32, '2F5496')}${hstyle(3, 26, '1F3763')}<w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:uiPriority w:val="34"/><w:qFormat/><w:pPr><w:spacing w:after="0"/><w:ind w:left="720"/><w:contextualSpacing/></w:pPr></w:style><w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:uiPriority w:val="99"/><w:semiHidden/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style></w:styles>`;
+  const lvls = bullet => Array.from({ length: 9 }, (_, i) => `<w:lvl w:ilvl="${i}"><w:start w:val="1"/><w:numFmt w:val="${bullet ? 'bullet' : ['decimal', 'lowerLetter', 'lowerRoman'][i % 3]}"/><w:lvlText w:val="${bullet ? ['•', '◦', '▪'][i % 3] : '%' + (i + 1) + '.'}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${720 * (i + 1)}" w:hanging="360"/></w:pPr></w:lvl>`).join('');
+  const numbering = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering ${W}><w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="hybridMultilevel"/>${lvls(true)}</w:abstractNum><w:abstractNum w:abstractNumId="1"><w:multiLevelType w:val="hybridMultilevel"/>${lvls(false)}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>${nums.map(id => `<w:num w:numId="${id}"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>`).join('')}</w:numbering>`;
+  const exts = [...new Set(media.map(m => m.name.split('.').pop()))];
+  const ct = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${exts.map(e => `<Default Extension="${e}" ContentType="image/${e}"/>`).join('')}<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`;
+  return zip([
+    { name: '[Content_Types].xml', data: ct },
+    { name: '_rels/.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>` },
+    { name: 'docProps/core.xml', data: coreXml() },
+    { name: 'word/document.xml', data: document_ },
+    { name: 'word/styles.xml', data: styles },
+    { name: 'word/numbering.xml', data: numbering },
+    { name: 'word/_rels/document.xml.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>${rels.join('')}</Relationships>` },
+    ...media.map(m => ({ name: 'word/media/' + m.name, data: m.bytes })),
+  ]);
+}
+function coreXml() {
+  const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${escX(baseName())}</dc:title><dc:creator>Office Lite</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified></cp:coreProperties>`;
+}
+
+/* =====================================================================
+   EXCEL — formula engine
+   ===================================================================== */
+function colName(n) { let s = ''; n++; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
+function colIdx(s) { let n = 0; for (const ch of s.toUpperCase()) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; }
+function parseRef(a) { const m = /^\$?([A-Za-z]{1,3})\$?(\d+)$/.exec(a); return m ? { c: colIdx(m[1]), r: +m[2] - 1 } : null; }
+const key = (r, c) => colName(c) + (r + 1);
+class FErr { constructor(e) { this.err = e; } toString() { return this.err; } }
+const E = e => new FErr(e);
+function tokenize(s) {
+  const toks = []; let i = 0;
+  while (i < s.length) {
+    const ch = s[i];
+    if (/\s/.test(ch)) { i++; continue; }
+    if (ch === '"') { let j = i + 1, str = ''; while (j < s.length) { if (s[j] === '"') { if (s[j + 1] === '"') { str += '"'; j += 2; continue; } break; } str += s[j++]; } toks.push({ t: 'str', v: str }); i = j + 1; continue; }
+    const rest = s.slice(i); let m;
+    if ((m = /^(?:'((?:[^']|'')+)'|([A-Za-z_][\w.]*))!(\$?[A-Za-z]{1,3}\$?\d+)(?::(\$?[A-Za-z]{1,3}\$?\d+))?/.exec(rest))) { toks.push({ t: 'ref', sheet: (m[1] || '').replace(/''/g, "'") || m[2], a: m[3], b: m[4] }); i += m[0].length; continue; }
+    if ((m = /^(\$?[A-Za-z]{1,3}\$?\d+)(?::(\$?[A-Za-z]{1,3}\$?\d+))?(?![\w(])/.exec(rest))) { toks.push({ t: 'ref', a: m[1], b: m[2] }); i += m[0].length; continue; }
+    if ((m = /^(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?/.exec(rest))) { toks.push({ t: 'num', v: parseFloat(m[0]) }); i += m[0].length; continue; }
+    if ((m = /^[A-Za-z_][\w.]*/.exec(rest))) { const nm = m[0].toUpperCase(); i += m[0].length; if (nm === 'TRUE' || nm === 'FALSE') toks.push({ t: 'bool', v: nm === 'TRUE' }); else toks.push({ t: 'name', v: nm }); continue; }
+    if ((m = /^(<=|>=|<>|[-+*/^&=<>(),%;])/.exec(rest))) { toks.push({ t: 'op', v: m[0] === ';' ? ',' : m[0] }); i += m[0].length; continue; }
+    throw E('#NAME?');
+  }
+  return toks;
+}
+function num(v) {
+  if (Array.isArray(v)) { if (v.length === 1) return num(v[0]); throw E('#VALUE!'); }
+  if (v instanceof FErr) throw v;
+  if (v === null || v === undefined || v === '') return 0;
+  if (typeof v === 'boolean') return v ? 1 : 0;
+  if (typeof v === 'number') return v;
+  const n = Number(String(v).replace(/,/g, '')); if (isFinite(n) && String(v).trim() !== '') return n;
+  throw E('#VALUE!');
+}
+function str(v) {
+  if (Array.isArray(v)) return str(v[0]);
+  if (v instanceof FErr) throw v;
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
+  if (typeof v === 'number') return String(+v.toPrecision(15));
+  return String(v);
+}
+const truthy = v => { if (typeof v === 'string') { const u = v.toUpperCase(); if (u === 'TRUE') return true; if (u === 'FALSE') return false; } return num(v) !== 0; };
+function compare(a, b, op) {
+  if (Array.isArray(a)) a = a[0]; if (Array.isArray(b)) b = b[0];
+  if (a instanceof FErr) throw a; if (b instanceof FErr) throw b;
+  let x = a, y = b;
+  if (a === null) x = typeof b === 'string' ? '' : 0; if (b === null) y = typeof a === 'string' ? '' : 0;
+  let c;
+  if (typeof x === 'number' && typeof y === 'number') c = x - y;
+  else if (typeof x === 'boolean' && typeof y === 'boolean') c = x - y;
+  else { const sx = typeof x === 'number' ? 0 : typeof x === 'string' ? 1 : 2, sy = typeof y === 'number' ? 0 : typeof y === 'string' ? 1 : 2; c = sx !== sy ? sx - sy : str(x).toLowerCase().localeCompare(str(y).toLowerCase()); }
+  return { '=': c === 0, '<>': c !== 0, '<': c < 0, '>': c > 0, '<=': c <= 0, '>=': c >= 0 }[op];
+}
+const flat = args => args.flatMap(a => Array.isArray(a) ? a : [a]);
+function nums(args) {
+  const out = [];
+  for (const a of args) {
+    if (Array.isArray(a)) { for (const v of a) { if (v instanceof FErr) throw v; if (typeof v === 'number') out.push(v); } }
+    else if (a !== null && a !== '') out.push(num(a));
+  }
+  return out;
+}
+function matchCrit(v, crit) {
+  if (v instanceof FErr) return false;
+  const m = /^(<=|>=|<>|<|>|=)?(.*)$/s.exec(str(crit)), op = m[1] || '=', t = m[2];
+  const tn = t.trim() !== '' && isFinite(+t) ? +t : null;
+  if (tn !== null && (typeof v === 'number')) return compare(v, tn, op);
+  if (tn !== null && op !== '=' && op !== '<>') return false;
+  if (op === '=' || op === '<>') {
+    let eq;
+    if (/[*?]/.test(t)) eq = new RegExp('^' + t.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i').test(str(v));
+    else eq = str(v).toLowerCase() === t.toLowerCase();
+    return op === '=' ? eq : !eq;
+  }
+  return compare(str(v), t, op);
+}
+const today = () => { const d = new Date(); return Math.floor((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(1899, 11, 30)) / 864e5); };
+const FN = {
+  SUM: a => nums(a).reduce((x, y) => x + y, 0),
+  AVERAGE: a => { const n = nums(a); if (!n.length) throw E('#DIV/0!'); return n.reduce((x, y) => x + y, 0) / n.length; },
+  MIN: a => { const n = nums(a); return n.length ? Math.min(...n) : 0; },
+  MAX: a => { const n = nums(a); return n.length ? Math.max(...n) : 0; },
+  COUNT: a => flat(a).filter(v => typeof v === 'number').length,
+  COUNTA: a => flat(a).filter(v => v !== null && v !== '').length,
+  COUNTBLANK: a => flat(a).filter(v => v === null || v === '').length,
+  PRODUCT: a => nums(a).reduce((x, y) => x * y, 1),
+  MEDIAN: a => { const n = nums(a).sort((x, y) => x - y); if (!n.length) throw E('#NUM!'); const h = n.length >> 1; return n.length % 2 ? n[h] : (n[h - 1] + n[h]) / 2; },
+  IF: a => truthy(a[0]) ? (a.length > 1 ? a[1] : true) : (a.length > 2 ? a[2] : false),
+  IFERROR: a => a[0] instanceof FErr ? a[1] : a[0],
+  AND: a => flat(a).filter(v => v !== null).every(truthy),
+  OR: a => flat(a).filter(v => v !== null).some(truthy),
+  NOT: a => !truthy(a[0]),
+  ROUND: a => { const d = a.length > 1 ? num(a[1]) : 0, f = 10 ** d; return Math.round(num(a[0]) * f + Math.sign(num(a[0])) * 1e-9) / f; },
+  ROUNDUP: a => { const f = 10 ** (a.length > 1 ? num(a[1]) : 0), x = num(a[0]); return Math.sign(x) * Math.ceil(Math.abs(x) * f - 1e-9) / f; },
+  ROUNDDOWN: a => { const f = 10 ** (a.length > 1 ? num(a[1]) : 0), x = num(a[0]); return Math.sign(x) * Math.floor(Math.abs(x) * f + 1e-9) / f; },
+  INT: a => Math.floor(num(a[0])),
+  ABS: a => Math.abs(num(a[0])),
+  SQRT: a => { const x = num(a[0]); if (x < 0) throw E('#NUM!'); return Math.sqrt(x); },
+  POWER: a => num(a[0]) ** num(a[1]),
+  MOD: a => { const d = num(a[1]); if (d === 0) throw E('#DIV/0!'); const x = num(a[0]); return x - d * Math.floor(x / d); },
+  PI: () => Math.PI,
+  RAND: () => Math.random(),
+  LEN: a => str(a[0]).length,
+  UPPER: a => str(a[0]).toUpperCase(), LOWER: a => str(a[0]).toLowerCase(),
+  PROPER: a => str(a[0]).toLowerCase().replace(/\b\w/g, c => c.toUpperCase()),
+  TRIM: a => str(a[0]).trim().replace(/\s+/g, ' '),
+  LEFT: a => str(a[0]).slice(0, a.length > 1 ? num(a[1]) : 1),
+  RIGHT: a => { const s = str(a[0]), n = a.length > 1 ? num(a[1]) : 1; return n ? s.slice(-n) : ''; },
+  MID: a => str(a[0]).substr(num(a[1]) - 1, num(a[2])),
+  CONCAT: a => flat(a).map(str).join(''), CONCATENATE: a => flat(a).map(str).join(''),
+  TEXT: a => fmtValue(num(a[0]), /%/.test(str(a[1])) ? 'percent' : /[dmy]/i.test(str(a[1])) ? 'date' : 'number'),
+  VALUE: a => num(a[0]),
+  TODAY: () => today(),
+  NOW: () => { const d = new Date(); return today() + (d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds()) / 86400; },
+  SUMIF: a => { const r = flat([a[0]]), s = a.length > 2 ? flat([a[2]]) : r; let t = 0; r.forEach((v, i) => { if (matchCrit(v, a[1]) && typeof s[i] === 'number') t += s[i]; }); return t; },
+  COUNTIF: a => flat([a[0]]).filter(v => matchCrit(v, a[1])).length,
+  AVERAGEIF: a => { const r = flat([a[0]]), s = a.length > 2 ? flat([a[2]]) : r; const v = []; r.forEach((x, i) => { if (matchCrit(x, a[1]) && typeof s[i] === 'number') v.push(s[i]); }); if (!v.length) throw E('#DIV/0!'); return v.reduce((x, y) => x + y, 0) / v.length; },
+  VLOOKUP: a => {
+    const t = a[1]; if (!Array.isArray(t)) throw E('#N/A'); const cols = t.cols, ci = num(a[2]) - 1, exact = a.length > 3 && !truthy(a[3]);
+    if (ci < 0 || ci >= cols) throw E('#REF!');
+    const rows = t.length / cols; let hit = -1;
+    for (let r = 0; r < rows; r++) { const v = t[r * cols]; if (compare(v, a[0], '=')) { hit = r; break; } if (!exact && v !== null && compare(v, a[0], '<')) hit = r; }
+    if (hit < 0) throw E('#N/A'); return t[hit * cols + ci];
+  },
+  HLOOKUP: a => {
+    const t = a[1]; if (!Array.isArray(t)) throw E('#N/A'); const cols = t.cols, ri = num(a[2]) - 1, rows = t.length / cols;
+    if (ri < 0 || ri >= rows) throw E('#REF!');
+    for (let c = 0; c < cols; c++) if (compare(t[c], a[0], '=')) return t[ri * cols + c];
+    throw E('#N/A');
+  },
+};
+FN.IFERROR.lazy = true;
+
+/** Evaluates a formula (without the leading '='). ctx.cell(sheet,r,c), ctx.range(sheet,r1,c1,r2,c2) */
+function evalFormula(src, ctx) {
+  const toks = tokenize(src); let p = 0;
+  const isOp = v => toks[p] && toks[p].t === 'op' && toks[p].v === v;
+  const expect = v => { if (!isOp(v)) throw E('#ERROR!'); p++; };
+  function cmp() { let a = cat(); while (toks[p] && toks[p].t === 'op' && ['=', '<>', '<', '>', '<=', '>='].includes(toks[p].v)) { const op = toks[p++].v; a = compare(a, cat(), op); } return a; }
+  function cat() { let a = add(); while (isOp('&')) { p++; a = str(a) + str(add()); } return a; }
+  function add() { let a = mul(); while (isOp('+') || isOp('-')) { const op = toks[p++].v, b = mul(); a = op === '+' ? num(a) + num(b) : num(a) - num(b); } return a; }
+  function mul() { let a = pw(); while (isOp('*') || isOp('/')) { const op = toks[p++].v, b = pw(); if (op === '/') { if (num(b) === 0) throw E('#DIV/0!'); a = num(a) / num(b); } else a = num(a) * num(b); } return a; }
+  function pw() { let a = un(); while (isOp('^')) { p++; a = num(a) ** num(un()); } return a; }
+  function un() { if (isOp('-')) { p++; return -num(un()); } if (isOp('+')) { p++; return num(un()); } return post(); }
+  function post() { let a = prim(); while (isOp('%')) { p++; a = num(a) / 100; } return a; }
+  function prim() {
+    const t = toks[p++]; if (!t) throw E('#ERROR!');
+    if (t.t === 'num' || t.t === 'str' || t.t === 'bool') return t.v;
+    if (t.t === 'ref') {
+      const a = parseRef(t.a);
+      if (t.b) { const b = parseRef(t.b); return ctx.range(t.sheet, Math.min(a.r, b.r), Math.min(a.c, b.c), Math.max(a.r, b.r), Math.max(a.c, b.c)); }
+      const v = ctx.cell(t.sheet, a.r, a.c); if (v instanceof FErr) throw v; return v;
+    }
+    if (t.t === 'name') {
+      if (!isOp('(')) throw E('#NAME?'); p++;
+      const fn = FN[t.v.replace(/^_XLFN\./, '')];
+      const args = [];
+      if (!isOp(')')) {
+        for (;;) {
+          if (isOp(',') || isOp(')')) args.push(null);
+          else if (fn && fn.lazy) { try { args.push(cmp()); } catch (e) { if (e instanceof FErr) { args.push(e); skipArg(); } else throw e; } }
+          else args.push(cmp());
+          if (isOp(',')) { p++; continue; } break;
+        }
+      }
+      expect(')');
+      if (!fn) throw E('#NAME?');
+      return fn(args);
+    }
+    if (t.t === 'op' && t.v === '(') { const v = cmp(); expect(')'); return v; }
+    throw E('#ERROR!');
+  }
+  function skipArg() { let d = 0; while (toks[p]) { const t = toks[p]; if (t.t === 'op') { if (t.v === '(') d++; else if (t.v === ')') { if (!d) return; d--; } else if (t.v === ',' && !d) return; } p++; } }
+  const v = cmp();
+  if (p < toks.length) throw E('#ERROR!');
+  return v;
+}
+/** shift relative references in a formula (for copy/paste and fill) */
+function mapRefs(formula, fn) {
+  return formula.split(/("(?:[^"]|"")*")/).map((seg, i) => i % 2 ? seg :
+    seg.replace(/((?:'(?:[^']|'')+'|[A-Za-z_][\w.]*)!)?(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?![\w(!])/g, (m, sh, d1, col, d2, row, off, all) => {
+      const prev = all[off - 1]; if (prev && /[\w.]/.test(prev) && !sh) return m;
+      const r = fn({ c: colIdx(col), r: +row - 1, absC: !!d1, absR: !!d2, sheet: sh });
+      if (!r) return '#REF!';
+      return (sh || '') + d1 + colName(r.c) + d2 + (r.r + 1);
+    })).join('');
+}
+const shiftFormula = (raw, dr, dc) => raw[0] === '=' ? '=' + mapRefs(raw.slice(1), x => { const r = x.absR ? x.r : x.r + dr, c = x.absC ? x.c : x.c + dc; return r < 0 || c < 0 ? null : { r, c }; }) : raw;
+
+const DATE_RE = /^(\d{4})-(\d{1,2})-(\d{1,2})$|^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/;
+function parseLiteral(raw) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (raw[0] === "'") return raw.slice(1);
+  const t = raw.trim();
+  if (/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(t)) return parseFloat(t);
+  if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) return parseFloat(t.replace(/,/g, ''));
+  if (/^[-+]?(\d+\.?\d*|\.\d+)%$/.test(t)) return parseFloat(t) / 100;
+  if (/^[₹$]\s?-?[\d,]+(\.\d+)?$/.test(t)) return parseFloat(t.replace(/[₹$,\s]/g, ''));
+  const u = t.toUpperCase(); if (u === 'TRUE') return true; if (u === 'FALSE') return false;
+  const d = DATE_RE.exec(t);
+  if (d) { const y = +(d[1] || d[6]), mo = +(d[2] || d[5]), da = +(d[3] || d[4]); if (mo >= 1 && mo <= 12 && da >= 1 && da <= 31) return Math.round((Date.UTC(y, mo - 1, da) - Date.UTC(1899, 11, 30)) / 864e5); }
+  return raw;
+}
+function autoFmt(raw) {
+  if (!raw || raw[0] === '=' || raw[0] === "'") return /^=\s*(TODAY|NOW)\(\)\s*$/i.test(raw || '') ? 'date' : null;
+  const t = raw.trim();
+  if (/%$/.test(t) && parseLiteral(t) !== t) return 'percent';
+  if (/^[₹$]/.test(t) && typeof parseLiteral(t) === 'number') return 'currency';
+  if (DATE_RE.test(t) && typeof parseLiteral(t) === 'number') return 'date';
+  return null;
+}
+function fmtValue(v, fmt) {
+  if (v === null || v === undefined) return '';
+  if (v instanceof FErr) return v.err;
+  if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
+  if (typeof v === 'number') {
+    if (!isFinite(v)) return '#NUM!';
+    switch (fmt) {
+      case 'number': return v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      case 'currency': return (v < 0 ? '-₹' : '₹') + Math.abs(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      case 'percent': return (v * 100).toFixed(2).replace(/\.?0+$/, '') + '%';
+      case 'date': { const d = new Date(Date.UTC(1899, 11, 30) + Math.round(v * 864e5)); return `${String(d.getUTCDate()).padStart(2, '0')}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${d.getUTCFullYear()}`; }
+      case 'int': return Math.round(v).toLocaleString('en-IN');
+      default: { const a = Math.abs(v); if (a !== 0 && (a >= 1e11 || a < 1e-9)) return v.toExponential(5).replace(/\.?0+e/, 'E').replace('e', 'E'); return String(+v.toPrecision(11)); }
+    }
+  }
+  return String(v);
+}
+
+/* =====================================================================
+   EXCEL — workbook model + grid UI
+   ===================================================================== */
+const newSheet = name => ({ name, cells: {}, colW: {} });
+Mods.excel = {
+  book: null, si: 0, sel: null, grid: null, tds: null, editing: null, undo: [], redo: [], clip: null,
+  get sh() { return this.book.sheets[this.si]; },
+  create() { this.book = { sheets: [newSheet('Sheet1')] }; this.mount(); },
+  async open(data, ext) {
+    if (ext === 'csv') { const sh = newSheet('Sheet1'); parseCSV(data).forEach((row, r) => row.forEach((v, c) => { if (v !== '') sh.cells[key(r, c)] = { v } })); this.book = { sheets: [sh] }; }
+    else this.book = await importXlsx(data);
+    this.mount();
+  },
+  mount() {
+    this.si = 0; this.minRows = this.minCols = 0; this.sel = { r: 0, c: 0, r2: 0, c2: 0 }; this.undo = []; this.redo = []; this.editing = null;
+    $('#ribbon').innerHTML = `
+      <div class="grp"><button data-c="undo" title="Undo (Ctrl+Z)">↶</button><button data-c="redo" title="Redo (Ctrl+Y)">↷</button></div>
+      <div class="grp"><button data-c="cut" title="Cut (Ctrl+X)">✂</button><button data-c="copy" title="Copy (Ctrl+C)">⧉</button><button data-c="paste" title="Paste (Ctrl+V)">📋</button></div>
+      <div class="grp"><button data-c="b" title="Bold (Ctrl+B)"><b>B</b></button><button data-c="i" title="Italic (Ctrl+I)"><i>I</i></button><button data-c="u" title="Underline (Ctrl+U)"><u>U</u></button>
+        <label class="clr" title="Font colour"><b style="color:#c00000">A</b><input type="color" data-c="color" value="#c00000"></label>
+        <label class="clr" title="Fill colour">🪣<input type="color" data-c="bg" value="#ffff00"></label><button data-c="nofill" title="No fill">⊘</button></div>
+      <div class="grp"><button data-c="align" data-v="left" title="Align left">${ICON.left}</button><button data-c="align" data-v="center" title="Center">${ICON.center}</button><button data-c="align" data-v="right" title="Align right">${ICON.right}</button></div>
+      <div class="grp"><select data-c="fmt" title="Number format"><option value="">General</option><option value="number">Number (0.00)</option><option value="int">Number (0)</option><option value="currency">Currency (₹)</option><option value="percent">Percentage</option><option value="date">Date</option><option value="text">Text</option></select></div>
+      <div class="grp"><button data-c="autosum" title="AutoSum">Σ Sum</button><select data-c="fn" title="Insert function"><option value="">fx Function…</option>${['SUM', 'AVERAGE', 'COUNT', 'MAX', 'MIN', 'IF', 'ROUND', 'COUNTIF', 'SUMIF', 'VLOOKUP', 'CONCAT', 'TODAY'].map(f => `<option>${f}</option>`).join('')}</select></div>
+      <div class="grp"><button data-c="insRow" title="Insert row above">+Row</button><button data-c="insCol" title="Insert column left">+Col</button><button data-c="delRow" title="Delete row(s)">−Row</button><button data-c="delCol" title="Delete column(s)">−Col</button></div>
+      <div class="grp"><button data-c="sortAZ" title="Sort A→Z by current column">A→Z</button><button data-c="sortZA" title="Sort Z→A">Z→A</button><button data-c="find" title="Find (Ctrl+F)">🔍</button><button data-c="print" title="Print / PDF">🖨</button></div>`;
+    $('#ws').innerHTML = `<div class="x-wrap"><div class="x-fbar"><input class="nm" id="xName" title="Name box — type A1 or B2:D9 and press Enter"><span class="fx">fx</span><input class="fin" id="xFin" spellcheck="false"></div><div class="x-grid" id="xGrid" tabindex="0"></div><div class="x-tabs" id="xTabs"></div></div>`;
+    this.grid = $('#xGrid');
+    bindRibbon($('#ribbon'), (c, v, el) => this.cmd(c, v, el));
+    this.bind();
+    this.renderTabs(); this.build(); this.grid.focus();
+  },
+  unmount() { document.removeEventListener('keydown', this._kd, true); document.removeEventListener('copy', this._cp); document.removeEventListener('cut', this._ct); document.removeEventListener('paste', this._ps); this.book = null; },
+  /* ---------- calc ---------- */
+  recalc() {
+    const book = this.book, cache = new Map(), busy = new Set();
+    const sheetIdx = name => { if (!name) return null; const i = book.sheets.findIndex(s => s.name.toLowerCase() === name.toLowerCase()); if (i < 0) throw E('#REF!'); return i; };
+    const value = (si, r, c) => {
+      const k = si + ':' + r + ':' + c; if (cache.has(k)) return cache.get(k);
+      const cell = book.sheets[si].cells[key(r, c)], raw = cell ? cell.v : null;
+      let v;
+      if (raw && raw[0] === '=' && raw.length > 1) {
+        if (busy.has(k)) return E('#CIRC!');
+        busy.add(k);
+        try { v = evalFormula(raw.slice(1), ctx(si)); if (Array.isArray(v)) v = v.length ? v[0] : null; if (v === null) v = 0; if (typeof v === 'number' && !isFinite(v)) v = E('#NUM!'); }
+        catch (e) { v = e instanceof FErr ? e : E('#ERROR!'); if (!(e instanceof FErr)) console.warn(e); }
+        busy.delete(k);
+      } else v = cell && cell.s && cell.s.fmt === 'text' ? (raw || null) : parseLiteral(raw);
+      cache.set(k, v); return v;
+    };
+    const ctx = si => ({
+      cell: (sh, r, c) => value(sh ? sheetIdx(sh) : si, r, c),
+      range: (sh, r1, c1, r2, c2) => {
+        const s = sh ? sheetIdx(sh) : si, out = [];
+        const lim = this.used(book.sheets[s]); r2 = Math.min(r2, Math.max(lim.r, r1)); c2 = Math.min(c2, Math.max(lim.c, c1));
+        for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) { const v = value(s, r, c); out.push(v); }
+        out.cols = c2 - c1 + 1; return out;
+      },
+    });
+    this.val = (r, c, si = this.si) => value(si, r, c);
+  },
+  used(sh = this.sh) { let r = 0, c = 0; for (const k in sh.cells) { const p = parseRef(k); if (p) { if (p.r > r) r = p.r; if (p.c > c) c = p.c; } } return { r, c }; },
+  /* ---------- render ---------- */
+  build() {
+    const u = this.used(); this.rows = Math.max(100, u.r + 30, this.minRows || 0); this.cols = Math.max(26, u.c + 6, this.minCols || 0);
+    const sh = this.sh;
+    let h = `<table class="x"><colgroup><col style="width:46px">`;
+    for (let c = 0; c < this.cols; c++) h += `<col style="width:${sh.colW[c] || 80}px">`;
+    h += `</colgroup><thead><tr><th class="rh"></th>`;
+    for (let c = 0; c < this.cols; c++) h += `<th data-c="${c}">${colName(c)}</th>`;
+    h += '</tr></thead><tbody>';
+    for (let r = 0; r < this.rows; r++) { h += `<tr><th class="rh" data-r="${r}">${r + 1}</th>`; for (let c = 0; c < this.cols; c++) h += `<td data-r="${r}" data-c="${c}"></td>`; h += '</tr>'; }
+    this.grid.innerHTML = h + '</tbody></table>';
+    const trs = this.grid.querySelectorAll('tbody tr');
+    this.tds = [...trs].map(tr => [...tr.querySelectorAll('td')]);
+    this.ths = { c: [...this.grid.querySelectorAll('thead th[data-c]')], r: [...this.grid.querySelectorAll('tbody th')] };
+    this.refresh();
+  },
+  refresh() {
+    this.recalc();
+    const sh = this.sh;
+    for (let r = 0; r < this.rows; r++) for (let c = 0; c < this.cols; c++) {
+      const td = this.tds[r][c], cell = sh.cells[key(r, c)];
+      if (this.editing && this.editing.r === r && this.editing.c === c) continue;
+      if (!cell) { if (td.textContent || td.getAttribute('style') || td.className) { td.textContent = ''; td.removeAttribute('style'); td.className = ''; } continue; }
+      const v = this.val(r, c), s = cell.s || {}, fmt = s.fmt || autoFmt(cell.v);
+      td.textContent = fmtValue(v, fmt);
+      td.className = (typeof v === 'number' ? 'num' : '') + (v instanceof FErr ? ' err' : '');
+      td.style.cssText = (s.b ? 'font-weight:bold;' : '') + (s.i ? 'font-style:italic;' : '') + (s.u ? 'text-decoration:underline;' : '') + (s.color ? `color:${s.color};` : '') + (s.bg ? `background-color:${s.bg};` : '') + (s.align ? `text-align:${s.align};` : '') + (typeof v === 'boolean' && !s.align ? 'text-align:center;' : '');
+    }
+    this.paintSel();
+  },
+  paintSel() {
+    const { r, c } = this.sel, [r1, r2, c1, c2] = this.rect();
+    this.grid.querySelectorAll('td.sel,td.act').forEach(td => td.classList.remove('sel', 'act'));
+    this.grid.querySelectorAll('th.hl').forEach(th => th.classList.remove('hl'));
+    for (let i = r1; i <= r2 && i < this.rows; i++) for (let j = c1; j <= c2 && j < this.cols; j++) this.tds[i][j].classList.add('sel');
+    for (let j = c1; j <= c2 && j < this.cols; j++) this.ths.c[j].classList.add('hl');
+    for (let i = r1; i <= r2 && i < this.rows; i++) this.ths.r[i].classList.add('hl');
+    if (this.tds[r] && this.tds[r][c]) this.tds[r][c].classList.add('act');
+    $('#xName').value = r1 === r2 && c1 === c2 ? key(r, c) : key(r1, c1) + ':' + key(r2, c2);
+    const cell = this.sh.cells[key(r, c)];
+    if (document.activeElement !== $('#xFin')) $('#xFin').value = cell ? cell.v : '';
+    const s = (cell && cell.s) || {};
+    ['b', 'i', 'u'].forEach(k => $(`#ribbon button[data-c="${k}"]`).classList.toggle('on', !!s[k]));
+    $$('#ribbon button[data-c="align"]').forEach(b => b.classList.toggle('on', s.align === b.dataset.v));
+    $('#ribbon [data-c=fmt]').value = s.fmt || '';
+    this.status();
+  },
+  status() {
+    const [r1, r2, c1, c2] = this.rect(); const vals = [];
+    let cnt = 0;
+    if ((r2 - r1 + 1) * (c2 - c1 + 1) > 1) for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) { const v = this.val(r, c); if (v !== null && v !== '') cnt++; if (typeof v === 'number') vals.push(v); }
+    $('#status').innerHTML = vals.length ? `<span>Average: ${fmtValue(vals.reduce((a, b) => a + b, 0) / vals.length)}</span><span>Count: ${cnt}</span><span>Sum: ${fmtValue(vals.reduce((a, b) => a + b, 0))}</span>` : cnt ? `<span>Count: ${cnt}</span>` : '<span>Ready</span>';
+  },
+  scrollTo(r, c) {
+    const td = this.tds[r] && this.tds[r][c]; if (!td) return;
+    const g = this.grid, top = td.offsetTop, left = td.offsetLeft, hh = 23, rw = 46;
+    if (top - hh < g.scrollTop) g.scrollTop = top - hh; else if (top + td.offsetHeight > g.scrollTop + g.clientHeight) g.scrollTop = top + td.offsetHeight - g.clientHeight;
+    if (left - rw < g.scrollLeft) g.scrollLeft = left - rw; else if (left + td.offsetWidth > g.scrollLeft + g.clientWidth) g.scrollLeft = left + td.offsetWidth - g.clientWidth;
+  },
+  rect() { const s = this.sel; return [Math.min(s.r, s.r2), Math.max(s.r, s.r2), Math.min(s.c, s.c2), Math.max(s.c, s.c2)]; },
+  select(r, c, extend) {
+    r = clamp(r, 0, 1048575); c = clamp(c, 0, 16383);
+    this.ensureSize(r, c);
+    if (extend) { this.sel.r2 = r; this.sel.c2 = c; } else this.sel = { r, c, r2: r, c2: c };
+    this.paintSel(); this.scrollTo(extend ? r : this.sel.r, extend ? c : this.sel.c);
+  },
+  /** grow the grid when the user navigates/pastes near its edge */
+  ensureSize(r, c) {
+    if (r < this.rows - 5 && c < this.cols - 2) return;
+    this.minRows = Math.max(this.minRows || 0, r + 30); this.minCols = Math.max(this.minCols || 0, c + 6);
+    const keep = this.sel; this.build(); this.sel = keep;
+  },
+  /* ---------- mutation ---------- */
+  snap() { this.undo.push(JSON.stringify(this.book)); if (this.undo.length > 100) this.undo.shift(); this.redo = []; setDirty(); },
+  setCell(r, c, v, sh = this.sh) {
+    const k = key(r, c), cell = sh.cells[k];
+    if (v === '' || v === null || v === undefined) { if (cell) { if (cell.s && Object.keys(cell.s).length) cell.v = ''; else delete sh.cells[k]; } }
+    else if (cell) cell.v = v; else sh.cells[k] = { v };
+  },
+  styleSel(fn) {
+    this.snap(); const [r1, r2, c1, c2] = this.rect();
+    for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) {
+      const k = key(r, c), cell = this.sh.cells[k] || (this.sh.cells[k] = { v: '' });
+      cell.s = cell.s || {}; fn(cell.s, cell);
+      Object.keys(cell.s).forEach(x => { if (cell.s[x] === undefined || cell.s[x] === '' || cell.s[x] === false) delete cell.s[x]; });
+      if (!Object.keys(cell.s).length) delete cell.s; if (!cell.v && !cell.s) delete this.sh.cells[k];
+    }
+    this.refresh();
+  },
+  /* ---------- editing ---------- */
+  startEdit(initial, keep) {
+    const { r, c } = this.sel, td = this.tds[r][c], cell = this.sh.cells[key(r, c)];
+    this.editing = { r, c, quick: !keep };
+    const inp = document.createElement('input'); inp.className = 'ced'; inp.spellcheck = false;
+    inp.value = initial !== undefined ? initial : (cell ? cell.v : '');
+    td.textContent = ''; td.appendChild(inp); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length);
+    $('#xFin').value = inp.value;
+    inp.addEventListener('input', () => { $('#xFin').value = inp.value; });
+    inp.addEventListener('blur', () => { if (this.editing && this.editing.inp === inp && !this._finFocus) this.commit(); });
+    this.editing.inp = inp;
+  },
+  commit(val) {
+    const ed = this.editing; if (!ed) return; this.editing = null;
+    const v = val !== undefined ? val : ed.inp ? ed.inp.value : $('#xFin').value;
+    const cell = this.sh.cells[key(ed.r, ed.c)];
+    if ((cell ? cell.v : '') !== v) { this.snap(); this.setCell(ed.r, ed.c, v.startsWith('=') ? v.replace(/^=\s*/, '=') : v); }
+    if (ed.inp && ed.inp.parentNode) ed.inp.remove();
+    this.refresh(); this.grid.focus({ preventScroll: true });
+  },
+  cancel() { const ed = this.editing; if (!ed) return; this.editing = null; if (ed.inp) ed.inp.remove(); this.refresh(); this.grid.focus({ preventScroll: true }); },
+  /* ---------- events ---------- */
+  bind() {
+    const g = this.grid; let drag = false, resize = null;
+    g.addEventListener('mousedown', e => {
+      const th = e.target.closest('th');
+      if (th && th.dataset.c !== undefined && e.offsetX > th.offsetWidth - 6) { resize = { c: +th.dataset.c, x: e.clientX, w: th.offsetWidth }; e.preventDefault(); return; }
+      if (this.editing && e.target === this.editing.inp) return;
+      if (this.editing) this.commit();
+      const td = e.target.closest('td');
+      if (td) { this.select(+td.dataset.r, +td.dataset.c, e.shiftKey); drag = true; e.preventDefault(); g.focus({ preventScroll: true }); return; }
+      if (th && th.dataset.c !== undefined) { const c = +th.dataset.c; if (e.shiftKey) { this.sel.c2 = c; this.sel.r2 = this.rows - 1; } else this.sel = { r: 0, c, r2: this.rows - 1, c2: c }; this.paintSel(); e.preventDefault(); g.focus(); }
+      else if (th && th.dataset.r !== undefined) { const r = +th.dataset.r; if (e.shiftKey) { this.sel.r2 = r; this.sel.c2 = this.cols - 1; } else this.sel = { r, c: 0, r2: r, c2: this.cols - 1 }; this.paintSel(); e.preventDefault(); g.focus(); }
+    });
+    g.addEventListener('mousemove', e => {
+      if (resize) return;
+      const th = e.target.closest('thead th'); if (th) th.style.cursor = e.offsetX > th.offsetWidth - 6 ? 'col-resize' : 'default';
+      if (!drag) return; const td = e.target.closest('td');
+      if (td && (+td.dataset.r !== this.sel.r2 || +td.dataset.c !== this.sel.c2)) { this.sel.r2 = +td.dataset.r; this.sel.c2 = +td.dataset.c; this.paintSel(); }
+    });
+    this._mm = e => { if (resize) { const w = Math.max(20, resize.w + e.clientX - resize.x); this.grid.querySelectorAll('col')[resize.c + 1].style.width = w + 'px'; resize.nw = w; } };
+    this._mu = () => { drag = false; if (resize) { if (resize.nw) { this.sh.colW[resize.c] = resize.nw; setDirty(); } resize = null; } };
+    document.addEventListener('mousemove', this._mm); document.addEventListener('mouseup', this._mu);
+    g.addEventListener('dblclick', e => { const td = e.target.closest('td'); if (td && !this.editing) { this.select(+td.dataset.r, +td.dataset.c); this.startEdit(undefined, true); } const th = e.target.closest('thead th'); if (th && e.offsetX > th.offsetWidth - 6) this.autoFit(+th.dataset.c); });
+    // keyboard
+    this._kd = e => this.key(e);
+    document.addEventListener('keydown', this._kd, true);
+    // formula bar
+    const fin = $('#xFin');
+    fin.addEventListener('focus', () => { this._finFocus = true; if (!this.editing) this.editing = { r: this.sel.r, c: this.sel.c, quick: false, inp: null }; });
+    fin.addEventListener('blur', () => { this._finFocus = false; setTimeout(() => { if (this.editing && !this.editing.inp && document.activeElement !== fin) this.commit(fin.value); }, 0); });
+    fin.addEventListener('input', () => { if (this.editing && this.editing.inp) this.editing.inp.value = fin.value; });
+    fin.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); this._finFocus = false; this.commit(fin.value); this.select(this.sel.r + 1, this.sel.c); }
+      else if (e.key === 'Escape') { e.preventDefault(); this._finFocus = false; this.cancel(); }
+    });
+    $('#xName').addEventListener('keydown', e => {
+      if (e.key !== 'Enter') return; e.preventDefault();
+      const [a, b] = e.target.value.trim().split(':'), p = parseRef(a || ''), q = b ? parseRef(b) : p;
+      if (!p || !q) return toast('Type a cell like B5 or a range like A1:C10');
+      this.select(p.r, p.c); this.sel.r2 = q.r; this.sel.c2 = q.c; this.paintSel(); this.grid.focus();
+    });
+    this._cp = e => { if (this.active(e)) { e.preventDefault(); this.copy(e.clipboardData, false); } };
+    this._ct = e => { if (this.active(e)) { e.preventDefault(); this.copy(e.clipboardData, true); } };
+    this._ps = e => { if (this.active(e)) { e.preventDefault(); this.paste(e.clipboardData.getData('text/plain')); } };
+    document.addEventListener('copy', this._cp); document.addEventListener('cut', this._ct); document.addEventListener('paste', this._ps);
+    const prevUnmount = this.unmount.bind(this);
+    this.unmount = () => { document.removeEventListener('mousemove', this._mm); document.removeEventListener('mouseup', this._mu); prevUnmount(); this.unmount = prevUnmount; };
+  },
+  active(e) { const a = document.activeElement; return App.mode === 'excel' && !this.editing && !modalEl && (a === this.grid || a === document.body); },
+  key(e) {
+    if (App.mode !== 'excel' || modalEl) return;
+    const a = document.activeElement, ed = this.editing;
+    if (ed && ed.inp && a === ed.inp) {
+      if (e.key === 'Enter') { e.preventDefault(); this.commit(); this.select(this.sel.r + (e.shiftKey ? -1 : 1), this.sel.c); }
+      else if (e.key === 'Tab') { e.preventDefault(); this.commit(); this.select(this.sel.r, this.sel.c + (e.shiftKey ? -1 : 1)); }
+      else if (e.key === 'Escape') { e.preventDefault(); this.cancel(); }
+      else if (ed.quick && /^Arrow/.test(e.key) && !ed.inp.value.startsWith('=')) { e.preventDefault(); this.commit(); this.arrow(e.key, false); }
+      return;
+    }
+    if (a !== this.grid && a !== document.body) return;
+    const k = e.key, ctrl = e.ctrlKey || e.metaKey;
+    if (/^Arrow/.test(k)) { e.preventDefault(); return this.arrow(k, e.shiftKey, ctrl); }
+    if (k === 'Enter') { e.preventDefault(); return this.select(this.sel.r + (e.shiftKey ? -1 : 1), this.sel.c); }
+    if (k === 'Tab') { e.preventDefault(); return this.select(this.sel.r, this.sel.c + (e.shiftKey ? -1 : 1)); }
+    if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); return this.clearSel(); }
+    if (k === 'F2') { e.preventDefault(); return this.startEdit(undefined, true); }
+    if (k === 'PageDown' || k === 'PageUp') { e.preventDefault(); return this.select(this.sel.r + (k === 'PageDown' ? 20 : -20), this.sel.c, e.shiftKey); }
+    if (k === 'Home') { e.preventDefault(); return this.select(ctrl ? 0 : this.sel.r, 0); }
+    if (ctrl) {
+      const l = k.toLowerCase();
+      if (l === 'z') { e.preventDefault(); return this.cmd('undo'); }
+      if (l === 'y') { e.preventDefault(); return this.cmd('redo'); }
+      if (l === 'b' || l === 'i' || l === 'u') { e.preventDefault(); return this.cmd(l); }
+      if (l === 'a') { e.preventDefault(); this.sel = { r: 0, c: 0, r2: this.rows - 1, c2: this.cols - 1 }; return this.paintSel(); }
+      if (l === 'f') { e.preventDefault(); return this.find(); }
+      if (l === 'd') { e.preventDefault(); return this.fill('down'); }
+      if (l === 'r') { e.preventDefault(); return this.fill('right'); }
+      return;
+    }
+    if (k.length === 1 && !e.altKey) { e.preventDefault(); this.startEdit(k, false); }
+  },
+  arrow(k, ext, ctrl) {
+    const d = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[k];
+    let r = ext ? this.sel.r2 : this.sel.r, c = ext ? this.sel.c2 : this.sel.c;
+    if (ctrl) { // jump to edge of data
+      const has = (r, c) => !!(this.sh.cells[key(r, c)] && this.sh.cells[key(r, c)].v);
+      const u = this.used(); let nr = r + d[0], nc = c + d[1];
+      if (has(r, c) && has(nr, nc)) { while (nr + d[0] >= 0 && nc + d[1] >= 0 && has(nr + d[0], nc + d[1])) { nr += d[0]; nc += d[1]; } }
+      else { while (nr >= 0 && nc >= 0 && nr <= u.r && nc <= u.c && !has(nr, nc)) { nr += d[0]; nc += d[1]; } if (nr > u.r || nc > u.c) { nr = d[0] ? (d[0] > 0 ? u.r : 0) : r; nc = d[1] ? (d[1] > 0 ? u.c : 0) : c; } }
+      r = nr; c = nc;
+    } else { r += d[0]; c += d[1]; }
+    this.select(Math.max(0, r), Math.max(0, c), ext);
+  },
+  clearSel() { this.snap(); const [r1, r2, c1, c2] = this.rect(); for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) this.setCell(r, c, ''); this.refresh(); },
+  copy(dt, cut) {
+    const [r1, r2, c1, c2] = this.rect(), lines = [], raws = [];
+    for (let r = r1; r <= r2; r++) { const L = [], R = []; for (let c = c1; c <= c2; c++) { const cell = this.sh.cells[key(r, c)]; L.push(fmtValue(this.val(r, c), cell && cell.s && cell.s.fmt)); R.push(cell ? JSON.parse(JSON.stringify(cell)) : null); } lines.push(L.join('\t')); raws.push(R); }
+    const text = lines.join('\r\n');
+    if (dt) dt.setData('text/plain', text); else navigator.clipboard && navigator.clipboard.writeText(text).catch(() => { });
+    this.clip = { text, raws, r: r1, c: c1, cut };
+    if (cut) { this.snap(); for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) delete this.sh.cells[key(r, c)]; this.refresh(); }
+    toast(cut ? 'Cut' : 'Copied');
+  },
+  paste(text) {
+    const { r, c } = this.sel; this.snap();
+    if (this.clip && text !== undefined && text.replace(/\r/g, '') === this.clip.text.replace(/\r/g, '') || (text === undefined && this.clip)) {
+      const cl = this.clip, dr = r - cl.r, dc = c - cl.c;
+      cl.raws.forEach((row, i) => row.forEach((cell, j) => {
+        const k = key(r + i, c + j);
+        if (!cell) delete this.sh.cells[k]; else this.sh.cells[k] = { ...cell, v: cl.cut ? cell.v : shiftFormula(cell.v, dr, dc) };
+      }));
+      if (cl.cut) this.clip = null;
+    } else if (text) {
+      const rows = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').map(l => l.split('\t'));
+      rows.forEach((row, i) => row.forEach((v, j) => this.setCell(r + i, c + j, v)));
+      this.sel.r2 = r + rows.length - 1; this.sel.c2 = c + Math.max(...rows.map(x => x.length)) - 1;
+    }
+    this.ensureSize(this.sel.r2, this.sel.c2); this.refresh();
+  },
+  fill(dir) {
+    const [r1, r2, c1, c2] = this.rect(); this.snap();
+    if (dir === 'down') for (let c = c1; c <= c2; c++) { const src = this.sh.cells[key(r1, c)]; for (let r = r1 + 1; r <= r2; r++) { if (src) this.sh.cells[key(r, c)] = { ...JSON.parse(JSON.stringify(src)), v: shiftFormula(src.v, r - r1, 0) }; else delete this.sh.cells[key(r, c)]; } }
+    else for (let r = r1; r <= r2; r++) { const src = this.sh.cells[key(r, c1)]; for (let c = c1 + 1; c <= c2; c++) { if (src) this.sh.cells[key(r, c)] = { ...JSON.parse(JSON.stringify(src)), v: shiftFormula(src.v, 0, c - c1) }; else delete this.sh.cells[key(r, c)]; } }
+    this.refresh();
+  },
+  autoFit(c) {
+    const m = document.createElement('canvas').getContext('2d'); m.font = '14px Calibri, Carlito, sans-serif'; let w = 40;
+    for (let r = 0; r < this.rows; r++) { const t = this.tds[r][c].textContent; if (t) w = Math.max(w, m.measureText(t).width + 14); }
+    this.sh.colW[c] = Math.min(Math.ceil(w), 500); setDirty(); this.build();
+  },
+  /** shift whole rows/columns; adjusts formulas on every sheet */
+  shift(axis, at, delta) {
+    this.snap();
+    const sheetName = this.sh.name;
+    this.book.sheets.forEach((sh, si) => {
+      if (si === this.si) {
+        const nc = {};
+        for (const [k, cell] of Object.entries(sh.cells)) {
+          const p = parseRef(k); let { r, c } = p;
+          if (axis === 'r' && r >= at) { if (delta < 0 && r < at - delta) continue; r += delta; }
+          if (axis === 'c' && c >= at) { if (delta < 0 && c < at - delta) continue; c += delta; }
+          nc[key(r, c)] = cell;
+        }
+        sh.cells = nc;
+        if (axis === 'c') { const w = {}; for (const [c, v] of Object.entries(sh.colW)) { const ci = +c; if (ci >= at) { if (delta < 0 && ci < at - delta) continue; w[ci + delta] = v; } else w[ci] = v; } sh.colW = w; }
+      }
+      for (const cell of Object.values(sh.cells)) {
+        if (!cell.v || cell.v[0] !== '=') continue;
+        cell.v = '=' + mapRefs(cell.v.slice(1), x => {
+          const own = x.sheet ? x.sheet.replace(/!$/, '').replace(/^'|'$/g, '').replace(/''/g, "'").toLowerCase() === sheetName.toLowerCase() : si === this.si;
+          if (!own) return { r: x.r, c: x.c };
+          let { r, c } = x;
+          if (axis === 'r' && r >= at) { if (delta < 0 && r < at - delta) return null; r += delta; }
+          if (axis === 'c' && c >= at) { if (delta < 0 && c < at - delta) return null; c += delta; }
+          return { r, c };
+        });
+      }
+    });
+    this.build();
+  },
+  sort(desc) {
+    let [r1, r2, c1, c2] = this.rect(); const u = this.used(); const col = this.sel.c;
+    if (r1 === r2) { r1 = 0; r2 = u.r; c1 = 0; c2 = u.c; // whole data; treat first row as header if it's text and column below has numbers/text
+      const h = this.val(0, col); if (typeof h === 'string' && r2 > 0) r1 = 1; }
+    else { r2 = Math.min(r2, u.r); c2 = Math.min(c2, u.c); }
+    if (r2 <= r1) return toast('Nothing to sort');
+    this.snap();
+    const rows = []; for (let r = r1; r <= r2; r++) { const row = []; for (let c = c1; c <= c2; c++) row.push(this.sh.cells[key(r, c)] || null); rows.push({ row, v: this.val(r, col) }); }
+    rows.sort((a, b) => { if (a.v === null) return 1; if (b.v === null) return -1; const t = compare(a.v, b.v, '<') ? -1 : compare(a.v, b.v, '>') ? 1 : 0; return desc ? -t : t; });
+    rows.forEach((x, i) => x.row.forEach((cell, j) => { const k = key(r1 + i, c1 + j); if (cell) this.sh.cells[k] = cell; else delete this.sh.cells[k]; }));
+    this.refresh(); toast(`Sorted rows ${r1 + 1}–${r2 + 1} by column ${colName(col)}`);
+  },
+  autosum() {
+    const { r, c } = this.sel; const isN = (r, c) => typeof this.val(r, c) === 'number';
+    let r0 = r - 1; while (r0 >= 0 && isN(r0, c)) r0--;
+    let f;
+    if (r0 < r - 1) f = `=SUM(${key(r0 + 1, c)}:${key(r - 1, c)})`;
+    else { let c0 = c - 1; while (c0 >= 0 && isN(r, c0)) c0--; if (c0 < c - 1) f = `=SUM(${key(r, c0 + 1)}:${key(r, c - 1)})`; }
+    if (!f) return this.startEdit('=SUM(', true);
+    this.snap(); this.setCell(r, c, f); this.refresh();
+  },
+  find() {
+    modal(`<h3>Find</h3><div class="row"><label>Find what</label><input type="text" name="f"></div><div class="row"><label>Replace with</label><input type="text" name="r"></div><div class="btns"><button data-a="next">Find next</button><button data-a="all">Replace all</button><button data-x>Close</button></div>`, m => {
+      let last = -1;
+      m.addEventListener('click', e => {
+        const a = e.target.dataset.a; if (!a) return;
+        const f = m.querySelector('[name=f]').value.toLowerCase(), rep = m.querySelector('[name=r]').value; if (!f) return;
+        const hits = Object.keys(this.sh.cells).filter(k => String(this.sh.cells[k].v).toLowerCase().includes(f) || fmtValue(this.val(parseRef(k).r, parseRef(k).c)).toLowerCase().includes(f)).map(parseRef).sort((a, b) => a.r - b.r || a.c - b.c);
+        if (a === 'all') { this.snap(); let n = 0; const re = new RegExp(f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'); hits.forEach(p => { const cell = this.sh.cells[key(p.r, p.c)]; const nv = String(cell.v).replace(re, () => (n++, rep)); cell.v = nv; }); this.refresh(); return toast(n + ' replacement(s)'); }
+        if (!hits.length) return toast('Not found');
+        last = (last + 1) % hits.length; this.select(hits[last].r, hits[last].c);
+      });
+    });
+  },
+  cmd(c, v, el) {
+    if (this.editing && !['fn'].includes(c)) this.commit();
+    const S = this.sel;
+    switch (c) {
+      case 'undo': if (this.undo.length) { this.redo.push(JSON.stringify(this.book)); this.book = JSON.parse(this.undo.pop()); this.si = Math.min(this.si, this.book.sheets.length - 1); this.renderTabs(); this.build(); setDirty(); } break;
+      case 'redo': if (this.redo.length) { this.undo.push(JSON.stringify(this.book)); this.book = JSON.parse(this.redo.pop()); this.si = Math.min(this.si, this.book.sheets.length - 1); this.renderTabs(); this.build(); setDirty(); } break;
+      case 'copy': case 'cut': this.copy(null, c === 'cut'); break;
+      case 'paste': if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then(t => this.paste(t)).catch(() => this.paste(undefined)); else this.paste(undefined); break;
+      case 'b': case 'i': case 'u': { const cell = this.sh.cells[key(S.r, S.c)], on = !(cell && cell.s && cell.s[c]); this.styleSel(s => s[c] = on); break; }
+      case 'color': this.styleSel(s => s.color = v); break;
+      case 'bg': this.styleSel(s => s.bg = v); break;
+      case 'nofill': this.styleSel(s => s.bg = undefined); break;
+      case 'align': { const cell = this.sh.cells[key(S.r, S.c)], cur = cell && cell.s && cell.s.align; this.styleSel(s => s.align = cur === v ? undefined : v); break; }
+      case 'fmt': this.styleSel(s => s.fmt = v || undefined); break;
+      case 'autosum': this.autosum(); break;
+      case 'fn': if (v) { el.value = ''; const tpl = { IF: '=IF(A1>0,"Yes","No")', ROUND: '=ROUND(A1,2)', COUNTIF: '=COUNTIF(A1:A10,">0")', SUMIF: '=SUMIF(A1:A10,">0")', VLOOKUP: '=VLOOKUP(A1,B1:C10,2,FALSE)', TODAY: '=TODAY()' }[v]; this.grid.focus(); this.startEdit(tpl || `=${v}(`, true); } break;
+      case 'insRow': { const [r1, r2] = this.rect(); this.shift('r', r1, r2 - r1 + 1); break; }
+      case 'delRow': { const [r1, r2] = this.rect(); this.shift('r', r1, -(r2 - r1 + 1)); break; }
+      case 'insCol': { const [, , c1, c2] = this.rect(); this.shift('c', c1, c2 - c1 + 1); break; }
+      case 'delCol': { const [, , c1, c2] = this.rect(); this.shift('c', c1, -(c2 - c1 + 1)); break; }
+      case 'sortAZ': this.sort(false); break;
+      case 'sortZA': this.sort(true); break;
+      case 'find': this.find(); break;
+      case 'print': printDoc(); break;
+    }
+    if (c !== 'fn') this.grid.focus({ preventScroll: true });
+  },
+  /* ---------- sheet tabs ---------- */
+  renderTabs() {
+    const t = $('#xTabs');
+    t.innerHTML = this.book.sheets.map((s, i) => `<div class="tab${i === this.si ? ' on' : ''}" data-i="${i}" title="Double-click to rename, right-click to delete">${escH(s.name)}</div>`).join('') + '<button title="New sheet">⊕</button>';
+    t.onclick = e => { const tab = e.target.closest('.tab'); if (tab) { if (this.editing) this.commit(); this.si = +tab.dataset.i; this.minRows = this.minCols = 0; this.sel = { r: 0, c: 0, r2: 0, c2: 0 }; this.renderTabs(); this.build(); } else if (e.target.closest('button')) { this.snap(); let n = this.book.sheets.length + 1; while (this.book.sheets.some(s => s.name === 'Sheet' + n)) n++; this.book.sheets.push(newSheet('Sheet' + n)); this.si = this.book.sheets.length - 1; this.renderTabs(); this.build(); } };
+    t.ondblclick = e => { const tab = e.target.closest('.tab'); if (!tab) return; const i = +tab.dataset.i, old = this.book.sheets[i].name; const nm = (prompt('Rename sheet:', old) || '').trim().replace(/[\[\]:*?/\\]/g, '').slice(0, 31); if (nm && nm !== old) { if (this.book.sheets.some(s => s.name.toLowerCase() === nm.toLowerCase())) return toast('A sheet with that name already exists'); this.snap(); this.book.sheets[i].name = nm; this.renameRefs(old, nm); this.renderTabs(); this.refresh(); } };
+    t.oncontextmenu = e => { const tab = e.target.closest('.tab'); if (!tab) return; e.preventDefault(); if (this.book.sheets.length < 2) return toast('A workbook needs at least one sheet'); const i = +tab.dataset.i; if (!confirm(`Delete sheet "${this.book.sheets[i].name}"?`)) return; this.snap(); this.book.sheets.splice(i, 1); this.si = Math.min(this.si, this.book.sheets.length - 1); this.renderTabs(); this.build(); };
+  },
+  renameRefs(old, nm) {
+    const q = n => /^[A-Za-z_][\w.]*$/.test(n) ? n : `'${n.replace(/'/g, "''")}'`;
+    for (const sh of this.book.sheets) for (const cell of Object.values(sh.cells)) if (cell.v && cell.v[0] === '=')
+      cell.v = '=' + cell.v.slice(1).split(/("(?:[^"]|"")*")/).map((s, i) => i % 2 ? s : s.replace(/(?:'((?:[^']|'')+)'|([A-Za-z_][\w.]*))!/g, (m, a, b) => ((a || '').replace(/''/g, "'") || b).toLowerCase() === old.toLowerCase() ? q(nm) + '!' : m)).join('');
+  },
+  /* ---------- export ---------- */
+  async export(fmt) {
+    if (this.editing) this.commit();
+    if (fmt === 'csv') {
+      const u = this.used(), lines = [];
+      for (let r = 0; r <= u.r; r++) { const L = []; for (let c = 0; c <= u.c; c++) { const v = this.val(r, c); let s = v === null ? '' : v instanceof FErr ? v.err : typeof v === 'number' ? String(+v.toPrecision(15)) : str(v); if (/[",\r\n]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"'; L.push(s); } lines.push(L.join(',')); }
+      return new Blob(['﻿' + lines.join('\r\n')]);
+    }
+    this.recalc();
+    return buildXlsx(this.book, (si, r, c) => this.val(r, c, si));
+  },
+  printInto(pr) {
+    const u = this.used(); let h = '<table class="xp">';
+    for (let r = 0; r <= u.r; r++) { h += '<tr>'; for (let c = 0; c <= u.c; c++) { const td = this.tds[r] && this.tds[r][c]; h += `<td style="${td ? td.style.cssText : ''}${typeof this.val(r, c) === 'number' ? 'text-align:right;' : ''}">${td ? escH(td.textContent) : ''}</td>`; } h += '</tr>'; }
+    pr.innerHTML = `<h3 style="font-family:Segoe UI;margin:0 0 8px">${escH(baseName())} — ${escH(this.sh.name)}</h3>` + h + '</table>';
+  },
+};
+function parseCSV(text) {
+  text = text.replace(/^﻿/, '');
+  const delim = (text.split('\n')[0].match(/;/g) || []).length > (text.split('\n')[0].match(/,/g) || []).length ? ';' : text.split('\n')[0].includes('\t') && !text.split('\n')[0].includes(',') ? '\t' : ',';
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += ch; }
+    else if (ch === '"' && f === '') q = true;
+    else if (ch === delim) { row.push(f); f = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+    else f += ch;
+  }
+  if (f !== '' || row.length) { row.push(f); rows.push(row); }
+  return rows;
+}
+
+/* ---------- XLSX import ---------- */
+async function importXlsx(z) {
+  const wbPath = 'xl/workbook.xml', wb = xml(await z.text(wbPath)); if (!wb) throw new Error('xl/workbook.xml missing — not an Excel workbook');
+  const rels = await readRels(z, relsPathFor(wbPath), wbPath);
+  const ssRel = relOfType(rels, 'sharedStrings'), ssd = xml(await z.text(ssRel ? ssRel.path : 'xl/sharedStrings.xml'));
+  const shared = ssd ? kids(ssd.documentElement, 'si').map(si => all(si, 't').filter(t => t.parentNode.localName !== 'rPh').map(t => t.textContent).join('')) : [];
+  const stRel = relOfType(rels, 'styles'), sd = xml(await z.text(stRel ? stRel.path : 'xl/styles.xml'));
+  const xfs = [];
+  if (sd) {
+    const fmtCodes = {}; all(sd, 'numFmt').forEach(n => fmtCodes[attr(n, 'numFmtId')] = attr(n, 'formatCode') || '');
+    const argb = el => { const v = attr(el, 'rgb'); return v && v.length >= 6 ? '#' + v.slice(-6) : null; };
+    const fonts = kids(kid(sd.documentElement, 'fonts'), 'font').map(f => ({ b: kid(f, 'b') && attr(kid(f, 'b'), 'val') !== '0', i: kid(f, 'i') && attr(kid(f, 'i'), 'val') !== '0', u: kid(f, 'u') && attr(kid(f, 'u'), 'val') !== 'none', color: argb(kid(f, 'color')) }));
+    const fills = kids(kid(sd.documentElement, 'fills'), 'fill').map(f => { const p = kid(f, 'patternFill'); return p && attr(p, 'patternType') === 'solid' ? argb(kid(p, 'fgColor')) : null; });
+    for (const x of kids(kid(sd.documentElement, 'cellXfs'), 'xf')) {
+      const s = {}, fo = fonts[+attr(x, 'fontId') || 0] || {}, id = +(attr(x, 'numFmtId') || 0), code = (fmtCodes[id] || '').toLowerCase();
+      if (fo.b) s.b = true; if (fo.i) s.i = true; if (fo.u) s.u = true; if (fo.color && fo.color.toLowerCase() !== '#000000') s.color = fo.color;
+      const bg = fills[+attr(x, 'fillId') || 0]; if (bg) s.bg = bg;
+      const al = attr(kid(x, 'alignment'), 'horizontal'); if (['left', 'center', 'right'].includes(al)) s.align = al;
+      if (id === 9 || id === 10 || code.includes('%')) s.fmt = 'percent';
+      else if ((id >= 14 && id <= 22) || (code && /[dy]/.test(code.replace(/"[^"]*"|\[[^\]]*\]/g, '')))) s.fmt = 'date';
+      else if ([5, 6, 7, 8].includes(id) || /[₹$€£]/.test(code)) s.fmt = 'currency';
+      else if (id === 1 || id === 3) s.fmt = 'int';
+      else if (id === 2 || id === 4) s.fmt = 'number';
+      else if (id === 49) s.fmt = 'text';
+      xfs.push(s);
+    }
+  }
+  const sheets = [];
+  for (const s of all(wb, 'sheet')) {
+    const rel = rels[attr(s, 'r:id')]; if (!rel) continue;
+    const d = xml(await z.text(rel.path)); if (!d) continue;
+    const sh = newSheet(attr(s, 'name') || 'Sheet' + (sheets.length + 1));
+    all(d, 'col').forEach(c => { const w = +attr(c, 'width'); if (!w) return; for (let i = +attr(c, 'min'); i <= Math.min(+attr(c, 'max'), 200); i++) sh.colW[i - 1] = Math.round(w * 7 + 5); });
+    const sharedF = {}; let lastR = -1, lastC = -1;
+    for (const row of all(d, 'row')) {
+      const rr = attr(row, 'r') ? +attr(row, 'r') - 1 : lastR + 1; lastR = rr; lastC = -1;
+      for (const c of kids(row, 'c')) {
+        let p = attr(c, 'r') ? parseRef(attr(c, 'r')) : { r: rr, c: lastC + 1 }; if (!p) continue; lastC = p.c;
+        const t = attr(c, 't'), fEl = kid(c, 'f'), vEl = kid(c, 'v'), style = xfs[+(attr(c, 's') || 0)];
+        let v = '';
+        if (fEl && fEl.textContent) {
+          v = '=' + fEl.textContent.replace(/_xlfn\./gi, '');
+          if (attr(fEl, 't') === 'shared' && attr(fEl, 'si') !== null) sharedF[attr(fEl, 'si')] = { f: v, r: p.r, c: p.c };
+        } else if (fEl && attr(fEl, 't') === 'shared' && sharedF[attr(fEl, 'si')]) {
+          const m = sharedF[attr(fEl, 'si')]; v = shiftFormula(m.f, p.r - m.r, p.c - m.c);
+        } else if (t === 's') v = shared[+(vEl ? vEl.textContent : 0)] || '';
+        else if (t === 'inlineStr') v = all(c, 't').map(x => x.textContent).join('');
+        else if (t === 'b') v = vEl && vEl.textContent === '1' ? 'TRUE' : 'FALSE';
+        else if (vEl) v = vEl.textContent;
+        if ((t === 's' || t === 'inlineStr' || t === 'str') && !fEl && (/^=/.test(v) || (typeof parseLiteral(v) !== 'string' && v !== ''))) v = "'" + v;
+        const cell = {}; if (v !== '') cell.v = v; else cell.v = '';
+        if (style && Object.keys(style).length) cell.s = { ...style };
+        if (cell.v !== '' || cell.s) sh.cells[key(p.r, p.c)] = cell;
+      }
+    }
+    sheets.push(sh);
+  }
+  if (!sheets.length) sheets.push(newSheet('Sheet1'));
+  return { sheets };
+}
+
+/* ---------- XLSX export ---------- */
+function buildXlsx(book, valueOf) {
+  const fonts = ['<font><sz val="11"/><name val="Calibri"/><family val="2"/></font>'], fontKey = { '': 0 };
+  const fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'], fillKey = {};
+  const xfs = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'], xfKey = { '': 0 };
+  const FMT_ID = { number: 4, int: 3, currency: 164, percent: 10, date: 14, text: 49 };
+  const styleId = s => {
+    if (!s) return 0;
+    const fk = (s.b ? 'b' : '') + (s.i ? 'i' : '') + (s.u ? 'u' : '') + (s.color ? hex(s.color) || '' : '');
+    let fontId = fontKey[fk]; if (fontId === undefined) { fontId = fontKey[fk] = fonts.length; fonts.push(`<font>${s.b ? '<b/>' : ''}${s.i ? '<i/>' : ''}${s.u ? '<u/>' : ''}<sz val="11"/>${s.color && hex(s.color) ? `<color rgb="FF${hex(s.color)}"/>` : ''}<name val="Calibri"/><family val="2"/></font>`); }
+    const bg = s.bg && hex(s.bg); let fillId = 0;
+    if (bg) { fillId = fillKey[bg]; if (fillId === undefined) { fillId = fillKey[bg] = fills.length; fills.push(`<fill><patternFill patternType="solid"><fgColor rgb="FF${bg}"/><bgColor indexed="64"/></patternFill></fill>`); } }
+    const nf = FMT_ID[s.fmt] || 0, al = s.align || '';
+    const k = [fontId, fillId, nf, al].join('|'); if (k === '0|0|0|') return 0;
+    if (xfKey[k] !== undefined) return xfKey[k];
+    xfKey[k] = xfs.length;
+    xfs.push(`<xf numFmtId="${nf}" fontId="${fontId}" fillId="${fillId}" borderId="0" xfId="0"${nf ? ' applyNumberFormat="1"' : ''}${fontId ? ' applyFont="1"' : ''}${fillId ? ' applyFill="1"' : ''}${al ? ` applyAlignment="1"><alignment horizontal="${al}"/></xf>` : '/>'}`);
+    return xfKey[k];
+  };
+  const usedNames = new Set();
+  const sheetNames = book.sheets.map((s, i) => { let n = (s.name || 'Sheet' + (i + 1)).replace(/[\[\]:*?/\\]/g, '').slice(0, 31) || 'Sheet' + (i + 1); while (usedNames.has(n.toLowerCase())) n = n.slice(0, 28) + '_' + i; usedNames.add(n.toLowerCase()); return n; });
+  const sheetXml = book.sheets.map((sh, si) => {
+    const rows = {};
+    for (const [k, cell] of Object.entries(sh.cells)) { const p = parseRef(k); if (!p) continue; (rows[p.r] = rows[p.r] || []).push({ p, k, cell }); }
+    let data = '';
+    for (const r of Object.keys(rows).map(Number).sort((a, b) => a - b)) {
+      data += `<row r="${r + 1}">`;
+      for (const { p, k, cell } of rows[r].sort((a, b) => a.p.c - b.p.c)) {
+        const s0 = { ...(cell.s || {}) }; if (!s0.fmt) { const af = autoFmt(cell.v); if (af) s0.fmt = af; }
+        const sid = styleId(Object.keys(s0).length ? s0 : null), sa = sid ? ` s="${sid}"` : '';
+        const raw = cell.v;
+        if (raw === '' || raw === undefined || raw === null) { if (sid) data += `<c r="${k}"${sa}/>`; continue; }
+        if (raw[0] === '=' && raw.length > 1) {
+          // functions newer than Excel 2007 must carry the _xlfn. prefix inside the file
+          const fx = raw.slice(1).split(/("(?:[^"]|"")*")/).map((s, i) => i % 2 ? s : s.replace(/(^|[^\w.])CONCAT\(/gi, '$1CONCATENATE(').replace(/(^|[^\w.])(IFS|TEXTJOIN|XLOOKUP|MAXIFS|MINIFS|SWITCH)\(/gi, '$1_xlfn.$2(')).join('');
+          const v = valueOf(si, p.r, p.c), f = `<f>${escX(fx)}</f>`;
+          if (v instanceof FErr) data += `<c r="${k}"${sa} t="e">${f}<v>${escX(['#DIV/0!', '#N/A', '#NAME?', '#NULL!', '#NUM!', '#REF!', '#VALUE!'].includes(v.err) ? v.err : '#VALUE!')}</v></c>`;
+          else if (typeof v === 'number') data += `<c r="${k}"${sa}>${f}<v>${v}</v></c>`;
+          else if (typeof v === 'boolean') data += `<c r="${k}"${sa} t="b">${f}<v>${v ? 1 : 0}</v></c>`;
+          else data += `<c r="${k}"${sa} t="str">${f}<v>${escX(str(v))}</v></c>`;
+          continue;
+        }
+        const lit = s0.fmt === 'text' ? raw : parseLiteral(raw);
+        if (typeof lit === 'number') data += `<c r="${k}"${sa}><v>${lit}</v></c>`;
+        else if (typeof lit === 'boolean') data += `<c r="${k}"${sa} t="b"><v>${lit ? 1 : 0}</v></c>`;
+        else data += `<c r="${k}"${sa} t="inlineStr"><is><t xml:space="preserve">${escX(lit)}</t></is></c>`;
+      }
+      data += '</row>';
+    }
+    const cols = Object.entries(sh.colW).map(([c, w]) => [+c, w]).sort((a, b) => a[0] - b[0]).map(([c, w]) => `<col min="${c + 1}" max="${c + 1}" width="${Math.max(1, ((w - 5) / 7)).toFixed(2)}" customWidth="1"/>`).join('');
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetViews><sheetView workbookViewId="0"${si === 0 ? ' tabSelected="1"' : ''}/></sheetViews><sheetFormatPr defaultRowHeight="15"/>${cols ? `<cols>${cols}</cols>` : ''}<sheetData>${data}</sheetData><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>`;
+  });
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;₹&quot;#,##0.00"/></numFmts><fonts count="${fonts.length}">${fonts.join('')}</fonts><fills count="${fills.length}">${fills.join('')}</fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.length}">${xfs.join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const n = book.sheets.length;
+  return zip([
+    { name: '[Content_Types].xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheetXml.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>` },
+    { name: '_rels/.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>` },
+    { name: 'docProps/core.xml', data: coreXml() },
+    { name: 'xl/workbook.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${R}"><bookViews><workbookView activeTab="0"/></bookViews><sheets>${sheetNames.map((nm, i) => `<sheet name="${escX(nm)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>` },
+    { name: 'xl/_rels/workbook.xml.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheetXml.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${R}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${n + 1}" Type="${R}/styles" Target="styles.xml"/></Relationships>` },
+    { name: 'xl/styles.xml', data: styles },
+    ...sheetXml.map((x, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, data: x })),
+  ]);
+}
+
+/* =====================================================================
+   POWERPOINT
+   ===================================================================== */
+const LAYOUTS = {
+  title: () => [
+    { type: 'text', x: 80, y: 150, w: 800, h: 120, fs: 48, align: 'center', valign: 'center', ph: 'Click to add title', html: '' },
+    { type: 'text', x: 160, y: 290, w: 640, h: 70, fs: 24, align: 'center', ph: 'Click to add subtitle', html: '', color: '#595959' }],
+  content: () => [
+    { type: 'text', x: 48, y: 28, w: 864, h: 86, fs: 36, valign: 'center', ph: 'Click to add title', html: '' },
+    { type: 'text', x: 48, y: 128, w: 864, h: 380, fs: 24, ph: 'Click to add text', html: '' }],
+  section: () => [{ type: 'text', x: 80, y: 200, w: 800, h: 110, fs: 44, valign: 'center', ph: 'Section title', html: '' }],
+  blank: () => [],
+};
+const uid = () => Math.random().toString(36).slice(2, 9);
+Mods.ppt = {
+  pres: null, cur: 0, selId: null, editingId: null, undo: [], redo: [],
+  get slide() { return this.pres.slides[this.cur]; },
+  create() { this.pres = { h: 540, slides: [{ bg: '#ffffff', items: LAYOUTS.title().map(i => ({ ...i, id: uid() })) }] }; this.mount(); },
+  async open(z) { this.pres = await importPptx(z); if (!this.pres.slides.length) this.pres.slides.push({ bg: '#ffffff', items: [] }); this.mount(); },
+  mount() {
+    this.cur = 0; this.selId = null; this.editingId = null; this.undo = []; this.redo = [];
+    $('#ribbon').innerHTML = `
+      <div class="grp"><button data-c="undo" title="Undo (Ctrl+Z)">↶</button><button data-c="redo" title="Redo (Ctrl+Y)">↷</button></div>
+      <div class="grp"><select data-c="newSlide" title="New slide"><option value="">＋ New slide…</option><option value="content">Title and content</option><option value="title">Title slide</option><option value="section">Section header</option><option value="blank">Blank</option></select><button data-c="dup" title="Duplicate slide">⧉ Duplicate</button><button data-c="delSlide" title="Delete slide">🗑</button><button data-c="up" title="Move slide up">▲</button><button data-c="down" title="Move slide down">▼</button></div>
+      <div class="grp"><button data-c="textbox" title="Insert text box">𝐓 Text</button><button data-c="rect" title="Insert rectangle">▭</button><button data-c="ellipse" title="Insert ellipse">◯</button><button data-c="image" title="Insert picture">🖼</button></div>
+      <div class="grp">${fontSelect()}${sizeSelect([10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 44, 48, 54, 60, 72, 96], 24)}</div>
+      ${textFmtGroup()}${alignGroup()}
+      <div class="grp"><label class="clr" title="Shape fill">Fill<input type="color" data-c="fill" value="#4472c4"></label><button data-c="nofill" title="No fill">⊘</button><label class="clr" title="Slide background">Bg<input type="color" data-c="bg" value="#ffffff"></label><button data-c="front" title="Bring to front">⬆</button><button data-c="back" title="Send to back">⬇</button><button data-c="delEl" title="Delete object (Del)">✕</button></div>
+      <div class="grp"><button data-c="present" title="Start slideshow (F5)">▶ Present</button><button data-c="print" title="Print / PDF">🖨</button></div>`;
+    $('#ws').innerHTML = `<div class="p-side" id="pSide"></div><div class="p-main" id="pMain"><div class="p-stage slide" id="pStage"></div></div>`;
+    bindRibbon($('#ribbon'), (c, v, el) => this.cmd(c, v, el));
+    this.bind(); this.renderThumbs(); this.renderStage();
+    this._rz = () => this.fit(); window.addEventListener('resize', this._rz);
+  },
+  unmount() { window.removeEventListener('resize', this._rz); document.removeEventListener('keydown', this._kd); document.removeEventListener('mousemove', this._mm); document.removeEventListener('mouseup', this._mu); this.pres = null; },
+  snap() { this.syncEditing(); this.undo.push(JSON.stringify(this.pres)); if (this.undo.length > 60) this.undo.shift(); this.redo = []; setDirty(); },
+  item(id) { return this.slide.items.find(i => i.id === id); },
+  /* ---------- render ---------- */
+  buildEl(it, live) {
+    const el = document.createElement('div');
+    el.className = 'el ' + (it.type === 'image' ? 'img' : it.type === 'text' ? 'text' : 'shape ' + it.type);
+    el.dataset.id = it.id;
+    Object.assign(el.style, { left: it.x + 'px', top: it.y + 'px', width: it.w + 'px', height: it.h + 'px' });
+    if (it.fill) el.style.background = it.fill;
+    if (it.line) el.style.boxShadow = `inset 0 0 0 1.5px ${it.line}`;
+    if (it.type === 'image') { const im = document.createElement('img'); im.src = it.src; im.draggable = false; el.appendChild(im); }
+    else {
+      const vw = document.createElement('div'); vw.className = 'vw';
+      if (it.valign) vw.style.justifyContent = { center: 'center', bottom: 'flex-end', top: 'flex-start' }[it.valign];
+      const ct = document.createElement('div'); ct.className = 'ct';
+      ct.style.fontSize = (it.fs || 18) + 'px'; if (it.align) ct.style.textAlign = it.align; if (it.color) ct.style.color = it.color; if (it.font) ct.style.fontFamily = it.font;
+      ct.innerHTML = it.html || ''; if (live && it.ph) ct.dataset.ph = it.ph;
+      vw.appendChild(ct); el.appendChild(vw);
+    }
+    if (live) { const rs = document.createElement('div'); rs.className = 'rs'; el.appendChild(rs); }
+    return el;
+  },
+  staticSlide(s) {
+    const d = document.createElement('div'); d.className = 'slide'; d.style.height = this.pres.h + 'px'; d.style.background = s.bg || '#fff';
+    s.items.forEach(it => d.appendChild(this.buildEl(it, false))); return d;
+  },
+  renderThumbs() {
+    const side = $('#pSide'); side.innerHTML = '';
+    const sc = 172 / 960;
+    this.pres.slides.forEach((s, i) => {
+      const t = document.createElement('div'); t.className = 'p-thumb' + (i === this.cur ? ' on' : ''); t.dataset.i = i;
+      t.innerHTML = `<div class="no">${i + 1}</div><div class="box" style="height:${this.pres.h * sc + 4}px"></div>`;
+      const sl = this.staticSlide(s); sl.style.transform = `scale(${sc})`; sl.style.transformOrigin = '0 0'; sl.style.position = 'absolute';
+      t.querySelector('.box').appendChild(sl); side.appendChild(t);
+    });
+    const on = side.querySelector('.p-thumb.on'); if (on) on.scrollIntoView({ block: 'nearest' });
+    $('#status').innerHTML = `<span>Slide ${this.cur + 1} of ${this.pres.slides.length}</span><span>Tip: click an object to select, drag to move, click again to type. F5 to present.</span>`;
+  },
+  thumbSoon() { clearTimeout(this._tt); this._tt = setTimeout(() => { if (!this.pres) return; const box = $$('#pSide .p-thumb .box')[this.cur]; if (!box) return this.renderThumbs(); const sc = 172 / 960, sl = this.staticSlide(this.slide); sl.style.transform = `scale(${sc})`; sl.style.transformOrigin = '0 0'; sl.style.position = 'absolute'; box.innerHTML = ''; box.appendChild(sl); }, 250); },
+  renderStage() {
+    const st = $('#pStage'); st.innerHTML = ''; st.style.height = this.pres.h + 'px'; st.style.background = this.slide.bg || '#fff';
+    this.slide.items.forEach(it => st.appendChild(this.buildEl(it, true)));
+    this.editingId = null; this.markSel(); this.fit();
+    $('#ribbon [data-c=bg]').value = '#' + (hex(this.slide.bg) || 'FFFFFF').toLowerCase();
+  },
+  fit() {
+    const m = $('#pMain'), st = $('#pStage'); if (!m || !st) return;
+    const s = Math.min((m.clientWidth - 48) / 960, (m.clientHeight - 48) / this.pres.h); this.scale = Math.max(0.2, s);
+    st.style.transform = `scale(${this.scale})`;
+    st.style.left = Math.max(0, (m.clientWidth - 960 * this.scale) / 2) + 'px'; st.style.top = Math.max(0, (m.clientHeight - this.pres.h * this.scale) / 2) + 'px';
+  },
+  markSel() { $$('#pStage .el').forEach(e => { e.classList.toggle('sel', e.dataset.id === this.selId); e.classList.toggle('editing', e.dataset.id === this.editingId); }); },
+  goto(i) { this.syncEditing(); this.cur = clamp(i, 0, this.pres.slides.length - 1); this.selId = null; this.renderThumbs(); this.renderStage(); },
+  /* ---------- editing ---------- */
+  elOf(id) { return $(`#pStage .el[data-id="${id}"]`); },
+  startEdit(id, x, y) {
+    const it = this.item(id); if (!it || it.type === 'image') return;
+    if (it.type !== 'text' && !this.elOf(id).querySelector('.ct')) return;
+    this.editingId = id; this.selId = id; this.markSel();
+    const ct = this.elOf(id).querySelector('.ct'); ct.contentEditable = 'true'; ct.focus();
+    const r = x !== undefined && document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
+    const s = getSelection(); s.removeAllRanges();
+    if (r && ct.contains(r.startContainer)) s.addRange(r); else { const rr = document.createRange(); rr.selectNodeContents(ct); rr.collapse(false); s.addRange(rr); }
+    this._beforeEdit = JSON.stringify(this.pres);
+  },
+  syncEditing() {
+    const id = this.editingId; if (!id || !this.pres) return;
+    const el = this.elOf(id), it = this.item(id); if (!el || !it) { this.editingId = null; return; }
+    const ct = el.querySelector('.ct'); if (!ct.innerText.trim() && !ct.querySelector('img')) ct.innerHTML = '';
+    if (it.html !== ct.innerHTML) { if (this._beforeEdit) { this.undo.push(this._beforeEdit); this.redo = []; } it.html = ct.innerHTML; setDirty(); this.thumbSoon(); }
+    this._beforeEdit = JSON.stringify(this.pres);
+  },
+  endEdit() {
+    if (!this.editingId) return; this.syncEditing();
+    const el = this.elOf(this.editingId); if (el) el.querySelector('.ct').contentEditable = 'false';
+    this.editingId = null; this._beforeEdit = null; this.markSel();
+  },
+  bind() {
+    const st = $('#pStage'); let op = null;
+    st.addEventListener('mousedown', e => {
+      const el = e.target.closest('.el');
+      if (!el) { this.endEdit(); this.selId = null; this.markSel(); return; }
+      const id = el.dataset.id;
+      if (id === this.editingId && !e.target.classList.contains('rs')) return; // typing inside
+      if (this.editingId && this.editingId !== id) this.endEdit();
+      e.preventDefault();
+      const it = this.item(id), wasSel = this.selId === id;
+      this.selId = id; this.markSel();
+      op = { id, it, sx: e.clientX, sy: e.clientY, x: it.x, y: it.y, w: it.w, h: it.h, resize: e.target.classList.contains('rs'), moved: false, wasSel, cx: e.clientX, cy: e.clientY, before: JSON.stringify(this.pres) };
+    });
+    this._mm = e => {
+      if (!op) return;
+      const dx = (e.clientX - op.sx) / this.scale, dy = (e.clientY - op.sy) / this.scale;
+      if (!op.moved && Math.abs(dx) + Math.abs(dy) < 3) return;
+      op.moved = true; const el = this.elOf(op.id); if (!el) return;
+      if (op.resize) {
+        let w = Math.max(20, op.w + dx), h = Math.max(16, op.h + dy);
+        if (op.it.type === 'image' && !e.shiftKey) h = w * op.h / op.w;
+        op.it.w = Math.round(w); op.it.h = Math.round(h); el.style.width = op.it.w + 'px'; el.style.height = op.it.h + 'px';
+      } else { op.it.x = Math.round(op.x + dx); op.it.y = Math.round(op.y + dy); el.style.left = op.it.x + 'px'; el.style.top = op.it.y + 'px'; }
+    };
+    this._mu = () => {
+      if (!op) return; const o = op; op = null;
+      if (o.moved) { this.undo.push(o.before); this.redo = []; setDirty(); this.thumbSoon(); }
+      else if (!o.resize && (o.wasSel || o.it.type === 'text') && o.it.type !== 'image') this.startEdit(o.id, o.cx, o.cy);
+    };
+    document.addEventListener('mousemove', this._mm); document.addEventListener('mouseup', this._mu);
+    st.addEventListener('input', () => { setDirty(); this.thumbSoon(); });
+    st.addEventListener('focusout', e => { if (e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest('.ribbon')) return; setTimeout(() => { if (this.editingId && !document.activeElement.closest('.ribbon') && !this.elOf(this.editingId)?.contains(document.activeElement)) this.endEdit(); }, 0); });
+    $('#pSide').addEventListener('click', e => { const t = e.target.closest('.p-thumb'); if (t) this.goto(+t.dataset.i); });
+    this._kd = e => {
+      if (App.mode !== 'ppt' || modalEl || $('.present')) return;
+      const a = document.activeElement, inText = a && (a.isContentEditable || /INPUT|SELECT|TEXTAREA/.test(a.tagName));
+      if (e.key === 'F5') { e.preventDefault(); return this.present(e.shiftKey ? this.cur : 0); }
+      if (e.key === 'Escape' && this.editingId) { this.endEdit(); return; }
+      if (inText) return;
+      const ctrl = e.ctrlKey || e.metaKey;
+      if (ctrl && e.key.toLowerCase() === 'z') { e.preventDefault(); return this.cmd('undo'); }
+      if (ctrl && e.key.toLowerCase() === 'y') { e.preventDefault(); return this.cmd('redo'); }
+      if (ctrl && e.key.toLowerCase() === 'd' && this.selId) { e.preventDefault(); return this.cmd('dupEl'); }
+      if (ctrl && e.key.toLowerCase() === 'm') { e.preventDefault(); return this.cmd('newSlide', 'content'); }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && this.selId) { e.preventDefault(); return this.cmd('delEl'); }
+      if ((e.key === 'Delete') && !this.selId && document.activeElement.closest && document.activeElement.closest('#pSide')) return this.cmd('delSlide');
+      if (this.selId && /^Arrow/.test(e.key)) { e.preventDefault(); const it = this.item(this.selId), d = e.shiftKey ? 10 : 2; this.snap(); if (e.key === 'ArrowLeft') it.x -= d; if (e.key === 'ArrowRight') it.x += d; if (e.key === 'ArrowUp') it.y -= d; if (e.key === 'ArrowDown') it.y += d; const el = this.elOf(it.id); el.style.left = it.x + 'px'; el.style.top = it.y + 'px'; this.thumbSoon(); return; }
+      if (!this.selId && (e.key === 'PageDown' || e.key === 'ArrowDown')) { e.preventDefault(); return this.goto(this.cur + 1); }
+      if (!this.selId && (e.key === 'PageUp' || e.key === 'ArrowUp')) { e.preventDefault(); return this.goto(this.cur - 1); }
+      if (this.selId && e.key.length === 1 && !ctrl && !e.altKey) { const it = this.item(this.selId); if (it && it.type !== 'image') { this.startEdit(it.id); } }
+    };
+    document.addEventListener('keydown', this._kd);
+  },
+  addItem(it) { this.snap(); it.id = uid(); this.slide.items.push(it); this.selId = it.id; this.renderStage(); this.selId = it.id; this.markSel(); this.thumbSoon(); return it; },
+  textCmd(fn) { // apply a rich-text command to the selection, or to the whole selected object
+    const id = this.editingId || this.selId; const it = id && this.item(id);
+    if (!it || it.type === 'image') return toast('Select a text box or shape first');
+    if (this.editingId && restoreSel()) { fn(this.elOf(id).querySelector('.ct')); this.syncEditing(); return; }
+    this.snap();
+    const ct = this.elOf(id).querySelector('.ct'); ct.contentEditable = 'true'; ct.focus();
+    const r = document.createRange(); r.selectNodeContents(ct); const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    fn(ct);
+    it.html = ct.innerHTML; ct.contentEditable = 'false'; s.removeAllRanges(); this.thumbSoon(); setDirty();
+  },
+  cmd(c, v, el) {
+    const sel = this.selId && this.item(this.selId);
+    switch (c) {
+      case 'undo': case 'redo': {
+        this.syncEditing(); const from = c === 'undo' ? this.undo : this.redo, to = c === 'undo' ? this.redo : this.undo;
+        if (!from.length) return; to.push(JSON.stringify(this.pres)); this.pres = JSON.parse(from.pop()); this.cur = Math.min(this.cur, this.pres.slides.length - 1); this.selId = null; this.renderThumbs(); this.renderStage(); setDirty(); return;
+      }
+      case 'newSlide': if (!v) return; el && (el.value = ''); this.snap(); this.pres.slides.splice(this.cur + 1, 0, { bg: this.slide.bg || '#ffffff', items: LAYOUTS[v]().map(i => ({ ...i, id: uid() })) }); return this.goto(this.cur + 1);
+      case 'dup': { this.snap(); const cp = JSON.parse(JSON.stringify(this.slide)); cp.items.forEach(i => i.id = uid()); this.pres.slides.splice(this.cur + 1, 0, cp); return this.goto(this.cur + 1); }
+      case 'delSlide': if (this.pres.slides.length < 2) return toast('A presentation needs at least one slide'); this.snap(); this.pres.slides.splice(this.cur, 1); return this.goto(Math.min(this.cur, this.pres.slides.length - 1));
+      case 'up': case 'down': { const j = this.cur + (c === 'up' ? -1 : 1); if (j < 0 || j >= this.pres.slides.length) return; this.snap(); const s = this.pres.slides; [s[this.cur], s[j]] = [s[j], s[this.cur]]; return this.goto(j); }
+      case 'textbox': { const it = this.addItem({ type: 'text', x: 300, y: 220, w: 360, h: 60, fs: 24, html: '' }); return this.startEdit(it.id); }
+      case 'rect': case 'ellipse': return void this.addItem({ type: c, x: 360, y: 190, w: 240, h: 160, fill: '#4472c4', color: '#ffffff', fs: 20, align: 'center', html: '' });
+      case 'image': return pickImage((src, w, h) => { const k = Math.min(1, 600 / w, 400 / h); const W = Math.round(w * k), H = Math.round(h * k); this.addItem({ type: 'image', src, x: Math.round((960 - W) / 2), y: Math.round((this.pres.h - H) / 2), w: W, h: H }); });
+      case 'font': return this.textCmd(() => exec('fontName', v));
+      case 'size': return this.textCmd(ct => applyFontSize(ct, v, 'px'));
+      case 'bold': case 'italic': case 'underline': case 'strikeThrough': case 'removeFormat': return this.textCmd(() => exec(c));
+      case 'foreColor': case 'hiliteColor': return this.textCmd(() => exec(c, v));
+      case 'justifyLeft': case 'justifyCenter': case 'justifyRight': case 'justifyFull':
+        if (sel && sel.type !== 'image') { this.snap(); sel.align = { justifyLeft: 'left', justifyCenter: 'center', justifyRight: 'right', justifyFull: 'justify' }[c]; const ct = this.elOf(sel.id).querySelector('.ct'); ct.style.textAlign = sel.align; ct.querySelectorAll('[style*="text-align"]').forEach(x => x.style.textAlign = ''); this.syncEditing(); sel.html = ct.innerHTML; this.thumbSoon(); } return;
+      case 'fill': if (!sel) return toast('Select a shape or text box first'); this.snap(); sel.fill = v; this.elOf(sel.id).style.background = v; return this.thumbSoon();
+      case 'nofill': if (!sel) return; this.snap(); delete sel.fill; this.elOf(sel.id).style.background = ''; return this.thumbSoon();
+      case 'bg': this.snap(); this.slide.bg = v; $('#pStage').style.background = v; return this.thumbSoon();
+      case 'front': case 'back': { if (!sel) return; this.snap(); const a = this.slide.items, i = a.indexOf(sel); a.splice(i, 1); c === 'front' ? a.push(sel) : a.unshift(sel); const id = sel.id; this.renderStage(); this.selId = id; this.markSel(); return this.thumbSoon(); }
+      case 'delEl': if (!sel) return; this.snap(); this.slide.items = this.slide.items.filter(i => i !== sel); this.selId = null; this.renderStage(); return this.thumbSoon();
+      case 'dupEl': if (!sel) return; { const cp = JSON.parse(JSON.stringify(sel)); cp.x += 20; cp.y += 20; return void this.addItem(cp); }
+      case 'present': return this.present(this.cur);
+      case 'print': return printDoc();
+    }
+  },
+  present(start) {
+    this.endEdit();
+    const ov = document.createElement('div'); ov.className = 'present'; document.body.appendChild(ov);
+    let i = start;
+    const show = () => {
+      ov.innerHTML = ''; const sl = this.staticSlide(this.pres.slides[i]);
+      const k = Math.min(innerWidth / 960, innerHeight / this.pres.h);
+      sl.style.transform = `scale(${k})`; sl.style.left = (innerWidth - 960 * k) / 2 + 'px'; sl.style.top = (innerHeight - this.pres.h * k) / 2 + 'px';
+      ov.appendChild(sl); ov.insertAdjacentHTML('beforeend', `<div class="count">${i + 1} / ${this.pres.slides.length}</div>`);
+    };
+    const close = () => { document.removeEventListener('keydown', kd, true); window.removeEventListener('resize', show); ov.remove(); if (document.fullscreenElement) document.exitFullscreen().catch(() => { }); };
+    const step = d => { const j = i + d; if (j >= this.pres.slides.length) return close(); if (j >= 0) { i = j; show(); } };
+    const kd = e => {
+      e.preventDefault(); e.stopPropagation();
+      if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter', 'n'].includes(e.key)) step(1);
+      else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace', 'p'].includes(e.key)) step(-1);
+      else if (e.key === 'Home') { i = 0; show(); } else if (e.key === 'End') { i = this.pres.slides.length - 1; show(); }
+      else if (e.key === 'Escape') close();
+    };
+    ov.addEventListener('click', () => step(1)); ov.addEventListener('contextmenu', e => { e.preventDefault(); step(-1); });
+    document.addEventListener('keydown', kd, true); window.addEventListener('resize', show);
+    document.addEventListener('fullscreenchange', function fc() { if (!document.fullscreenElement) { document.removeEventListener('fullscreenchange', fc); if (ov.isConnected) close(); } });
+    show(); if (ov.requestFullscreen) ov.requestFullscreen().catch(() => { });
+  },
+  async export() { this.syncEditing(); return buildPptx(this.pres); },
+  printInto(pr) {
+    const k = 680 / 960;
+    this.pres.slides.forEach(s => { const w = document.createElement('div'); w.className = 'pslide'; w.style.cssText = `width:${960 * k}px;height:${this.pres.h * k}px;overflow:hidden;border:1px solid #ccc;position:relative`; const sl = this.staticSlide(s); sl.style.transform = `scale(${k})`; sl.style.transformOrigin = '0 0'; w.appendChild(sl); pr.appendChild(w); });
+  },
+};
+
+/* ---------- PPTX import ---------- */
+async function importPptx(z) {
+  const pPath = 'ppt/presentation.xml', pres = xml(await z.text(pPath)); if (!pres) throw new Error('ppt/presentation.xml missing — not a PowerPoint file');
+  const prels = await readRels(z, relsPathFor(pPath), pPath);
+  const sz = first(pres, 'sldSz'), cx = +attr(sz, 'cx') || 12192000, cy = +attr(sz, 'cy') || 6858000;
+  const S = 960 / cx, H = Math.round(cy * S), PT = S * 12700; // px per point
+  // theme colours
+  const theme = {};
+  const thRel = relOfType(prels, 'theme'); const td = thRel ? xml(await z.text(thRel.path)) : null;
+  if (td) { const cs = first(td, 'clrScheme'); if (cs) for (const c of cs.children) { const v = first(c, 'srgbClr'), s = first(c, 'sysClr'); theme[c.localName] = '#' + (v ? attr(v, 'val') : s ? (attr(s, 'lastClr') || '000000') : '000000'); } }
+  Object.assign(theme, { tx1: theme.dk1, bg1: theme.lt1, tx2: theme.dk2, bg2: theme.lt2 });
+  const colorOf = holder => {
+    if (!holder) return null;
+    const sf = holder.localName === 'solidFill' ? holder : kid(holder, 'solidFill') || (kid(holder, 'gradFill') && first(kid(holder, 'gradFill'), 'gs'));
+    if (!sf) return null;
+    for (const c of sf.children) {
+      if (c.localName === 'srgbClr') return '#' + attr(c, 'val');
+      if (c.localName === 'schemeClr') return theme[attr(c, 'val')] || null;
+      if (c.localName === 'sysClr') return '#' + (attr(c, 'lastClr') || '000000');
+      if (c.localName === 'prstClr') return attr(c, 'val');
+    }
+    return null;
+  };
+  const bgOf = d => { const bg = first(d, 'bg'); if (!bg) return null; const pr = kid(bg, 'bgPr'); if (pr) return colorOf(pr); const ref = kid(bg, 'bgRef'); if (ref) { for (const c of ref.children) { if (c.localName === 'srgbClr') return '#' + attr(c, 'val'); if (c.localName === 'schemeClr') return theme[attr(c, 'val')]; } } return null; };
+  const xfrmOf = spPr => { const x = kid(spPr, 'xfrm'); if (!x) return null; const o = kid(x, 'off'), e = kid(x, 'ext'), co = kid(x, 'chOff'), ce = kid(x, 'chExt'); if (!o || !e) return null; return { x: +attr(o, 'x'), y: +attr(o, 'y'), w: +attr(e, 'cx'), h: +attr(e, 'cy'), chx: co ? +attr(co, 'x') : 0, chy: co ? +attr(co, 'y') : 0, chw: ce ? +attr(ce, 'cx') : 0, chh: ce ? +attr(ce, 'cy') : 0 }; };
+  const normType = t => ({ ctrTitle: 'title', title: 'title', subTitle: 'body', body: 'body', obj: 'body' })[t] || t;
+  const findPh = (d, type, idx) => {
+    if (!d) return null; let byType = null;
+    for (const sp of all(d, 'sp')) {
+      const ph = first(kid(sp, 'nvSpPr'), 'ph'); if (!ph) continue;
+      if (idx !== null && attr(ph, 'idx') === idx) return sp;
+      if (!byType && normType(attr(ph, 'type') || 'body') === normType(type)) byType = sp;
+    }
+    return byType;
+  };
+  const DEF_FS = { title: 40, ctrTitle: 48, subTitle: 24, body: 22, obj: 22 };
+  const slides = [];
+  for (const sid of all(pres, 'sldId')) {
+    const rel = prels[attr(sid, 'r:id')]; if (!rel) continue;
+    const sPath = rel.path, doc = xml(await z.text(sPath)); if (!doc) continue;
+    const rels = await readRels(z, relsPathFor(sPath), sPath);
+    const lRel = relOfType(rels, 'slideLayout'), ldoc = lRel ? xml(await z.text(lRel.path)) : null;
+    const lrels = lRel ? await readRels(z, relsPathFor(lRel.path), lRel.path) : {};
+    const mRel = relOfType(lrels, 'slideMaster'), mdoc = mRel ? xml(await z.text(mRel.path)) : null;
+    const slide = { bg: bgOf(doc) || bgOf(ldoc) || bgOf(mdoc) || theme.lt1 || '#ffffff', items: [] };
+    const txt = (txBody, defFs, defAlign) => {
+      let fsMax = 0; const ps = kids(txBody, 'p');
+      const html = ps.map(p => {
+        const pPr = kid(p, 'pPr'), al = { ctr: 'center', r: 'right', just: 'justify' }[attr(pPr, 'algn')];
+        let inner = '';
+        for (const r of p.children) {
+          if (r.localName === 'r' || r.localName === 'fld') {
+            const rp = kid(r, 'rPr'), t = (kid(r, 't') || {}).textContent || ''; if (!t) continue;
+            const css = [];
+            const s = attr(rp, 'sz'); if (s) { const px = Math.round(+s / 100 * PT * 10) / 10; css.push(`font-size:${px}px`); fsMax = Math.max(fsMax, px); }
+            if (attr(rp, 'b') === '1') css.push('font-weight:bold'); if (attr(rp, 'i') === '1') css.push('font-style:italic');
+            const u = attr(rp, 'u'), st = attr(rp, 'strike'); const dec = (u && u !== 'none' ? 'underline ' : '') + (st && st !== 'noStrike' ? 'line-through' : ''); if (dec.trim()) css.push('text-decoration:' + dec.trim());
+            const col = colorOf(rp); if (col) css.push('color:' + col);
+            const lat = attr(kid(rp, 'latin'), 'typeface'); if (lat && !lat.startsWith('+')) css.push(`font-family:'${lat.replace(/'/g, '')}'`);
+            inner += css.length ? `<span style="${css.join(';')}">${escH(t)}</span>` : escH(t);
+          } else if (r.localName === 'br') inner += '<br>';
+        }
+        return `<div${al && al !== defAlign ? ` style="text-align:${al}"` : ''}>${inner || '<br>'}</div>`;
+      }).join('');
+      return { html, fsMax, empty: !ps.some(p => all(p, 't').some(t => t.textContent.trim())) };
+    };
+    const walk = async (tree, T) => {
+      for (const n of tree.children) {
+        const ln = n.localName;
+        if (ln === 'sp') {
+          const ph = first(kid(n, 'nvSpPr'), 'ph'), type = ph ? attr(ph, 'type') || 'body' : null, idx = ph ? attr(ph, 'idx') : null;
+          const spPr = kid(n, 'spPr');
+          let xf = xfrmOf(spPr), lsp = null, msp = null;
+          if (ph) { lsp = findPh(ldoc, type, idx); msp = findPh(mdoc, type, null); }
+          if (!xf && lsp) xf = xfrmOf(kid(lsp, 'spPr')); if (!xf && msp) xf = xfrmOf(kid(msp, 'spPr'));
+          let box = xf ? T(xf) : (type === 'title' || type === 'ctrTitle') ? { x: 48, y: 28, w: 864, h: 90 } : { x: 48, y: 130, w: 864, h: H - 170 };
+          const geom = attr(kid(spPr, 'prstGeom'), 'prst') || 'rect';
+          const fill = kid(spPr, 'noFill') ? null : colorOf(spPr);
+          const tb = kid(n, 'txBody');
+          const bodyPr = kid(tb, 'bodyPr'), anchor = attr(bodyPr, 'anchor') || (lsp && attr(first(lsp, 'bodyPr'), 'anchor'));
+          // inherit default size from the placeholder's list style on layout / master
+          let defFs = DEF_FS[type] || 18;
+          for (const src of [tb, lsp && kid(lsp, 'txBody'), msp && kid(msp, 'txBody')]) { const d = src && first(first(src, 'lstStyle'), 'defRPr'); if (d && attr(d, 'sz')) { defFs = Math.round(+attr(d, 'sz') / 100 * PT); break; } }
+          if (type && !(tb && first(first(tb, 'lstStyle'), 'defRPr')) && mdoc) { const txs = first(mdoc, type === 'title' || type === 'ctrTitle' ? 'titleStyle' : 'bodyStyle'); const d = txs && first(txs, 'defRPr'); if (d && attr(d, 'sz') && !(lsp && first(first(kid(lsp, 'txBody'), 'lstStyle'), 'defRPr'))) defFs = Math.round(+attr(d, 'sz') / 100 * PT * (type === 'ctrTitle' ? 1.2 : 1)); }
+          const defAlign = type === 'ctrTitle' || type === 'subTitle' ? 'center' : null;
+          const t = tb ? txt(tb, defFs, defAlign) : { html: '', empty: true };
+          if (ph && t.empty && !fill) continue; // empty placeholder
+          if (!tb && !fill && !kid(spPr, 'ln')) continue;
+          const lineCol = kid(spPr, 'ln') && !kid(kid(spPr, 'ln'), 'noFill') ? colorOf(kid(spPr, 'ln')) : null;
+          const it = { id: uid(), type: fill || lineCol ? (geom === 'ellipse' ? 'ellipse' : 'rect') : 'text', ...box, fs: ph ? defFs : (t.fsMax || defFs), html: t.empty ? '' : t.html };
+          if (fill) it.fill = fill; if (lineCol && it.type !== 'text') it.line = lineCol;
+          if (defAlign) it.align = defAlign;
+          if (anchor === 'ctr') it.valign = 'center'; else if (anchor === 'b') it.valign = 'bottom'; else if (it.type !== 'text') it.valign = 'center';
+          if (type === 'title' && !anchor) it.valign = 'center';
+          if (fill) { const fc = colorOf(first(n, 'fontRef')); if (fc) it.color = fc; }
+          slide.items.push(it);
+        } else if (ln === 'pic') {
+          const blip = first(n, 'blip'), src = blip ? await relImage(z, rels, attr(blip, 'r:embed')) : null;
+          const xf = xfrmOf(kid(n, 'spPr')); if (src && xf) slide.items.push({ id: uid(), type: 'image', src, ...T(xf) });
+        } else if (ln === 'grpSp') {
+          const g = xfrmOf(kid(n, 'grpSpPr'));
+          if (g && g.chw && g.chh) { const sx = g.w / g.chw, sy = g.h / g.chh; await walk(n, a => T({ x: g.x + (a.x - g.chx) * sx, y: g.y + (a.y - g.chy) * sy, w: a.w * sx, h: a.h * sy })); }
+          else await walk(n, T);
+        } else if (ln === 'graphicFrame') {
+          const tbl = first(n, 'tbl'), xf = xfrmOf(n) || (() => { const o = first(n, 'off'), e = first(n, 'ext'); return o && e ? { x: +attr(o, 'x'), y: +attr(o, 'y'), w: +attr(e, 'cx'), h: +attr(e, 'cy') } : null; })();
+          if (tbl && xf) { // keep table text as a simple text box
+            const lines = kids(tbl, 'tr').map(tr => kids(tr, 'tc').map(tc => all(tc, 't').map(t => t.textContent).join(' ')).join('   |   '));
+            slide.items.push({ id: uid(), type: 'text', ...T(xf), fs: 16, html: lines.map(l => `<div>${escH(l) || '<br>'}</div>`).join('') });
+          }
+        }
+      }
+    };
+    const T0 = a => ({ x: Math.round(a.x * S), y: Math.round(a.y * S), w: Math.max(4, Math.round(a.w * S)), h: Math.max(4, Math.round(a.h * S)) });
+    const tree = first(first(doc, 'cSld'), 'spTree'); if (tree) await walk(tree, T0);
+    slides.push(slide);
+  }
+  return { h: H, slides };
+}
+
+/* ---------- PPTX export ---------- */
+function buildPptx(pres) {
+  const EMU = 12700, cy = Math.round(pres.h * EMU);
+  const P = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
+  const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const xf = it => `<a:xfrm><a:off x="${Math.round(it.x * EMU)}" y="${Math.round(it.y * EMU)}"/><a:ext cx="${Math.max(1, Math.round(it.w * EMU))}" cy="${Math.max(1, Math.round(it.h * EMU))}"/></a:xfrm>`;
+  const grp = '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>';
+  const media = [];
+  const tmp = document.createElement('div');
+  const runXml = (r, defSz) => {
+    const sz = clamp(Math.round((r.size || defSz) * 100), 100, 400000);
+    let a = `<a:rPr lang="en-US" sz="${sz}"${r.b ? ' b="1"' : ''}${r.i ? ' i="1"' : ''}${r.u ? ' u="sng"' : ''}${r.s ? ' strike="sngStrike"' : ''} dirty="0">`;
+    const c = hex(r.color); if (c) a += `<a:solidFill><a:srgbClr val="${c}"/></a:solidFill>`;
+    const h = hex(r.hl); if (h) a += `<a:highlight><a:srgbClr val="${h}"/></a:highlight>`;
+    if (r.font) a += `<a:latin typeface="${escX(r.font)}"/>`;
+    return `<a:r>${a}</a:rPr><a:t>${escX(r.t)}</a:t></a:r>`;
+  };
+  const slides = pres.slides.map((s, si) => {
+    const rels = [`<Relationship Id="rId1" Type="${R}/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>`];
+    let id = 2, shapes = '';
+    for (const it of s.items) {
+      if (it.type === 'image') {
+        const d = imageForOffice(it.src); if (!d) continue;
+        const name = `image${media.length + 1}.${d.ext}`, rid = 'rId' + (rels.length + 1);
+        media.push({ name, bytes: d.bytes }); rels.push(`<Relationship Id="${rid}" Type="${R}/image" Target="../media/${name}"/>`);
+        shapes += `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="Picture ${id}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${xf(it)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`;
+        id++; continue;
+      }
+      tmp.innerHTML = it.html || '';
+      const base = { size: it.fs || 18 }; if (it.color) base.color = it.color; if (it.font) base.font = it.font;
+      const paras = flowParas(tmp, 1, base, it.align || null);
+      const pxml = (paras.length ? paras : [{ runs: [], align: it.align }]).map(p => {
+        const algn = { center: 'ctr', right: 'r', end: 'r', justify: 'just', left: 'l', start: 'l' }[p.align || it.align];
+        const runs = p.runs.filter(r => !r.img && r.t);
+        const end = clamp(Math.round(((runs[runs.length - 1] || base).size || base.size) * 100), 100, 400000);
+        return `<a:p>${algn ? `<a:pPr algn="${algn}"/>` : ''}${runs.map(r => runXml(r, base.size)).join('')}<a:endParaRPr lang="en-US" sz="${end}" dirty="0"/></a:p>`;
+      }).join('');
+      const geom = it.type === 'ellipse' ? 'ellipse' : 'rect';
+      const fill = it.fill && hex(it.fill) ? `<a:solidFill><a:srgbClr val="${hex(it.fill)}"/></a:solidFill>` : '<a:noFill/>';
+      const ln = it.line && hex(it.line) ? `<a:ln w="19050"><a:solidFill><a:srgbClr val="${hex(it.line)}"/></a:solidFill></a:ln>` : '';
+      const anchor = { center: 'ctr', bottom: 'b' }[it.valign] || 't';
+      shapes += `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${it.type === 'text' ? 'TextBox' : 'Shape'} ${id}"/><p:cNvSpPr${it.type === 'text' ? ' txBox="1"' : ''}/><p:nvPr/></p:nvSpPr><p:spPr>${xf(it)}<a:prstGeom prst="${geom}"><a:avLst/></a:prstGeom>${fill}${ln}</p:spPr><p:txBody><a:bodyPr wrap="square" lIns="76200" tIns="38100" rIns="76200" bIns="38100" rtlCol="0" anchor="${anchor}"><a:normAutofit/></a:bodyPr><a:lstStyle/>${pxml}</p:txBody></p:sp>`;
+      id++;
+    }
+    const bg = hex(s.bg) || 'FFFFFF';
+    return { xml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sld ${P}><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="${bg}"/></a:solidFill><a:effectLst/></p:bgPr></p:bg><p:spTree>${grp}${shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`, rels: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join('')}</Relationships>` };
+  });
+  const n = slides.length;
+  const presentation = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:presentation ${P} saveSubsetFonts="1"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst>${slides.map((_, i) => `<p:sldId id="${256 + i}" r:id="rId${i + 3}"/>`).join('')}</p:sldIdLst><p:sldSz cx="12192000" cy="${cy}"/><p:notesSz cx="6858000" cy="9144000"/><p:defaultTextStyle><a:defPPr><a:defRPr lang="en-US"/></a:defPPr></p:defaultTextStyle></p:presentation>`;
+  const presRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/slideMaster" Target="slideMasters/slideMaster1.xml"/><Relationship Id="rId2" Type="${R}/theme" Target="theme/theme1.xml"/>${slides.map((_, i) => `<Relationship Id="rId${i + 3}" Type="${R}/slide" Target="slides/slide${i + 1}.xml"/>`).join('')}</Relationships>`;
+  const lvl = (sz) => `<a:lvl1pPr marL="0" algn="l" defTabSz="914400" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1"><a:defRPr sz="${sz}" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:defRPr></a:lvl1pPr>`;
+  const master = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldMaster ${P}><p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg><p:spTree>${grp}</p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle>${lvl(4400)}</p:titleStyle><p:bodyStyle>${lvl(2800)}</p:bodyStyle><p:otherStyle><a:defPPr><a:defRPr lang="en-US"/></a:defPPr>${lvl(1800)}</p:otherStyle></p:txStyles></p:sldMaster>`;
+  const layout = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldLayout ${P} preserve="1" type="blank"><p:cSld name="Blank"><p:spTree>${grp}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`;
+  const clr = (n, v) => `<a:${n}><a:srgbClr val="${v}"/></a:${n}>`;
+  const fillStyles = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'.repeat(3);
+  const theme = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Office Theme"><a:themeElements><a:clrScheme name="Office"><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1>${clr('dk2', '44546A')}${clr('lt2', 'E7E6E6')}${clr('accent1', '4472C4')}${clr('accent2', 'ED7D31')}${clr('accent3', 'A5A5A5')}${clr('accent4', 'FFC000')}${clr('accent5', '5B9BD5')}${clr('accent6', '70AD47')}${clr('hlink', '0563C1')}${clr('folHlink', '954F72')}</a:clrScheme><a:fontScheme name="Office"><a:majorFont><a:latin typeface="Calibri Light"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont><a:minorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme><a:fmtScheme name="Office"><a:fillStyleLst>${fillStyles}</a:fillStyleLst><a:lnStyleLst>${'<a:ln w="6350"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln>'.repeat(3)}</a:lnStyleLst><a:effectStyleLst>${'<a:effectStyle><a:effectLst/></a:effectStyle>'.repeat(3)}</a:effectStyleLst><a:bgFillStyleLst>${fillStyles}</a:bgFillStyleLst></a:fmtScheme></a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>`;
+  const exts = [...new Set(media.map(m => m.name.split('.').pop()))];
+  const ct = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${exts.map(e => `<Default Extension="${e}" ContentType="image/${e}"/>`).join('')}<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>${slides.map((_, i) => `<Override PartName="/ppt/slides/slide${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>`).join('')}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`;
+  const rel1 = (t, target) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${t.map((x, i) => `<Relationship Id="rId${i + 1}" Type="${R}/${x}" Target="${target[i]}"/>`).join('')}</Relationships>`;
+  return zip([
+    { name: '[Content_Types].xml', data: ct },
+    { name: '_rels/.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="ppt/presentation.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>` },
+    { name: 'docProps/core.xml', data: coreXml() },
+    { name: 'ppt/presentation.xml', data: presentation },
+    { name: 'ppt/_rels/presentation.xml.rels', data: presRels },
+    { name: 'ppt/slideMasters/slideMaster1.xml', data: master },
+    { name: 'ppt/slideMasters/_rels/slideMaster1.xml.rels', data: rel1(['slideLayout', 'theme'], ['../slideLayouts/slideLayout1.xml', '../theme/theme1.xml']) },
+    { name: 'ppt/slideLayouts/slideLayout1.xml', data: layout },
+    { name: 'ppt/slideLayouts/_rels/slideLayout1.xml.rels', data: rel1(['slideMaster'], ['../slideMasters/slideMaster1.xml']) },
+    { name: 'ppt/theme/theme1.xml', data: theme },
+    ...slides.flatMap((s, i) => [{ name: `ppt/slides/slide${i + 1}.xml`, data: s.xml }, { name: `ppt/slides/_rels/slide${i + 1}.xml.rels`, data: s.rels }]),
+    ...media.map(m => ({ name: 'ppt/media/' + m.name, data: m.bytes })),
+  ]);
+}
+
+/* =====================================================================
+   Wiring
+   ===================================================================== */
+$$('[data-new]').forEach(b => b.onclick = () => newDoc(b.dataset.new));
+$('#openBtn').onclick = openPicker; $('#openBtn2').onclick = openPicker;
+$('#fileIn').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f, null); };
+$('#homeBtn').onclick = goHome;
+$('#saveBtn').onclick = () => save(false);
+$('#saveAsBtn').onclick = saveAsDialog;
+$('#fname').addEventListener('change', () => { document.title = $('#fname').value + ' - ' + NAMES[App.mode] + ' (Office Lite)'; App.handle = null; });
+document.addEventListener('keydown', e => {
+  if (!App.mode) return;
+  const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && k === 's') { e.preventDefault(); e.shiftKey ? saveAsDialog() : save(false); }
+  if ((e.ctrlKey || e.metaKey) && k === 'o') { e.preventDefault(); openPicker(); }
+  if ((e.ctrlKey || e.metaKey) && k === 'p' && App.mode !== 'word') { e.preventDefault(); printDoc(); }
+});
+window.addEventListener('beforeunload', e => { if (App.dirty) { e.preventDefault(); e.returnValue = ''; } });
+// drag & drop
+let dragDepth = 0;
+window.addEventListener('dragenter', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { dragDepth++; document.body.classList.add('dragging'); } });
+window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
+window.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+window.addEventListener('drop', e => {
+  dragDepth = 0; document.body.classList.remove('dragging');
+  const f = e.dataTransfer && e.dataTransfer.files[0]; if (!f) return;
+  if (App.mode === 'ppt' && f.type.startsWith('image/')) { e.preventDefault(); readAsDataURL(f).then(async src => { const im = await loadImg(src); const k = Math.min(1, 600 / im.naturalWidth, 400 / im.naturalHeight); Mods.ppt.addItem({ type: 'image', src, x: 100, y: 80, w: Math.round(im.naturalWidth * k), h: Math.round(im.naturalHeight * k) }); }); return; }
+  if (f.type.startsWith('image/') && App.mode === 'word') return; // let the editor handle it
+  e.preventDefault(); openFile(f, null);
+});
+// expose for automated tests
+window.OfficeLite = { unzip, zip, importDocx, buildDocx, importXlsx, buildXlsx, importPptx, buildPptx, evalFormula, Mods, App, openFile, newDoc, parseCSV };
+</script>
+</body>
+</html>

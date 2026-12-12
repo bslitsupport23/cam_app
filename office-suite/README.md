@@ -1,0 +1,27 @@
+# Office Lite
+
+A small offline office suite in one file. It has Word, Excel and PowerPoint, and it opens and saves real `.docx`, `.xlsx` and `.pptx` files. You don't install anything, it needs no internet, and it uses no outside libraries.
+
+## Start
+
+Double-click **`Open Office Lite.bat`**. It opens in its own Edge window. You can also double-click `OfficeLite.html` to open it in any modern browser.
+
+## What it can do
+
+| App | Open | Save | Basic operations |
+|---|---|---|---|
+| **Word** | .docx, .txt | .docx, .txt, .html, PDF (print) | Bold, italic, underline, strikethrough, font, size, colour, highlight, Heading 1–3, alignment, bullets, numbering, indent, tables, pictures, links, find & replace, word count, zoom, print |
+| **Excel** | .xlsx, .xlsm, .csv | .xlsx, .csv, PDF (print) | Formulas (`SUM AVERAGE MIN MAX COUNT COUNTA IF IFERROR AND OR ROUND SUMIF COUNTIF AVERAGEIF VLOOKUP HLOOKUP CONCAT LEN LEFT RIGHT MID UPPER LOWER TRIM TODAY NOW MOD ABS SQRT POWER MEDIAN PRODUCT`…), cross-sheet references (`Sheet2!A1`), bold/italic/underline, colours, fill, alignment, number formats (₹ currency, %, date), AutoSum, insert/delete rows and columns (formulas adjust), sort, copy/cut/paste (formulas shift), Ctrl+D fill down, multiple sheets (double-click a tab to rename, right-click to delete), column resize (double-click the header edge to auto-fit), find & replace, status-bar Sum/Average/Count |
+| **PowerPoint** | .pptx | .pptx, PDF (print) | New slide (4 layouts), duplicate/delete/reorder slides, text boxes, rectangles, ellipses, pictures, drag to move, corner handle to resize, text formatting, shape fill, slide background, bring to front / send to back, slideshow (F5, arrow keys, Esc) |
+
+Shortcuts: **Ctrl+S** save, **Ctrl+Shift+S** save as, **Ctrl+O** open, **Ctrl+Z / Ctrl+Y** undo/redo, **Ctrl+P** print. You can also drag and drop a file onto the window to open it.
+
+## Limits
+
+* It's a "basic operations" editor. Complex layouts (text wrapping around pictures, headers and footers, charts, SmartArt, animations, pivot tables, macros) are not shown, and they are dropped if you re-save the file.
+* The old binary formats (`.doc`, `.xls`, `.ppt`) are not supported. Save them as `.docx`/`.xlsx`/`.pptx` in Office first.
+* In Edge/Chrome, **Save** writes straight back to the file you opened. In other browsers it downloads a copy.
+
+## Tested
+
+Files saved by Office Lite were opened in Microsoft Word, Excel and PowerPoint (2013) without any repair prompt. Files created in Office were opened in Office Lite with their headings, lists, tables, formulas, formats, slide positions and shape colours intact.
