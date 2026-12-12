@@ -27,7 +27,7 @@ VERSION = 1
 MAX_FRAME = 2 * 1024 * 1024          # file chunks are 256 KiB, so this is plenty
 MAX_HANDSHAKE_FRAME = 4096           # hello / proof before the peer is authenticated
 MAX_NAME = 64
-CAPS = ["chat", "group", "file"]     # Phase 2 adds "call"
+CAPS = ["chat", "group", "file", "call"]
 
 # message types
 HELLO = "hello"
@@ -44,6 +44,13 @@ PONG = "pong"
 PROFILE = "profile"      # after the handshake, encrypted: {login} (Windows login id)
 # reserved for Phase 2 (see docs/PHASE2_MEETINGS.md)
 CALL_PREFIX = "call."
+CALL_INVITE = "call.invite"   # meeting host -> members: {mid, gid?, title}
+CALL_JOIN = "call.join"       # participant -> host
+CALL_LEAVE = "call.leave"     # participant -> host
+CALL_STATE = "call.state"     # participant -> host: {mic, cam, screen}
+CALL_ROSTER = "call.roster"   # host -> participants: who is in, who is muted / sharing
+CALL_MEDIA = "call.media"     # audio / camera / screen frame, relayed by the host
+CALL_END = "call.end"         # host -> participants
 
 KNOWN = {HELLO, PROOF, MSG, ACK, GROUP, FILE_OFFER, FILE_REQ, FILE_CHUNK, FILE_CANCEL, PING, PONG, PROFILE}
 

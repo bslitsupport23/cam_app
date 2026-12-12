@@ -295,6 +295,11 @@ class MainWindow(QMainWindow):
         tl.addWidget(self.subtitle)
         head.addLayout(tl)
         head.addStretch()
+        self.meet_btn = QPushButton("📹 Meeting")
+        self.meet_btn.setToolTip("Start a video meeting with screen sharing in this chat")
+        self.meet_btn.clicked.connect(self.start_meeting)
+        head.addWidget(self.meet_btn)
+        self.meeting_win = None
         self.info_btn = QPushButton("")
         self.info_btn.clicked.connect(self._info)
         head.addWidget(self.info_btn)
@@ -393,6 +398,7 @@ class MainWindow(QMainWindow):
         self.title.setVisible(on)
         self.subtitle.setVisible(on)
         self.info_btn.setVisible(on)
+        self.meet_btn.setVisible(on)
         self.empty.setVisible(not on)
 
     def open_conv(self, conv: str):
@@ -427,6 +433,7 @@ class MainWindow(QMainWindow):
             self.input.setEnabled(not left)
             self.send_btn.setEnabled(not left)
             self.attach.setEnabled(not left)
+            self.meet_btn.setEnabled(not left)
             if left:
                 self.input.setPlaceholderText("You are no longer a member of this group.")
         else:
@@ -437,7 +444,7 @@ class MainWindow(QMainWindow):
             login = f" · {c['login']}" if c.get("login") else ""
             self.subtitle.setText(f"{conv}{login} · {state} · key {ver}")
             self.info_btn.setText("Verify key")
-            for w in (self.input, self.send_btn, self.attach):
+            for w in (self.input, self.send_btn, self.attach, self.meet_btn):
                 w.setEnabled(True)
             self.input.setPlaceholderText("Type a message (Enter to send, Shift+Enter for a new line)")
 
@@ -547,6 +554,8 @@ class MainWindow(QMainWindow):
                     f"{_human(int(data['done']))} / {_human(int(data['size']))}", 3000)
         elif kind == "key_changed":
             self._key_changed(data["mobile"])
+        elif kind == "meeting":
+            self._on_meeting(data.get("event"), data.get("meeting") or {})
         elif kind == "status":
             self.statusBar().showMessage(data.get("text", ""), 8000)
         else:   # peer, conv, group
@@ -604,6 +613,58 @@ class MainWindow(QMainWindow):
         warned.discard(mobile)
         self.refresh_lists()
 
+    # ------------------------------------------------------------------ meetings
+    def start_meeting(self):
+        if not self.current:
+            return
+        if self.meeting_win is not None:
+            self.meeting_win.raise_()
+            self.meeting_win.activateWindow()
+            return
+        try:
+            info = self.node.meetings.start(self.current)
+        except ValueError as e:
+            QMessageBox.warning(self, APP_NAME, str(e))
+            return
+        self._open_meeting(info)
+
+    def _open_meeting(self, info: dict, devices: bool = True):
+        from .meeting import MeetingWindow
+        self.meeting_win = MeetingWindow(self, info, devices=devices)
+        self.meeting_win.show()
+
+    def meeting_closed(self, win):
+        if self.meeting_win is win:
+            self.meeting_win = None
+
+    def _on_meeting(self, event: str, info: dict):
+        if event == "invite":
+            if self.meeting_win is not None:
+                self.statusBar().showMessage(f"{self.node.peer_name(info['host'])} started a meeting "
+                                             f"({info['title']}) - you are already in one.", 10000)
+                return
+            QApplication.alert(self)
+            box = QMessageBox(self)
+            box.setWindowTitle("Meeting")
+            box.setTextFormat(Qt.TextFormat.PlainText)       # names come from the network
+            box.setText(f"{self.node.peer_name(info['host'])} started a meeting:\n{info['title']}\n\nJoin now?")
+            join = box.addButton("📹 Join", QMessageBox.ButtonRole.AcceptRole)
+            box.addButton("Not now", QMessageBox.ButtonRole.RejectRole)
+            box.exec()
+            if box.clickedButton() is join:
+                try:
+                    self._open_meeting(self.node.meetings.join(info["mid"]))
+                except ValueError as e:
+                    QMessageBox.warning(self, APP_NAME, str(e))
+            else:
+                self.node.meetings.decline(info["mid"])
+        elif event == "roster" and self.meeting_win is not None:
+            self.meeting_win.update_roster(info)
+        elif event == "ended" and self.meeting_win is not None:
+            if not info.get("is_host"):
+                self.statusBar().showMessage("The meeting has ended.", 8000)
+            self.meeting_win.meeting_ended()
+
     # ------------------------------------------------------------------ idle lock
     IDLE_LOCK_MS = 10 * 60 * 1000
 
@@ -614,6 +675,9 @@ class MainWindow(QMainWindow):
 
     def _check_idle(self):
         if getattr(self, "_locked", False):
+            return
+        if self.meeting_win is not None:            # watching / listening to a meeting is not idle
+            self._last_input = time.monotonic()
             return
         if (time.monotonic() - getattr(self, "_last_input", time.monotonic())) * 1000 >= self.IDLE_LOCK_MS:
             self.lock()
@@ -639,4 +703,6 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, e):
         self.node.on_event = None
+        if self.meeting_win is not None:
+            self.meeting_win.close()
         super().closeEvent(e)

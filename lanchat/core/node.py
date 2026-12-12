@@ -56,6 +56,7 @@ MAX_HANDSHAKES = 64             # concurrent unauthenticated connections, total
 MAX_HANDSHAKES_PER_IP = 6
 MAX_CONNECTS = 16               # concurrent outgoing connection attempts
 MAX_QUEUE = 4096                # frames waiting in one connection's send queue
+MAX_MEDIA_QUEUE = 32            # live audio/video frames are dropped beyond this backlog (memory cap)
 MAX_WINDOWS = 4                 # file windows served at once per connection
 MAX_PEERS = 2000
 NEW_IDS_PER_IP = 3              # new (unpinned) numbers per source address per hour
@@ -123,6 +124,8 @@ class Connection:
     def send(self, msg: dict) -> bool:
         if not self.alive:
             return False
+        if msg.get("t") == P.CALL_MEDIA and self._q.qsize() >= MAX_MEDIA_QUEUE:
+            return False                       # live media: drop a frame, never the link
         if self._q.qsize() >= MAX_QUEUE:
             self.close()                       # peer does not read: drop it, never grow forever
             return False
@@ -216,6 +219,9 @@ class Node:
         self._running = False
         self._server: socket.socket | None = None
         self._udp: socket.socket | None = None
+        self.close_hooks: list = []        # called with a Connection when a registered peer link closes
+        from .meeting import MeetingManager   # Phase 2: meetings ride on the same encrypted links
+        self.meetings = MeetingManager(self)
 
     # ------------------------------------------------------------------ life cycle
     def start(self):
@@ -648,6 +654,11 @@ class Node:
             else:
                 return
         self._emit("peer", mobile=conn.mobile)
+        for hook in list(self.close_hooks):
+            try:
+                hook(conn)
+            except Exception:      # noqa: BLE001 - a hook must never break the node
+                pass
 
     def _on_connected(self, conn: Connection):
         self._emit("peer", mobile=conn.mobile)

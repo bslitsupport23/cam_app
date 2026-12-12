@@ -23,14 +23,14 @@ def main() -> int:
         "--name", "LanChat",
         "--paths", str(ROOT),
         "--collect-submodules", "lanchat",
-        "--hidden-import", "qrcode",
+        "--hidden-import", "qrcode", "--hidden-import", "PySide6.QtMultimedia",
         "--distpath", str(ROOT / "dist-lanchat"),
         "--workpath", str(ROOT / "build-lanchat"),
         "--specpath", str(ROOT / "build-lanchat"),
         # never needed: keep size and attack surface down
         "--exclude-module", "tkinter", "--exclude-module", "matplotlib",
         "--exclude-module", "numpy", "--exclude-module", "cv2",
-        "--exclude-module", "PySide6.QtWebEngineCore", "--exclude-module", "PySide6.QtMultimedia",
+        "--exclude-module", "PySide6.QtWebEngineCore",   # QtMultimedia is needed for meetings
         "--exclude-module", "lanchat.tests",
         str(HERE / "main.py"),
     ]

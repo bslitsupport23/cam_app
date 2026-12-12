@@ -283,7 +283,30 @@ Key-value prefixes used by node.py:
 | Function | Line | Does |
 |---|---|---|
 | `SetupDialog` | 64 | page 1 name + number, page 2 QR + OTP, page 3 recovery key |
-| `LoginDialog` | 196 | number + OTP; `_tick` shows the lockout; `_forgot` runs the recovery-key relink |
+| `LoginDialog` | 198 | daily login: shows the Windows name and the masked number, asks **only the OTP**; `_tick` shows the lockout; `_forgot` runs the recovery-key relink |
+
+### `core/meeting.py` (video meetings: host relays, SFU-style)
+| Function | Line | Does |
+|---|---|---|
+| `KINDS` | 40 | media kinds `a` (PCM audio), `v` (camera JPEG), `s` (screen JPEG) with max frame size |
+| `Meeting` | 48 | one meeting: id, chat, host, participants {mic, cam, screen} |
+| `MeetingManager.start` / `join` / `leave` / `decline` | 114 / 152 / 170 / 166 | user actions (one meeting at a time) |
+| `set_state` / `send_media` | 183 / 197 | my mic/cam/screen flags; send a frame (to the host, or to everyone if I am the host) |
+| `_on_call` | 230 | **security**: host accepts join/leave/state/media only from participants; a participant accepts roster/media/end only from the host's link |
+| `_on_invite` / `_on_join` | 285 / 304 | invite only from a group member; join re-checked against current membership, max 32 |
+| `_relay` | 324 | host forwards a frame with `src` = the authenticated sender (cannot be spoofed) |
+| `_on_link_closed` | 214 | participant link lost → removed from roster; host link lost → meeting ended |
+
+The meeting rides on the Phase 1 links: `Node.handlers["call."]`, `Node.close_hooks`, and `Connection.send` drops media (never the link) above `MAX_MEDIA_QUEUE`.
+
+### `ui/meeting.py`
+| Part | Does |
+|---|---|
+| `MeetingWindow` | grid of `Tile`s, big screen-share view, buttons Mute / Video / Share screen / Invite again / Leave-End |
+| `_start_audio` / `_read_mic` / `_play` | `QAudioSource` 16 kHz → 40 ms frames, sent only when speaking (`VAD_LEVEL`); per-sender jitter buffer, mixed into one `QAudioSink` |
+| `_start_camera` / `_on_cam_frame` | `QCamera` → `QVideoSink` → 320×240 JPEG at ≤10 fps |
+| `_grab_screen` | `QScreen.grabWindow` every 500 ms → JPEG (quality lowered to fit the frame limit) |
+| `MainWindow.start_meeting` / `_on_meeting` | 📹 button, Join popup (plain text), roster/ended events |
 
 ### `ui/groups.py`
 | Function | Line | Does |
@@ -315,6 +338,7 @@ Key-value prefixes used by node.py:
 | `test_account.py` | setup, login, reuse, lockout, recovery |
 | `test_node.py` | live nodes on 127.0.0.1: chat, offline queue, groups, file + resume, changed key, public IP |
 | `test_security.py` | one regression test per finding in `SECURITY_REVIEW.md`, plus the self-review fixes |
+| `test_meeting.py` | group meeting via host relay (B and C not linked), sender stamping, non-member refused, host offline, bad frames dropped |
 | `test_policy.py` | allowed file types, renamed program blocked (send and receive), login id checks and exchange |
 | `test_sysuser.py` | name from Windows: order of sources, same-user check, cleaning, never empty, no AD calls |
 | `test_ui.py` | offscreen smoke test of the windows |
@@ -343,6 +367,7 @@ Key-value prefixes used by node.py:
 | 8 | No rich-text injection | `protocol.clean_name` + `Qt.PlainText` labels in `ui/` |
 | 9 | Resource limits | `node.py` constants, `Connection.send`, `_handshake`, `_on_file_req`, `_prune` |
 | 10 | Data at rest | `store.py` (AES-GCM + HMAC tags), `keystore.py` (DPAPI) |
+| 11 | Meetings: only members join; sender cannot be faked; media never stalls chat | `meeting._on_call`, `_on_join`, `_relay`, `Connection.send` (`MAX_MEDIA_QUEUE`) |
 
 ## 5. Reviewer checklist
 

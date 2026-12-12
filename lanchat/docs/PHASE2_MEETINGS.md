@@ -1,7 +1,25 @@
 # Phase 2 design: audio/video meetings for 20+ people (LAN only)
 
-Status: design only. Nothing here is implemented in Phase 1, but Phase 1 was
-built so this can be added without breaking old clients.
+Status: **an MVP is implemented** in `core/meeting.py` (signalling, host relay, roster, security checks) and `ui/meeting.py` (camera, microphone, speaker mixing, screen share, grid).
+
+The MVP differs from the full design below:
+
+| Full design (below) | MVP today |
+|---|---|
+| UDP media, Opus / VP8-H.264, simulcast layers | JPEG frames (camera ~320×240 at ≤10 fps; screen ≤1600 px at 2 fps) and 16 kHz PCM audio (only when someone speaks), over the existing encrypted TCP links |
+| SFrame-style payload keys, so the host cannot see the media | Each link is end-to-end encrypted, but the host decrypts and forwards. The host is a participant anyway |
+| Host migration (`call.migrate`) | If the host leaves, the meeting ends |
+| Loudest-3 audio forwarding | All speaking participants are forwarded; receivers mix (voice detection keeps it small) |
+
+Messages: `call.invite`, `call.join`, `call.leave`, `call.state`, `call.roster`, `call.media`, `call.end` (`core/protocol.py`).
+
+Security rules:
+- The host stamps every frame's sender from the authenticated link.
+- Participants accept media, roster and end only from the host.
+- Joins are re-checked against group membership.
+- Media is never queued offline and is dropped, not buffered, when a link is busy.
+
+The design below stays the target for a later version (better codecs, a host that cannot see the media).
 
 ## Goals
 

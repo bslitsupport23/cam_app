@@ -55,6 +55,22 @@ after 5 wrong tries the login is locked for 30 s, doubling each time (max 15 min
 - **👥 New group**: name + members. The creator is the group admin and can
   rename it and add/remove members (*Group info*). Removed members stop
   receiving messages.
+- **📹 Meeting** (in a group or a 1:1 chat): starts a video meeting. The online
+  members get a *Join* popup.
+  - Controls: 🎤 mute/unmute, 📷 camera on/off, 🖥 share your screen (one sharer
+    at a time), *Invite again* (host) for members who came online later.
+  - The person who starts the meeting is the **host**: everybody's audio and
+    video go to the host PC, which forwards them to the others. Keep the host on
+    a wired, fast PC for big meetings. If the host leaves, the meeting ends.
+  - Media travels over the same LAN-only, authenticated and encrypted links as
+    chat, and only members of the group can join.
+  - The host relays the media, so the host can see and hear it, like every
+    participant. Silence is not sent, which keeps the LAN load low.
+  - Rough load per participant: camera about 0.5–1 Mbit/s, screen share about
+    2–4 Mbit/s. The host needs about N × that, which is fine on a 1 Gbit LAN
+    for 20+ people when most cameras are off.
+  - Windows must allow desktop apps to use the camera and microphone
+    (Settings → Privacy & security).
 - **Verify key**: compare the 60-digit number with your colleague (in person
   or by phone). If it matches, *Mark as verified* (✔). Until you do, anyone on
   the LAN could have claimed that number first. If someone's key ever

@@ -92,6 +92,29 @@ class UiSmokeTests(unittest.TestCase):
         self.assertTrue(setup.name.isReadOnly())                 # name comes from Windows
         self.assertEqual(setup.name.text(), sysuser.system_name())
         setup.close()
+        # meeting window without real devices (CI has no camera / microphone)
+        from PySide6.QtGui import QImage
+        from lanchat.ui import meeting as mui
+        info = self.a.meetings.start("8986870002")
+        win._open_meeting(info, devices=False)
+        mw = win.meeting_win
+        self.assertIsNotNone(mw)
+        img = QImage(64, 48, QImage.Format.Format_RGB32)
+        img.fill(0x336699)
+        mw._on_media("8986870001", "v", mui.jpeg(img, 50))           # no tile/flag for it: ignored
+        mw.update_roster({**info, "participants": {"8986870001": {"mic": True},
+                                                   "8986870002": {"cam": True, "screen": True}}})
+        mw._on_media("8986870002", "v", mui.jpeg(img, 50))
+        mw._on_media("8986870002", "s", mui.jpeg(img, 50))
+        mw._on_media("8986870002", "a", b"\x00" * mui.FRAME_BYTES)
+        self.assertEqual(len(mw.tiles), 2)
+        self.assertEqual(len(mui.mix([b"\x01\x00" * 640, b"\x01\x00" * 640])), 1280)
+        mw.toggle_screen()                                           # someone else shares: refused
+        self.assertFalse(mw.screen_on)
+        self.app.processEvents()
+        mw.close()
+        self.assertIsNone(win.meeting_win)
+        self.assertIsNone(self.a.meetings.current)
         win._on_event("transfer", {"fid": "f", "msg_id": "x", "conv": "c", "done": 1, "size": 2, "dir": "in"})
         win._on_event("status", {"text": "hi"})
         win.close()
