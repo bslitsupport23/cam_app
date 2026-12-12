@@ -28,7 +28,8 @@ allow it on **Private networks** (domain/office) only.
 3. Write down the **recovery key**. You need it if you lose your phone
    (*Lost phone…* on the login screen).
 
-From then on: mobile number + current OTP to open the app. Each OTP works once;
+From then on only the current OTP is asked: the app already knows your number and
+shows your name (the profile belongs to your Windows account). Each OTP works once;
 after 5 wrong tries the login is locked for 30 s, doubling each time (max 15 min).
 
 ## Daily use
@@ -60,7 +61,7 @@ after 5 wrong tries the login is locked for 30 s, doubling each time (max 15 min
   changes, LAN Chat stops sending to them and shows the new key's number;
   accept it only after your colleague reads the same number from their 🔑 screen.
 - The app locks itself after 10 minutes without input (or **Lock** in the
-  menu); unlock with mobile number + OTP.
+  menu); unlock with the OTP.
 
 Testing on one PC: `LanChat.exe --profile second --loopback` starts a second,
 independent profile (own login, keys, history) that can talk to the first one

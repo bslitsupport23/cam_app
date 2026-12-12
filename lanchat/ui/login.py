@@ -196,24 +196,29 @@ class SetupDialog(QDialog):
 
 
 class LoginDialog(QDialog):
+    """Daily login: the profile already knows who you are (it lives in your Windows
+    account and is protected by DPAPI), so only the OTP from your phone is asked."""
+
     def __init__(self, profile: Profile, parent=None):
         super().__init__(parent)
         self.profile = profile
         self.setWindowTitle("LAN Chat - login")
         self.setModal(True)
         lay = QVBoxLayout(self)
-        head = QLabel("🔒  Login with your mobile number and OTP")
+        head = QLabel("🔒  Enter your OTP")
         head.setStyleSheet("font-size:13pt; font-weight:600;")
         lay.addWidget(head)
-        sub = QLabel("The OTP comes from the authenticator app on your phone.")
+        who = QLabel()
+        who.setTextFormat(Qt.TextFormat.PlainText)        # names are never rich text
+        who.setText(f"{sysuser.system_name()}\n{otp.mask_mobile(profile.mobile)}")
+        who.setStyleSheet("font-size:11pt;")
+        lay.addWidget(who)
+        sub = QLabel("The 6-digit OTP comes from the authenticator app on your phone.")
         sub.setStyleSheet("color:#888; font-size:9pt;")
         lay.addWidget(sub)
         form = QFormLayout()
-        self.mob = _mobile_edit()
         self.code = _otp_edit()
-        self.mob.returnPressed.connect(self.code.setFocus)
         self.code.returnPressed.connect(self._try)
-        form.addRow("Mobile no.:", self.mob)
         form.addRow("OTP:", self.code)
         lay.addLayout(form)
         self.msg = QLabel("")
@@ -234,12 +239,12 @@ class LoginDialog(QDialog):
         self._timer.timeout.connect(self._tick)
         self._timer.start(500)
         self._tick()
-        self.mob.setFocus()
+        self.code.setFocus()
 
     def _tick(self):
         wait = self.profile.lockout_remaining()
         locked = wait > 0
-        for w in (self.mob, self.code, self.btn):
+        for w in (self.code, self.btn):
             w.setEnabled(not locked)
         if locked:
             self.msg.setText(f"Too many wrong attempts. Try again in {int(wait) + 1} s.")
@@ -248,18 +253,12 @@ class LoginDialog(QDialog):
             self.msg.setText("")
 
     def _try(self):
-        problem = otp.mobile_problem(self.mob.text())
-        if problem:
-            self.msg.setText(problem)
-            self.msg.setStyleSheet(_ERR)
-            self.mob.setFocus()
-            return
-        ok, why = self.profile.verify_login(self.mob.text(), self.code.text())
+        ok, why = self.profile.verify_login(self.profile.mobile, self.code.text())
         self.code.clear()
         if ok:
             self.accept()
             return
-        self.msg.setText(why)
+        self.msg.setText("Wrong OTP." if why == "Wrong mobile number or OTP." else why)
         self.msg.setStyleSheet(_ERR)
         self.code.setFocus()
 
