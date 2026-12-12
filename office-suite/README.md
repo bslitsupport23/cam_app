@@ -43,3 +43,16 @@ Shortcuts: **Ctrl+S** save, **Ctrl+Shift+S** save as, **Ctrl+O** open, **Ctrl+Z 
 ## Tested
 
 Files saved by Office Lite were opened in Microsoft Word, Excel and PowerPoint (2013) without any repair prompt. Files created in Office were opened in Office Lite with their headings, lists, tables, formulas, formats, slide positions and shape colours intact.
+
+## Get the exe (GitHub)
+
+The exe is built on GitHub's servers from the **`office-lite`** branch. This is separate from the Meeting Recorder build on `main`.
+
+1. Push the `office-lite` branch.
+2. Open **Actions** → *Build Office Lite EXE* and wait for the green tick (about 2–3 minutes).
+3. Download the artifact. It contains `OfficeLite.exe` (about 190 KB) and `SHA256SUMS.txt`.
+4. Double-click `OfficeLite.exe`. It opens Office Lite in an offline-locked Edge window (separate profile, all traffic sent to a dead proxy, background services off). The app is unpacked to `%LOCALAPPDATA%\OfficeLite`.
+
+To publish a release instead, push a tag such as `office-lite-v1.0.0`.
+
+The build does nothing but compile with the C# compiler that ships with Windows. It downloads no packages. It fails if the CSP hash doesn't match the shipped script, or if any external script or style reference appears. To build locally: `powershell -ExecutionPolicy Bypass -File build-exe.ps1` → `dist\OfficeLite.exe`.

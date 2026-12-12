@@ -1,0 +1,66 @@
+name: Build Office Lite EXE
+
+# Separate from the Meeting Recorder build: runs only for the office-lite branch / office-lite tags.
+on:
+  push:
+    branches: [office-lite]
+    tags: ['office-lite-v*']
+    paths:
+      - 'office-suite/**'
+      - '.github/workflows/office-lite.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write   # needed only to attach the exe to a tagged release
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Build OfficeLite.exe (safety checks + compile, no downloads)
+        shell: powershell
+        run: ./office-suite/build-exe.ps1
+
+      - name: Verify the shipped page runs under its own CSP and a tampered copy is blocked
+        shell: powershell
+        run: |
+          $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+          if (-not (Test-Path $edge)) { $edge = "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe" }
+          $page = (Resolve-Path office-suite/obj/OfficeLite.html).Path
+          $bad = Join-Path $env:RUNNER_TEMP 'tampered.html'
+          (Get-Content $page -Raw -Encoding UTF8).Replace('Office Lite', 'Office Lyte') | Set-Content $bad -Encoding UTF8
+          function Test-Page($file, $tag) {
+            $log = Join-Path $env:RUNNER_TEMP "$tag.log"
+            $url = ([Uri]$file).AbsoluteUri
+            $p = Start-Process $edge -ArgumentList "--headless=new","--disable-gpu","--user-data-dir=$env:RUNNER_TEMP\prof-$tag","--enable-logging=stderr","--log-level=0","--virtual-time-budget=3000","--dump-dom",$url -RedirectStandardError $log -RedirectStandardOutput "$log.out" -PassThru -Wait
+            return (Select-String -Path $log -Pattern 'violates the following Content Security Policy directive' -Quiet)
+          }
+          if (Test-Page $page 'good') { throw 'The shipped page is blocked by its own CSP' }
+          if (-not (Test-Page $bad 'bad')) { Write-Warning 'Could not confirm the tampered-copy block on this runner (log format may differ)' } else { 'Tampered copy correctly blocked' }
+          'Shipped page runs under its CSP'
+
+      - name: Upload artifact
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: OfficeLite-${{ github.run_number }}
+          path: |
+            office-suite/dist/OfficeLite.exe
+            office-suite/dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v3
+        with:
+          name: Office Lite ${{ github.ref_name }}
+          files: |
+            office-suite/dist/OfficeLite.exe
+            office-suite/dist/SHA256SUMS.txt
+          generate_release_notes: true

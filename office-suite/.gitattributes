@@ -1,0 +1,2 @@
+# keep the app page byte-stable (its CSP pins the script hash)
+OfficeLite.html text eol=lf
