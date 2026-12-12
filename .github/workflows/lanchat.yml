@@ -45,11 +45,30 @@ jobs:
       - name: Build LanChat.exe
         run: python lanchat/build_lanchat.py
 
+      # CERT-In SBOM guidelines: a CycloneDX SBOM of the packages that are bundled
+      # into the exe (runtime requirements only, installed in a clean venv, so the
+      # build tools do not appear in it)
+      - name: SBOM (CycloneDX)
+        shell: pwsh
+        run: |
+          # the SBOM tool lives in its own venv, so it is in neither the SBOM nor build-dependencies.txt
+          # (the SBOM venv still lists pip/setuptools, which are not bundled into the exe)
+          python -m venv sbom-env
+          sbom-env/Scripts/python -m pip install -q -r lanchat/requirements.txt
+          python -m venv sbom-tool
+          sbom-tool/Scripts/python -m pip install -q cyclonedx-bom
+          sbom-tool/Scripts/cyclonedx-py environment sbom-env --of JSON --output-reproducible -o dist-lanchat/LanChat-sbom.cdx.json
+          $n = (Get-Content dist-lanchat/LanChat-sbom.cdx.json -Raw | ConvertFrom-Json).components.Count
+          if ($n -lt 3) { throw "SBOM has only $n components" }
+          "SBOM components: $n"
+
       - name: Checksum
         shell: pwsh
         run: |
-          $h = (Get-FileHash dist-lanchat/LanChat.exe -Algorithm SHA256).Hash.ToLower()
-          "$h  LanChat.exe" | Out-File -Encoding ascii dist-lanchat/SHA256SUMS.txt
+          if (-not (Test-Path dist-lanchat/THIRD_PARTY_LICENSES.txt)) { throw "licence notice missing" }
+          Get-FileHash dist-lanchat/LanChat.exe, dist-lanchat/LanChat-sbom.cdx.json, dist-lanchat/THIRD_PARTY_LICENSES.txt -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
+            Out-File -Encoding ascii dist-lanchat/SHA256SUMS.txt
           pip freeze | Out-File -Encoding ascii dist-lanchat/build-dependencies.txt
           Get-Content dist-lanchat/SHA256SUMS.txt
 
@@ -60,5 +79,7 @@ jobs:
             dist-lanchat/LanChat.exe
             dist-lanchat/SHA256SUMS.txt
             dist-lanchat/build-dependencies.txt
+            dist-lanchat/LanChat-sbom.cdx.json
+            dist-lanchat/THIRD_PARTY_LICENSES.txt
           if-no-files-found: error
           retention-days: 30

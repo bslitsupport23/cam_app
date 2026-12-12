@@ -34,7 +34,50 @@ def _multimedia_binaries() -> list[str]:
     return out
 
 
+BUNDLED = ("PySide6", "PySide6_Essentials", "PySide6_Addons", "shiboken6", "cryptography", "cffi",
+           "pycparser", "qrcode", "pyinstaller")
+_LICENCE_NAMES = ("license", "licence", "copying", "notice", "authors")
+_CODE = {".py", ".pyc", ".pyd", ".pyi", ".dll", ".so", ".exe", ".lib", ".h"}   # LICENSE.APACHE etc. are kept
+
+
+def write_licences(out: Path) -> Path:
+    """Full licence texts of every bundled package (exact installed versions), for the
+    LGPL / Apache / BSD notice obligations. Shipped inside the exe and next to it."""
+    from importlib import metadata
+
+    from lanchat.core.licences import SUMMARY
+    parts = [SUMMARY, "=" * 70, ""]
+    for name in BUNDLED:
+        try:
+            dist = metadata.distribution(name)
+        except metadata.PackageNotFoundError:
+            continue
+        meta = dist.metadata
+        lic = meta.get("License-Expression") or meta.get("License") or ""
+        lic = lic if len(lic) < 200 else lic[:200] + "..."
+        parts += [f"### {meta['Name']} {dist.version}",
+                  f"Licence: {lic or 'see below'}",
+                  f"Home: {meta.get('Home-page') or meta.get('Project-URL') or ''}", ""]
+        found = False
+        for f in dist.files or []:
+            base = f.name.lower()
+            if any(base.startswith(n) for n in _LICENCE_NAMES) and f.suffix.lower() not in _CODE:
+                try:
+                    text = Path(dist.locate_file(f)).read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                parts += [f"--- {f} ---", text.strip(), ""]
+                found = True
+        if not found:
+            parts += ["(no licence file in the installed package; see the licence named above)", ""]
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(parts) + "\n", encoding="utf-8")
+    return out
+
+
 def main() -> int:
+    sys.path.insert(0, str(ROOT))
+    lic = write_licences(ROOT / "build-lanchat-notice" / "THIRD_PARTY_LICENSES.txt")
     args = [
         sys.executable, "-m", "PyInstaller",
         "--clean", "--noconfirm", "--onefile", "--windowed",
@@ -51,6 +94,7 @@ def main() -> int:
         "--exclude-module", "PySide6.QtWebEngineCore",   # QtMultimedia is needed for meetings
         "--exclude-module", "lanchat.tests",
         *_multimedia_binaries(),
+        "--add-data", f"{lic}{os.pathsep}lanchat",       # shown under the Licences menu
         str(HERE / "main.py"),
     ]
     shutil.rmtree(ROOT / "dist-lanchat", ignore_errors=True)
@@ -60,6 +104,8 @@ def main() -> int:
     if rc == 0 and not exe.exists():
         print("[build] ERROR: LanChat.exe was not produced")
         return 1
+    if rc == 0:
+        shutil.copy2(lic, ROOT / "dist-lanchat" / lic.name)   # licence texts next to the exe
     return rc
 
 

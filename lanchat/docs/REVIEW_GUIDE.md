@@ -315,6 +315,36 @@ The meeting rides on the Phase 1 links:
 | `MainWindow.start_meeting` / `_on_meeting` / `_on_invite` | 📹 button. Only one Join prompt at a time, and never over the lock screen. Events are matched to the open meeting's id. Locking leaves the meeting. If the window cannot open, the meeting is left |
 
 
+### `core/audit.py` (security log for IT, v1.2)
+| Function | Does |
+|---|---|
+| `SecurityLog.event(kind, throttle_key=None, **fields)` | one JSON line in `security-YYYY-MM.log`. Each string field is cut to 300 characters and control characters are replaced. `h` = SHA-256(previous `h` + line), so the lines are chained. A `throttle_key` limits an event to one line a minute per source (with `suppressed`). **Never raises** |
+| `SecurityLog.expire` | deletes monthly files whose month ended more than `keep_days` ago (minimum 180) |
+| `verify(path)` | re-computes the chain; it reports the first line that was changed or whose predecessor was removed |
+| `NullLog` | no-op, used when no log is wanted (tests) |
+
+**Review point:** search for `audit.event(`. No call should pass message text, OTP codes or key material. Fingerprints and file SHA-256 values are fine.
+
+### `core/notice.py` and `ui/notice.py` (usage rules / privacy notice, v1.2)
+| Function | Does |
+|---|---|
+| `notice_text(retention_days, logdir)` | built-in English + Hindi text, or the office file from `LANCHAT_NOTICE_FILE` (≤ 64 KB, plain text). `{retention}` and `{logdir}` are filled in with plain `replace` |
+| `accepted` / `mark_accepted` | the hash of the accepted text is stored in the encrypted store (`setting:notice_accepted`). A new text means a new hash, so the user is asked again |
+| `NoticeDialog` | plain-text view (never HTML). Accept stays disabled until the box is ticked. *Decline and quit* closes the app (`main.py`) |
+
+### `core/licences.py` (licence notice, v1.2)
+- `notice_text()` returns the summary: components, licences and the LGPL relinking statement. When a `THIRD_PARTY_LICENSES.txt` is bundled, its full texts follow.
+- `build_lanchat.write_licences` writes that file from the installed packages' metadata at build time.
+
+### Retention (v1.2)
+- `Node.purge_old` runs on the maintenance thread, at start and then every `PURGE_EVERY` (6 h), only when `retention_days > 0`.
+- What it removes:
+  - messages older than the cutoff (`Store.purge_before`, with `secure_delete` and a WAL checkpoint)
+  - undelivered **chat** frames in the outbox. Group-state frames stay, so a member who was away still gets the current group
+  - the chat-list preview of an expired last message
+  - transfer bookkeeping whose message is gone, except transfers still running
+- Emits `purged`; the UI reloads the open chat.
+
 ### `ui/groups.py`
 | Function | Line | Does |
 |---|---|---|
@@ -348,6 +378,7 @@ The meeting rides on the Phase 1 links:
 | `test_meeting.py` | group meeting via host relay (B and C not linked), sender stamping, non-member refused, host offline, bad frames dropped |
 | `test_policy.py` | allowed file types, renamed program blocked (send and receive), login id checks and exchange |
 | `test_sysuser.py` | name from Windows: order of sources, same-user check, cleaning, never empty, no AD calls |
+| `test_compliance.py` | security log (chain, tamper detection, throttle, 180-day minimum, never raises, no OTP in the log); retention (old messages and chat frames go, group state stays, previews cleared, 0 = keep); events of live nodes logged; notice text, office file and re-acceptance; licence file; Accept needs the tick |
 | `test_ui.py` | offscreen smoke test of the windows |
 
 ### Build and CI
@@ -355,8 +386,10 @@ The meeting rides on the Phase 1 links:
 - `.github/workflows/lanchat.yml` (repo root) runs on windows-latest with Python 3.11:
   1. `pip-audit`
   2. tests
-  3. build
-  4. upload `LanChat.exe` + `SHA256SUMS.txt` + `build-dependencies.txt`
+  3. build. This also writes `THIRD_PARTY_LICENSES.txt`, inside the exe and next to it
+  4. CycloneDX SBOM of the runtime packages, from a clean venv
+  5. `SHA256SUMS.txt` over the exe, the SBOM and the licence file
+  6. upload all of them, plus `build-dependencies.txt`
 
 ---
 
@@ -447,6 +480,14 @@ CI cannot test real devices or a real network. Use 3 PCs on the office LAN, at l
 - [ ] *Lock* during a meeting leaves the meeting. The host closing the window ends it for everybody.
 - [ ] Unplug the host's cable: the participants are told that the meeting ended.
 - [ ] 10+ participants with 3 cameras on: watch the host PC's CPU and network in Task Manager.
+
+**Government settings (v1.2)**
+- [ ] First start after login: the rules / privacy notice appears. *Accept* stays grey until the box is ticked. *Decline* quits. On the next start it is not asked again.
+- [ ] Set `LANCHAT_NOTICE_FILE` to an office text: the new text is asked once.
+- [ ] `%LOCALAPPDATA%\LanChat\default\logs\security-YYYY-MM.log` exists after the steps above. It shows `login_ok`, `login_failed`, `key_pinned`, `file_sent` / `file_received` / `file_blocked`, `meeting_started` and `screen_share_on`. It contains **no** message text and no OTP.
+- [ ] Edit one line of the log by hand: `python -m lanchat.core.audit <file>` (from the source) reports that line as BROKEN.
+- [ ] Start with `--retention-days 1`, and set the PC clock forward 2 days (test PC only): the old messages disappear from the chat.
+- [ ] *Licences* menu shows the licence texts; `THIRD_PARTY_LICENSES.txt` and `LanChat-sbom.cdx.json` are in the CI artifact.
 
 **Firewall**
 - [ ] Rule for `LanChat.exe` only, TCP 47800 / UDP 47801, office subnets only.

@@ -26,6 +26,7 @@ For the threat model and findings, see [SECURITY_REVIEW.md](SECURITY_REVIEW.md).
 | **qrcode** | ≥ 7.4 | QR image for linking the authenticator app at setup | Pure Python, offline, never sees network data |
 | PyInstaller | latest (build only) | single `LanChat.exe` | Same tool as MeetingRecorder |
 | pip-audit | latest (CI only) | fails the build on known vulnerable dependencies | Supply-chain check |
+| cyclonedx-bom | latest (CI only) | writes the CycloneDX SBOM of the bundled packages | CERT-In SBOM guidelines |
 
 Python standard library modules and their purpose:
 - `socket`: TCP and UDP
@@ -114,6 +115,7 @@ used, and a test (`test_sysuser.test_no_directory_calls`) checks this.
 | `…\partial\*.part` | unfinished downloads | NTFS permissions; names are HMAC tags |
 | `…\instance.lock` | one instance per profile | |
 | `%USERPROFILE%\Downloads\LAN Chat\` | received files | Mark-of-the-Web; only allowed types |
+| `…\logs\security-YYYY-MM.log` (or `LANCHAT_LOG_DIR\<user>_<profile>\`) | security events for IT. Never contains message text, file contents, OTP codes or keys | plain JSON lines, so IT can read them; a SHA-256 hash chain shows deleted or edited lines (`audit.verify`); kept ≥ 180 days (default 190) |
 
 Nothing is written to the registry. Uninstalling means deleting the exe and the folders above.
 
@@ -127,6 +129,10 @@ Nothing is written to the registry. Uninstalling means deleting the exe and the 
 | File sharing | `core/files.py`, `core/node.py` files section | **only** JPG/PNG/GIF/BMP/WEBP/TIFF, PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX/PPS/PPSX; the content must match the type; resumable; SHA-256 checked; ≤ 25 MB auto-download |
 | Meetings: audio, camera, screen share | `core/meeting.py`, `ui/meeting.py` | the host relays; ≤ 32 people; only members |
 | Idle lock | `ui/main_window.py` `lock` | after 10 min (not during a meeting) |
+| Security log (CERT-In) | `core/audit.py` | logins, key pins/changes, refused connections, files sent/received/blocked, meetings, screen share; throttled; chained hashes |
+| Usage rules + privacy notice (DPDP) | `core/notice.py`, `ui/notice.py` | must be accepted once; asked again when the text changes; office text via `LANCHAT_NOTICE_FILE` |
+| Retention | `Node.purge_old`, `Store.purge_before` | `--retention-days` / `LANCHAT_RETENTION_DAYS`; 0 = keep |
+| Licence notice | `core/licences.py`, `build_lanchat.write_licences` | "Licences" menu; full texts next to the exe |
 
 ### Meeting media formats
 
@@ -134,7 +140,7 @@ Nothing is written to the registry. Uninstalling means deleting the exe and the 
 |---|---|---|---|
 | Audio | 16 kHz mono 16-bit PCM, 40 ms frames (1280 B); sent only while speaking | 25 frames/s | ~0.35 Mbit/s per speaker (base64 + JSON) |
 | Camera | JPEG 320×240, quality 55 | ≤ 10 fps | ~0.5–1 Mbit/s |
-| Screen | JPEG ≤ 1600 px wide, quality 60→30 to fit ≤ ~1 MB | 2 fps | ~2–4 Mbit/s |
+| Screen | JPEG ≤ 1440 px wide, quality 60→30 to fit ≤ ~1 MB | 2 fps | ~2–4 Mbit/s |
 
 The host PC receives one stream per participant and sends N−1 copies.
 Example: 20 people, 5 cameras on, 1 screen share, 3 speakers. The host uploads
@@ -153,11 +159,12 @@ Rules:
 
 | Step | Tool | Detail |
 |---|---|---|
-| Tests | `python lanchat/run_tests.py` (unittest) | 111 tests: crypto, protocol, LAN filter, files, store, account, live nodes on 127.0.0.1, meetings, policy, UI offscreen |
+| Tests | `python lanchat/run_tests.py` (unittest) | crypto, protocol, LAN filter, files, store, account, live nodes on 127.0.0.1, meetings, policy, security log, retention, notice, UI offscreen |
 | Vulnerability scan | `pip-audit` | fails the build on a known CVE |
 | Build | `python lanchat/build_lanchat.py` | PyInstaller one-file, windowed; bundles QtMultimedia; excludes WebEngine, NumPy, OpenCV, tkinter |
 | CI | `.github/workflows/lanchat.yml` | windows-latest, Python 3.11, `QT_QPA_PLATFORM=offscreen`, read-only token |
-| Artifacts | `LanChat.exe`, `SHA256SUMS.txt`, `build-dependencies.txt` (exact bundled versions) | kept 30 days |
+| SBOM | `cyclonedx-bom` (`cyclonedx-py environment`) | CycloneDX JSON of the runtime packages only (clean venv), per the CERT-In SBOM guidelines |
+| Artifacts | `LanChat.exe`, `SHA256SUMS.txt`, `build-dependencies.txt` (exact bundled versions), `LanChat-sbom.cdx.json`, `THIRD_PARTY_LICENSES.txt` | kept 30 days |
 
 **What the tests cannot cover:**
 - real cameras, microphones, speakers and screens (CI has none)

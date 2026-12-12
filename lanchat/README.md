@@ -1,4 +1,4 @@
-# LAN Chat 1.1 — office messenger, peer-to-peer, LAN only
+# LAN Chat 1.2 — office messenger, peer-to-peer, LAN only
 
 A WhatsApp-style chat app for the office network. There is **no server**: every
 PC finds its colleagues on the local subnet and talks to them directly. All
@@ -93,7 +93,7 @@ over 127.0.0.1.
 | Handshake | SIGMA-style: ephemeral X25519 + Ed25519 signatures over the transcript → forward secrecy and mutual authentication (see `core/crypto.py`). |
 | Encryption | ChaCha20-Poly1305 per direction with counter nonces: modified, replayed, reordered or dropped frames break the connection. |
 | LAN-only | `core/netfilter.py`: every address we send to / accept from must be in 10/8, 172.16/12, 192.168/16 or 169.254/16. Public IPs, IPv6, multicast-as-peer are refused. Optional `--subnets` narrows this to the office networks. |
-| Offline queue | Every outgoing framewe use active directo is stored in the encrypted outbox until the peer acknowledges it, then deleted. |
+| Offline queue | Every outgoing frame is stored in the encrypted outbox until the peer acknowledges it, then deleted. |
 | Groups | Group state (name, members, version) is published by the admin to every member; members accept state only from the admin and only with a higher version. Messages are fanned out by the sender to each member. |
 | Files | Offer (name, size, SHA-256) → receiver pulls 16-chunk windows of 256 KiB; every frame is authenticated by the channel; only whole chunks are kept on disk; the whole file must match the SHA-256 from the offer before it appears in Downloads (then tagged Zone 3). |
 | Storage | `%LOCALAPPDATA%\LanChat\<profile>\`: `account.bin` (DPAPI-protected keys + OTP secret), `history.db` (SQLite; every row AES-256-GCM encrypted and bound to its chat and time, padded; conversation ids replaced by HMAC tags), `partial\` (unfinished downloads). |
@@ -102,6 +102,32 @@ For IT: start with `--subnets 10.20.0.0/16,192.168.5.0/24` or set the
 `LANCHAT_SUBNETS` environment variable (e.g. by GPO) so LAN Chat works only on
 the office networks and stays silent on hotel or home Wi-Fi. `--no-discovery`
 turns broadcasting off completely (connect with *Add by IP*).
+
+Government / office policy settings (environment variables can be set by GPO;
+see [docs/GOVT_DEPLOYMENT_CHECKLIST.md](docs/GOVT_DEPLOYMENT_CHECKLIST.md)):
+
+| Setting | What it does |
+|---|---|
+| `--retention-days N` / `LANCHAT_RETENTION_DAYS` | delete chat messages older than N days (checked at start and every 6 h). `0` (default) keeps them. Files already in Downloads are not deleted |
+| `LANCHAT_LOG_DIR` | folder for the security log (default `%LOCALAPPDATA%\LanChat\<profile>\logs`). One sub-folder per Windows user and profile |
+| `LANCHAT_LOG_KEEP_DAYS` | how long log files are kept (default 190, minimum 180, as CERT-In requires) |
+| `LANCHAT_NOTICE_FILE` | a UTF-8 text file with the office's own usage rules / privacy notice. It replaces the built-in text; `{retention}` and `{logdir}` are filled in. Users accept it once, and again whenever it changes |
+
+The security log (`security-YYYY-MM.log`, one JSON line per event) records:
+- logins, failed logins and lockouts
+- key pins, key changes and verifications
+- refused connections and identities
+- files sent, received and blocked (name, size, SHA-256)
+- group changes, meetings and screen sharing
+- retention clean-ups, app start, stop and lock
+
+It **never** holds message text, file contents, OTP codes or keys. Each line
+carries a hash chained to the previous line, so a deleted or edited line is
+detectable.
+
+The release also contains:
+- `LanChat-sbom.cdx.json`: a CycloneDX SBOM
+- `THIRD_PARTY_LICENSES.txt`: the licence texts, including the LGPL notice for Qt; also under the **Licences** menu
 
 Limits worth knowing (full list: [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md)):
 

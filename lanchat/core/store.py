@@ -147,6 +147,30 @@ class Store:
                 (self.tag("conv:" + conv), limit)).fetchall()
         return [self._open("messages", self._mkey(i, c, t), b) for i, c, t, b in reversed(rows)]
 
+    def purge_before(self, cutoff_ms: int, outbox_types=("msg", "file.offer")) -> tuple[int, int]:
+        """Retention: delete messages older than cutoff_ms, and undelivered queued frames of
+        `outbox_types` (chat content) older than it. Other queued frames (group state) stay,
+        so a member who was away long still gets the current group.
+        secure_delete=ON overwrites the freed pages. Returns (messages, queued) deleted."""
+        cutoff_ms = int(cutoff_ms)
+        with self._lock:
+            m = self._db.execute("DELETE FROM messages WHERE ts < ?", (cutoff_ms,)).rowcount
+            q = 0
+            for qid, body in self._db.execute("SELECT id, body FROM outbox WHERE ts < ?",
+                                              (cutoff_ms,)).fetchall():
+                try:
+                    t = self._open("outbox", qid, body)["frame"].get("t")
+                except Exception:          # noqa: BLE001 - unreadable row: drop it
+                    t = outbox_types[0] if outbox_types else None
+                if t in outbox_types:
+                    q += self._db.execute("DELETE FROM outbox WHERE id=?", (qid,)).rowcount
+            if m or q:
+                try:
+                    self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")   # old pages out of the WAL too
+                except sqlite3.Error:
+                    pass
+        return max(0, m), max(0, q)
+
     def last_message(self, conv: str) -> dict | None:
         h = self.history(conv, 1)
         return h[0] if h else None

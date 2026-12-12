@@ -141,6 +141,9 @@ class MeetingManager:
     def _emit(self, event: str, m: Meeting | None):
         with self._lock:
             info = m.info() if m else None
+        if info and event in ("started", "joined", "ended", "invite"):
+            self.node.audit.event("meeting_" + event, mid=info["mid"], host=info["host"],
+                                  chat=info["conv"], participants=sorted(info["participants"]))
         self.node._emit("meeting", event=event, meeting=info)
 
     def _deliver(self, src: str, kind: str, data: bytes):
@@ -277,7 +280,10 @@ class MeetingManager:
             return
         flags = _flags({"mic": mic, "cam": cam, "screen": screen})
         with self._lock:
+            was = bool(m.participants.get(self.me, {}).get("screen"))
             m.participants[self.me] = flags
+        if was != flags["screen"]:
+            self.node.audit.event("screen_share_" + ("on" if flags["screen"] else "off"), mid=m.mid)
         if m.is_host:
             self._broadcast_roster(m)
         else:

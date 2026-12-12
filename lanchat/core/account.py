@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 from . import keystore, otp
+from .audit import NullLog
 from .identity import Identity
 
 MAX_FREE_TRIES = 5
@@ -54,6 +55,7 @@ class Profile:
         self.path = self.root / "account.bin"
         self._lock = threading.Lock()
         self._state: dict | None = None
+        self.audit = NullLog()          # main.py sets the real security log
         if self.path.exists():
             self._state = json.loads(keystore.read_secret(self.path).decode("utf-8"))
 
@@ -85,6 +87,8 @@ class Profile:
         }
         self.root.mkdir(parents=True, exist_ok=True)
         self._save()
+        self.audit.who = ident.mobile
+        self.audit.event("profile_created", mobile=ident.mobile)
         return recovery
 
     # ---- accessors
@@ -122,6 +126,8 @@ class Profile:
     def verify_login(self, mobile: str, code: str, now: float | None = None) -> tuple[bool, str]:
         with self._lock:
             if self.lockout_remaining() > 0:
+                self.audit.event("login_refused_locked", throttle_key="login",
+                                 seconds_left=int(self.lockout_remaining()) + 1)
                 return False, f"Too many wrong attempts. Try again in {int(self.lockout_remaining()) + 1} s."
             problem = otp.mobile_problem(mobile)
             if problem:
@@ -133,9 +139,14 @@ class Profile:
                 self._state["fails"] = 0
                 self._state["locked_until"] = 0.0
                 self._save()
+                self.audit.event("login_ok")
                 return True, ""
             self._fail()
-            if number_ok and step is not None:
+            reused = number_ok and step is not None
+            self.audit.event("login_failed", reason="otp_reused" if reused else "wrong_otp",
+                             fails=self._state.get("fails", 0),
+                             locked_for=int(self.lockout_remaining()))
+            if reused:
                 return False, "This OTP was already used. Wait for the next code."
             return False, "Wrong mobile number or OTP."
 
@@ -148,6 +159,8 @@ class Profile:
                 self._state["recovery_hash"])
             if not ok:
                 self._fail()
+            self.audit.event("recovery_key_ok" if ok else "recovery_key_failed",
+                             fails=self._state.get("fails", 0))
             return ok
 
     def relink(self, secret: str, step: int):
@@ -157,3 +170,4 @@ class Profile:
         self._state["fails"] = 0
         self._state["locked_until"] = 0.0
         self._save()
+        self.audit.event("authenticator_relinked")

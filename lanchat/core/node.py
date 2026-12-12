@@ -26,7 +26,7 @@ threads (the Qt layer re-posts it to the GUI thread).
 
 Events: "peer" {mobile}, "message" {msg}, "conv" {conv}, "group" {group},
         "transfer" {fid, msg_id, conv, done, size, dir}, "key_changed" {mobile},
-        "status" {text}
+        "status" {text}, "purged" {count} (retention deleted old messages)
 """
 from __future__ import annotations
 
@@ -43,7 +43,8 @@ from pathlib import Path
 
 from . import crypto, files, netfilter, otp
 from . import protocol as P
-from .identity import Identity
+from .audit import NullLog
+from .identity import Identity, fingerprint
 from .store import Store
 
 PING_EVERY = 10.0
@@ -187,12 +188,15 @@ class Node:
                  on_event=None, tcp_port: int = P.DEFAULT_TCP_PORT,
                  discovery_port: int = P.DISCOVERY_PORT, bind_host: str = "0.0.0.0",
                  allow_loopback: bool = False, discovery: bool = True,
-                 login: str = ""):
+                 login: str = "", audit=None, retention_days: int = 0):
         if not otp.is_wire_mobile(me.mobile):
             raise ValueError("invalid mobile number")
         self.me = me
         self.name = P.clean_name(name) or me.mobile
         self.login = P.clean_login(login)     # Windows login id, sent only inside the encrypted channel
+        self.audit = audit or NullLog()       # local security log for IT (core/audit.py)
+        self.retention_days = max(0, int(retention_days or 0))   # 0 = keep chats
+        self._purged_at = float("-inf")      # monotonic time of the last retention run
         self.store = store
         self.data_dir = Path(data_dir)
         self.partial_dir = self.data_dir / "partial"
@@ -309,6 +313,8 @@ class Node:
         if c:
             c["verified"] = bool(verified)
             self.store.put("contact:" + mobile, c)
+            self.audit.event("key_verified" if verified else "key_unverified", mobile=mobile,
+                             fingerprint=fingerprint(P.b64d(c["pub"])))
             self._emit("peer", mobile=mobile)
 
     def pending_keys(self, mobile: str) -> list[bytes]:
@@ -321,10 +327,13 @@ class Node:
         c = self.contact(mobile)
         if not c or P.b64e(pub) not in c.get("pending", []):
             raise ValueError("That key was not offered for this number.")
+        old = c.get("pub")
         c["pub"] = P.b64e(pub)
         c["pending"] = []
         c["verified"] = False
         self.store.put("contact:" + mobile, c)
+        self.audit.event("key_change_accepted", mobile=mobile, new_fingerprint=fingerprint(pub),
+                         old_fingerprint=fingerprint(P.b64d(old)) if old else "")
         self._emit("peer", mobile=mobile)
         with self._lock:
             self._last_try.pop(mobile, None)
@@ -336,6 +345,7 @@ class Node:
         netfilter.require_lan(ip, self.allow_loopback)
         if not 1 <= int(port) <= 65535:
             raise ValueError("bad port")
+        self.audit.event("manual_connect", ip=ip, port=int(port))
         self._thread(self._connect, "lc-connect", (ip, int(port)), None)
 
     def _allow_new_identity(self, ip: str, mobile: str) -> bool:
@@ -537,6 +547,8 @@ class Node:
                 busy = (self._hs_total >= MAX_HANDSHAKES
                         or self._hs_per_ip.get(ip, 0) >= MAX_HANDSHAKES_PER_IP)
             if busy or not netfilter.is_lan_ip(ip, self.allow_loopback):
+                self.audit.event("connection_refused", throttle_key=ip, ip=ip,
+                                 reason="too_many_handshakes" if busy else "not_office_lan")
                 try:
                     sock.close()                      # public address / flood: refuse at once
                 except OSError:
@@ -570,8 +582,10 @@ class Node:
         try:
             sess = self._handshake(sock, addr, initiator, expect_mobile)
         except (OSError, ConnectionError, ValueError, P.ProtocolError, crypto.HandshakeError,
-                struct.error):
+                struct.error) as e:
             report(False)
+            self.audit.event("handshake_failed", throttle_key=addr[0], ip=addr[0],
+                             direction="out" if initiator else "in", error=type(e).__name__)
             conn.alive = False
             try:
                 sock.close()
@@ -613,19 +627,28 @@ class Node:
         """Trust on first use: pin the key the first time we meet a number."""
         mobile, pub = peer["mobile"], P.b64e(peer["pub"])
         if mobile == self.me.mobile:
+            self.audit.event("identity_refused", throttle_key=addr[0], ip=addr[0], mobile=mobile,
+                             reason="uses_my_number")
             return False
         c = self.contact(mobile)
         if c is None:
             if not self._allow_new_identity(addr[0], mobile):
+                self.audit.event("identity_refused", throttle_key=addr[0], ip=addr[0], mobile=mobile,
+                                 reason="too_many_new_numbers_from_this_ip")
                 return False
             self.store.put("contact:" + mobile, {"mobile": mobile, "name": peer["name"], "pub": pub,
                                                  "verified": False, "added": P.now_ms(), "pending": []})
+            self.audit.event("key_pinned", ip=addr[0], mobile=mobile, name=peer["name"],
+                             fingerprint=fingerprint(peer["pub"]))
             return True
         if c.get("pub") != pub:
             pend = c.get("pending", [])
             if pub not in pend:
                 c["pending"] = (pend + [pub])[-MAX_PENDING_KEYS:]
                 self.store.put("contact:" + mobile, c)
+            self.audit.event("key_mismatch", throttle_key=(mobile, pub), ip=addr[0], mobile=mobile,
+                             name=peer["name"], offered_fingerprint=fingerprint(peer["pub"]),
+                             pinned_fingerprint=fingerprint(P.b64d(c["pub"])))
             self._emit("key_changed", mobile=mobile)
             return False
         if c.get("name") != peer["name"]:
@@ -727,6 +750,13 @@ class Node:
                 elif now - c.last_tx > PING_EVERY:
                     c.send({"t": P.PING})
             self._prune(now)
+            if now - self._purged_at > self.PURGE_EVERY:
+                self._purged_at = now
+                try:
+                    self.audit.expire()        # old security-log months (≥ 180 days kept)
+                    self.purge_old()           # no-op when retention_days is 0
+                except Exception:          # noqa: BLE001 - never stop the maintenance loop
+                    pass
             for mobile, p in peers:
                 if self.is_online(mobile):
                     continue
@@ -850,6 +880,46 @@ class Node:
 
     def history(self, conv: str, limit: int = 500) -> list[dict]:
         return self.store.history(conv, limit)
+
+    # ------------------------------------------------------------------ retention
+    PURGE_EVERY = 6 * 3600.0
+
+    def purge_old(self) -> int:
+        """Delete chats older than retention_days (office policy; 0 = keep).
+
+        Removes the messages, undelivered queued chat frames, the chat-list preview of
+        an expired last message, and the bookkeeping of transfers whose message is gone.
+        Files already saved in Downloads are the user's files and are not touched."""
+        if not self.retention_days:
+            return 0
+        cutoff = P.now_ms() - self.retention_days * 86_400_000
+        with self._state_lock:
+            n, q = self.store.purge_before(cutoff)
+            for key, c in self.store.items("conv:").items():
+                if c.get("last_ts", 0) < cutoff and c.get("last_text"):
+                    c["last_text"] = ""
+                    c["unread"] = 0
+                    self.store.put(key, c)
+            stale = 0
+            for prefix in ("xin:", "xout:"):
+                for key, rec in self.store.items(prefix).items():
+                    if self.store.get_message(rec.get("msg_id", "")) is None:
+                        with self._lock:
+                            busy = key in self._incoming or key in self._finishing
+                        if not busy:
+                            if prefix == "xin:":      # unfinished download: its chunks go too
+                                part = self.partial_dir / f"{self.store.tag('part:' + key)}.part"
+                                try:
+                                    part.unlink()
+                                except OSError:
+                                    pass
+                            self.store.delete(key)
+                            stale += 1
+        if n or q:
+            self.audit.event("retention_purge", days=self.retention_days, messages=n, queued=q,
+                             transfers=stale)
+            self._emit("purged", count=n)
+        return n
 
     def _in_id(self, peer: str, wire_id: str) -> str:
         """Local id of a message received from `peer`: scoped to the sender, so another
@@ -1017,6 +1087,12 @@ class Node:
         new.pop("placeholder", None)
         new["left"] = self.me.mobile not in new["members"]
         self.store.put("group:" + new["id"], new)
+        before = set((old or {}).get("members", []))
+        after = set(new["members"])
+        self.audit.event("group_state", gid=new["id"], admin=new.get("admin"), by=actor,
+                         version=new.get("version"), members=len(after),
+                         added=sorted(after - before) if old else [],
+                         removed=sorted(before - after), i_am_member=not new["left"])
         conv = group_conv(new["id"])
         for note in self._describe_change(old, new, actor):
             self._system(conv, note)
@@ -1130,13 +1206,16 @@ class Node:
         if g:
             offer["group"] = g["id"]
             offer["gname"] = g["name"]
-        self.store.put("xout:" + offer["fid"], {"path": str(path), "offer": offer, "recipients": targets,
-                                                "msg_id": mid, "conv": conv})
         info = {k: offer[k] for k in ("fid", "name", "size", "sha256")}
         info["path"] = str(path)
         msg = {"id": mid, "conv": conv, "from": self.me.mobile, "ts": offer["ts"], "text": "",
                "dir": "out", "kind": "file", "file": info, "status": "queued", "delivered_to": []}
-        self.store.add_message(msg)
+        with self._state_lock:              # one step for purge_old: record + message together
+            self.store.put("xout:" + offer["fid"], {"path": str(path), "offer": offer,
+                                                    "recipients": targets, "msg_id": mid, "conv": conv})
+            self.store.add_message(msg)
+        self.audit.event("file_sent", name=info["name"], size=info["size"], sha256=info["sha256"],
+                         to=targets, group=g["id"] if g else "")
         sent = False
         for peer in targets:
             sent = self._send_or_queue(peer, mid, offer) or sent
@@ -1197,6 +1276,8 @@ class Node:
                 if not files.is_allowed(files.safe_name(offer["name"])):
                     rec.update(done=True, failed=True, blocked=True)   # never downloaded
                     status = "blocked"
+                    self.audit.event("file_blocked", mobile=peer, name=files.safe_name(offer["name"]),
+                                     size=offer["size"], sha256=offer["sha256"], reason="type_not_allowed")
                     self._emit("status", text=f"Blocked a file from {self.peer_name(peer)}: only "
                                               f"{files.ALLOWED_TEXT} files are allowed.")
                 if status == "offered" and offer["size"] <= self.auto_download and self._active_downloads(peer) < MAX_ACTIVE_DOWNLOADS_PER_PEER:
@@ -1342,6 +1423,9 @@ class Node:
         try:
             dest = inc.finish()
         except files.BlockedType as e:              # content did not match its type
+            self.audit.event("file_blocked", mobile=rec["peer"], name=rec["offer"]["name"],
+                             size=rec["offer"]["size"], sha256=rec["offer"]["sha256"],
+                             reason="content_does_not_match_type")
             self._emit("status", text=str(e))
             with self._lock:
                 self._incoming.pop(key, None)
@@ -1376,6 +1460,8 @@ class Node:
         rec["path"] = str(dest)
         rec["notified"] = False
         self.store.put(key, rec)
+        self.audit.event("file_received", mobile=rec["peer"], name=dest.name, size=inc.size,
+                         sha256=rec["offer"]["sha256"], saved_to=str(dest))
         with self._lock:
             self._incoming.pop(key, None)
             self._req.pop(key, None)

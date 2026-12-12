@@ -338,6 +338,13 @@ class MainWindow(QMainWindow):
         about = QAction("About", self)
         about.triggered.connect(self._about)
         self.menuBar().addAction(about)
+        self.notice_text = ""                         # set by main.py (core/notice.py)
+        rules = QAction("Rules && privacy", self)
+        rules.triggered.connect(self._show_rules)
+        self.menuBar().addAction(rules)
+        licences = QAction("Licences", self)
+        licences.triggered.connect(self._show_licences)
+        self.menuBar().addAction(licences)
 
         self._set_conv_visible(False)
         self.refresh_lists()
@@ -523,6 +530,19 @@ class MainWindow(QMainWindow):
                           f"(X25519 + Ed25519 + ChaCha20-Poly1305); history is encrypted on disk.<br><br>"
                           f"Listening on TCP port {self.node.tcp_port}.")
 
+    def _show_rules(self):
+        from lanchat.core import notice
+        from .notice import NoticeDialog
+        text = self.notice_text or notice.notice_text(self.node.retention_days, "(see IT)")
+        NoticeDialog(text, accept_needed=False, parent=self).exec()
+
+    def _show_licences(self):
+        from lanchat.core import licences
+        from .notice import NoticeDialog
+        dlg = NoticeDialog(licences.notice_text(), accept_needed=False, parent=self)
+        dlg.setWindowTitle(f"{APP_NAME} - third-party licences")
+        dlg.exec()
+
     # ------------------------------------------------------------------ events
     def _on_event(self, kind: str, data: dict):
         if kind == "message":
@@ -558,6 +578,15 @@ class MainWindow(QMainWindow):
             self._on_meeting(data.get("event"), data.get("meeting") or {})
         elif kind == "status":
             self.statusBar().showMessage(data.get("text", ""), 8000)
+        elif kind == "purged":
+            self.statusBar().showMessage(f"{data.get('count', 0)} old message(s) deleted "
+                                         f"(retention {self.node.retention_days} days).", 10000)
+            if self.current:                          # redraw only: no focus change, no mark-read
+                self.messages.clear()
+                self._widgets.clear()
+                for m in self.node.history(self.current):
+                    self._add_message(m)
+            self._schedule_refresh()
         else:   # peer, conv, group
             self._schedule_refresh()
 
@@ -712,6 +741,7 @@ class MainWindow(QMainWindow):
         running behind a locked window."""
         from .login import LoginDialog
         self._locked = True
+        self.node.audit.event("app_locked")
         if self.meeting_win is not None:
             self.meeting_win.close()                 # leaves the meeting (or ends it, if host)
             self.statusBar().showMessage("You left the meeting because LAN Chat was locked.", 15000)

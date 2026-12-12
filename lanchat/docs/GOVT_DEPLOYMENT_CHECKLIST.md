@@ -38,7 +38,7 @@ Status in the tables means:
 | # | Item | Status |
 |---|---|---|
 | 2.1 | Get a written order from the competent authority on what LAN Chat may carry. Suggested scope: **unclassified, informal coordination only**. Never classified information, and never decisions that belong on file or in e-Office | ❌ office decision |
-| 2.2 | Show this rule to users on first launch and in the help, so they accept it | ❌ not in the app yet (small code change) |
+| 2.2 | Show this rule to users on first launch, so they accept it | ✅ v1.2: the rules and privacy notice must be accepted once (asked again when the text changes); also under **Rules & privacy**. The office can supply its own approved text (`LANCHAT_NOTICE_FILE`) |
 | 2.3 | Decide whether chat counts as a public record. If yes, it needs export and archival, which the app does not have. See §5 | ❌ office decision |
 
 ---
@@ -62,7 +62,7 @@ Status in the tables means:
 | # | Item | Status |
 |---|---|---|
 | 4.1 | **No central server**, so no message content leaves the office LAN or goes outside India | ✅ |
-| 4.2 | Security event logs: failed logins, lockouts, key changes, blocked files, refused connections. The app shows some of these in the UI, but **writes no log file** that IT could collect | ❌ gap: add a local security log, e.g. a file or the Windows Event Log, that IT can collect for 180 days |
+| 4.2 | Security event logs: failed logins, lockouts, key changes, blocked files, refused connections | ✅ v1.2: local security log (`core/audit.py`), JSON lines with a hash chain, kept ≥ 180 days; `LANCHAT_LOG_DIR` lets IT choose the folder. ⚠️ IT still has to **collect** the files (e.g. a scheduled copy to a server); the app has no central upload by design |
 | 4.3 | Clock sync: the OTP login needs a correct clock (±30 s). Point Windows Time to NIC / NPL NTP servers by GPO | ⚠️ office step |
 | 4.4 | Incident procedure: who reports to CERT-In within 6 h if a PC or the app is compromised, a key is stolen or an impersonation is seen. Users should report fingerprint warnings (🔑) to IT | ❌ write it into the SOP |
 | 4.5 | Network logs: firewall logs for TCP 47800 / UDP 47801 at the PC or switch | ⚠️ office step |
@@ -74,8 +74,8 @@ Status in the tables means:
 | # | Item | Status |
 |---|---|---|
 | 5.1 | Personal data used: name (from the Windows sign-in), mobile number, Windows login id, IP address, and in meetings faces, voices and screens. Nothing goes outside the LAN | ✅ minimal, local |
-| 5.2 | **Privacy notice** to users: what is collected, why, where it is stored and for how long | ❌ write it (one page); show it at setup |
-| 5.3 | Retention: chat history is kept until the user deletes it, with no automatic expiry. Set a policy, for example *N* days, then add auto-delete or export | ❌ office decision, then a small code change |
+| 5.2 | **Privacy notice** to users: what is collected, why, where it is stored and for how long | ✅ v1.2: built-in English + Hindi notice (see 2.2). ⚠️ Have the department legal/nodal officer approve the wording, or supply your own |
+| 5.3 | Retention: an automatic expiry for chat history | ✅ v1.2: `--retention-days N` / `LANCHAT_RETENTION_DAYS` (0 = keep). ❌ The office decides *N* (check it against the records rules in 2.3 first) |
 | 5.4 | Records / RTI: if chats must be retained, an **export** to a readable, signed archive is needed. Not in the app yet | ❌ gap if required |
 | 5.5 | Meetings are **not recorded** by the app. If someone wants to record, take consent first; office rules apply | ✅ no recording |
 | 5.6 | Encryption at rest (AES-256-GCM) with the key protected by Windows DPAPI | ✅ |
@@ -115,9 +115,9 @@ Status in the tables means:
 | # | Item | Status |
 |---|---|---|
 | 8.1 | `pip-audit` fails the build on known CVEs; exact versions go in `build-dependencies.txt`; `SHA256SUMS.txt` is produced | ✅ |
-| 8.2 | **SBOM** in a standard format (CycloneDX or SPDX), as the CERT-In SBOM guidelines ask | ❌ gap: add an SBOM step to CI (small change) |
+| 8.2 | **SBOM** in a standard format (CycloneDX or SPDX), as the CERT-In SBOM guidelines ask | ✅ v1.2: CI writes `LanChat-sbom.cdx.json` (CycloneDX, runtime packages only) |
 | 8.3 | **Owner and support:** name who maintains the app, fixes bugs and ships security updates | ❌ office decision |
-| 8.4 | Licences: PySide6 / Qt are **LGPL-3.0**; `cryptography` is Apache-2.0 / BSD; `qrcode` is BSD; Python is PSF. LGPL needs a notice and the ability to replace the Qt libraries. A PyInstaller one-file exe should ship with the licence texts and a note of where the source is | ❌ gap: add a third-party licence notice to the release |
+| 8.4 | Licences: PySide6 / Qt are **LGPL-3.0**; `cryptography` is Apache-2.0 / BSD; `qrcode` is BSD; Python is PSF. LGPL needs a notice and the ability to replace the Qt libraries | ✅ v1.2: `THIRD_PARTY_LICENSES.txt` (full texts) next to the exe and under the **Licences** menu, with the LGPL relinking statement. ⚠️ The office must be able to hand out the LAN Chat source on request |
 | 8.5 | Pin dependency hashes and GitHub Actions SHAs (`SECURITY_REVIEW.md`, recommendations) | ❌ recommended |
 | 8.6 | Source code is hosted on GitHub. Check that the department allows code for an internal tool to sit in that repo. It holds no secrets or personal data | ⚠️ ask |
 
@@ -139,12 +139,7 @@ These come from `SECURITY_REVIEW.md` R1–R6:
 
 1. Get a written scope order: unclassified only (§2).
 2. Human code review, then the manual test on 2–3 PCs.
-3. Close the code gaps:
-   - security log (4.2)
-   - privacy notice and usage rule at setup (2.2, 5.2)
-   - retention / auto-delete (5.3)
-   - SBOM and licence notice (8.2, 8.4)
-   - export, only if records rules need it (5.4)
+3. Code gaps closed in v1.2: security log (4.2), notice and usage rule (2.2, 5.2), retention (5.3), SBOM and licence notice (8.2, 8.4). Still open: export, only if records rules need it (5.4); an IT-signed staff key list (6.4). Set the office values: `LANCHAT_SUBNETS`, `LANCHAT_RETENTION_DAYS`, `LANCHAT_LOG_DIR`, `LANCHAT_NOTICE_FILE`.
 4. CERT-In empanelled audit, then fix its findings.
 5. Code-sign; the CISO adds the exe to the allow-list; IT applies the GPOs (§7).
 6. A pilot with one section for 2–4 weeks, then a wider roll-out.
@@ -160,6 +155,6 @@ These come from `SECURITY_REVIEW.md` R1–R6:
   - CISO ki approval
   - exe pe code-signing
   - allow-list
-- App mein ye cheezein abhi **nahi** hain aur banani padengi: security log file (CERT-In 180 din), privacy notice, retention/auto-delete, SBOM, licence notice, aur zaroorat ho to chat export.
+- v1.2 mein ye ban gaye hain: security log file (CERT-In, 180+ din, hash chain), rules + privacy notice (English + Hindi, accept karna zaroori), retention/auto-delete (`LANCHAT_RETENTION_DAYS`), SBOM (CycloneDX) aur licence notice. Chat export abhi nahi hai (sirf records rules maange to banega). Log files ko collect karna IT ka kaam hai.
 - Achhi baat ye hai ki data LAN se bahar nahi jaata, koi cloud nahi, AD se koi baat nahi, aur encryption pehle se hai.
 - Ye sirf engineering checklist hai. Final faisla department ke CISO / NIC cell ka hai.
