@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- 100% offline lock: the browser itself refuses ANY network request from this page
      (no scripts, styles, fonts, images, frames or connections from outside). Images only from data:/blob:. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-JgOB02fvwIcWChW9d0Al5RLnR6Lr6mGJJwcLUSaEqkk='; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-XGgQujbuA2ITVmM182hCBaFZ4MCj9bWa39xa5pIWu3U='; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="x-dns-prefetch-control" content="off">
 <title>Office Lite</title>
@@ -194,6 +194,7 @@ table.x td input.ced{width:100%;height:100%;border:0;outline:none;font:inherit;p
     <span class="dirty" id="dirty" aria-live="polite"></span>
     <span class="sp"></span>
     <button id="langBtn" title="हिन्दी / English" lang="hi">अ/A</button>
+    <button id="newBtn" title="New file (Ctrl+Alt+N)">＋ New</button>
     <button id="openBtn2">Open</button>
     <button id="saveBtn" title="Ctrl+S">💾 Save</button>
     <button id="saveAsBtn">Save as / Export</button>
@@ -582,6 +583,13 @@ async function save(asNew, fmt) {
 function saveAsDialog() {
   modal(`<h3>Save as / Export</h3>${FORMATS[App.mode].map(([f, l]) => `<button type="button" class="opt" data-f="${f}">${l}</button>`).join('')}<div class="btns"><button data-x>Cancel</button></div>`, m => {
     m.addEventListener('click', e => { const o = e.target.closest('.opt'); if (o) { closeModal(); save(true, o.dataset.f); } });
+  });
+}
+function newDialog() {
+  const ext = prefFormat() === 'odf' ? ODFX : OOXML;
+  const item = (m, label) => `<button type="button" class="opt" data-m="${m}">${T(label)} — ${NAMES[m]} (.${ext[m]})</button>`;
+  modal(`<h3>${T('New file')}</h3>${item('word', 'Blank document')}${item('excel', 'Blank workbook')}${item('ppt', 'Blank presentation')}<div class="btns"><button data-x>Cancel</button></div>`, m => {
+    m.addEventListener('click', e => { const o = e.target.closest('.opt'); if (o) { closeModal(); newDoc(o.dataset.m); } });
   });
 }
 function printDoc() {
@@ -3025,9 +3033,9 @@ function buildOdp(pres) {
    Language (English / हिन्दी) and accessibility labels
    UI text is translated where it is shown; document content is never touched.
    ===================================================================== */
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 const HI = {
-  'Home': 'होम', '⌂ Home': '⌂ होम', 'Open': 'खोलें', '💾 Save': '💾 सेव करें', 'Save as / Export': 'इस रूप में सेव / एक्सपोर्ट', 'File name': 'फ़ाइल का नाम', 'Ctrl+S': 'सेव करें (Ctrl+S)',
+  'Home': 'होम', '⌂ Home': '⌂ होम', 'Open': 'खोलें', '＋ New': '＋ नया', 'New file': 'नई फ़ाइल', 'New file (Ctrl+Alt+N)': 'नई फ़ाइल (Ctrl+Alt+N)', '💾 Save': '💾 सेव करें', 'Save as / Export': 'इस रूप में सेव / एक्सपोर्ट', 'File name': 'फ़ाइल का नाम', 'Ctrl+S': 'सेव करें (Ctrl+S)',
   'Create new': 'नया बनाएँ', 'Blank document': 'खाली दस्तावेज़', 'Blank workbook': 'खाली वर्कबुक', 'Blank presentation': 'खाली प्रेज़ेंटेशन', 'Open file': 'फ़ाइल खोलें',
   'Recent (this session)': 'हाल की फ़ाइलें (इस सत्र में)', 'Nothing opened yet': 'अभी तक कुछ नहीं खोला गया', 'Language': 'भाषा', 'Default format': 'डिफ़ॉल्ट फ़ॉर्मेट',
   'Or drag and drop a document, spreadsheet, presentation, CSV or text file anywhere on this window.': 'या कोई दस्तावेज़, स्प्रेडशीट, प्रेज़ेंटेशन, CSV या टेक्स्ट फ़ाइल इस विंडो पर खींचकर छोड़ें।',
@@ -3150,12 +3158,14 @@ $('#fileIn').onchange = e => { const f = e.target.files[0]; e.target.value = '';
 $('#homeBtn').onclick = goHome;
 $('#saveBtn').onclick = () => save(false);
 $('#saveAsBtn').onclick = saveAsDialog;
+$('#newBtn').onclick = newDialog;
 $('#fname').addEventListener('change', () => { document.title = $('#fname').value + ' - ' + NAMES[App.mode] + ' (Office Lite)'; App.handle = null; });
 document.addEventListener('keydown', e => {
   if (!App.mode) return;
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && k === 's') { e.preventDefault(); e.shiftKey ? saveAsDialog() : save(false); }
   if ((e.ctrlKey || e.metaKey) && k === 'o') { e.preventDefault(); openPicker(); }
+  if (e.ctrlKey && e.altKey && k === 'n') { e.preventDefault(); newDialog(); }
   if ((e.ctrlKey || e.metaKey) && k === 'p' && App.mode !== 'word') { e.preventDefault(); printDoc(); }
 });
 window.addEventListener('beforeunload', e => { if (App.dirty) { e.preventDefault(); e.returnValue = ''; } });
@@ -3193,7 +3203,20 @@ window.addEventListener('dragover', e => e.preventDefault(), true);
 document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('a[href]'); if (a && !a.hasAttribute('download')) { e.preventDefault(); toast('Links are not opened (offline mode): ' + a.getAttribute('href')); } }, true);
 document.addEventListener('auxclick', e => { if (e.target.closest && e.target.closest('a[href]')) e.preventDefault(); }, true);
 window.open = () => null;
-window.OfficeLite = { unzip, zip, importDocx, buildDocx, importXlsx, buildXlsx, importPptx, buildPptx, importOdt, buildOdt, importOds, buildOds, importOdp, buildOdp, evalFormula, Mods, App, openFile, newDoc, parseCSV };
+// "Open with" / double-click on a file: OfficeLite.exe puts the file into this page as base64 text
+// inside an inert <template id="olBoot"> (it never runs). Read it once, remove it, open it like a dropped file.
+(() => {
+  const boot = document.getElementById('olBoot'); if (!boot) return;
+  const name = (boot.dataset.name || 'document').replace(/[\\/:*?"<>|]+/g, '_');
+  const b64 = (boot.content ? boot.content.textContent : boot.textContent).replace(/\s+/g, '');
+  boot.remove();
+  try { history.replaceState(null, '', 'OfficeLite.html'); } catch (e) { }   // F5 then reloads the plain app
+  try {
+    const bin = atob(b64), u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    openFile(new File([u], name), null);
+  } catch (e) { toast('Could not open ' + name, 5000); }
+})();window.OfficeLite = { unzip, zip, importDocx, buildDocx, importXlsx, buildXlsx, importPptx, buildPptx, importOdt, buildOdt, importOds, buildOds, importOdp, buildOdp, evalFormula, Mods, App, openFile, newDoc, parseCSV };
 </script>
 </body>
 </html>

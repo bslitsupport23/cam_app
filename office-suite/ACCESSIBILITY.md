@@ -1,6 +1,6 @@
 # Office Lite — Accessibility statement
 
-Office Lite 1.1.0 aims to meet **WCAG 2.1 Level AA**, which is the level required by the
+Office Lite 1.2.0 aims to meet **WCAG 2.1 Level AA**, which is the level required by the
 *Guidelines for Indian Government Websites and Apps (GIGW 3.0)* and **IS 17802 (Parts 1 and 2)**.
 
 **Status: partially conformant, self-assessed only.** No independent audit has been done and the

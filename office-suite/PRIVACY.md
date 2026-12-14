@@ -1,6 +1,6 @@
 # Office Lite — Privacy statement
 
-Version 1.1.0. Written to help a department show compliance with the **Digital Personal Data
+Version 1.2.0. Written to help a department show compliance with the **Digital Personal Data
 Protection Act, 2023 (DPDP Act)** and the IT Act, 2000. The department remains the *Data Fiduciary*
 for any personal data inside the documents its staff open. Office Lite is a local tool that never
 receives or transmits data, so no third party processes anything.
@@ -14,6 +14,7 @@ receives or transmits data, so no third party processes anything.
 | Where are documents stored? | Only where the user saves them (local disk or a department share), through the normal Save dialog. | `save()` in `OfficeLite.html`. |
 | What does the app itself remember? | Two settings in the browser's local storage on that PC: language (`ol-lang`) and default file format (`ol-format`). The "Recent" list on the home screen holds file **names** in memory only and is gone when the app closes. Document contents are never stored by the app. | Search `localStorage` in `OfficeLite.html`: only `ol-lang` and `ol-format` are read or written. |
 | How can a user delete that? | Close the app (clears Recent). Delete `%LOCALAPPDATA%\OfficeLite` (the app's own Edge profile, created by `OfficeLite.exe`) to remove the two settings. If the HTML file is opened directly in a browser instead, clear that site's data. | `launcher/OfficeLite.cs` (`--user-data-dir`). |
+| What happens when a file is opened from Windows ("Open with")? | `OfficeLite.exe` reads that one file and writes a temporary copy of the app page containing it (as base64 text) to `%LOCALAPPDATA%\OfficeLite\open-<random>.html`, which only that user can read. It is deleted about 20 seconds later, after Edge has loaded it; any leftover older than 2 minutes is deleted on the next start. | `OpenPage` / `TryDelete` in `launcher/OfficeLite.cs`. |
 | Cookies or third-party code? | None. | CSP; `sbom.spdx.json` lists no third-party components. |
 | Cross-border transfer? | Not applicable: nothing is transferred anywhere. | |
 

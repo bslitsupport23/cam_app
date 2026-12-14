@@ -365,3 +365,48 @@ Three independent AI review passes (security, file formats, app logic) read the 
 - No screen-reader test (NVDA/JAWS/Narrator) and no independent accessibility audit.
 - Hindi strings were not reviewed by a native speaker.
 - The code-signing step has not run, because no certificate is configured yet.
+
+---
+
+## 13. Version 1.2.0: open from Windows, New button
+
+### 13.1 How "Open with" works (`launcher/OfficeLite.cs`, `OpenPage`)
+
+The page has no file or network access (by design), so it cannot read a path given on the command line.
+The launcher therefore:
+
+1. accepts only the first argument, resolves it with `Path.GetFullPath`, and allows only the extensions
+   `.docx .xlsx .xlsm .pptx .odt .ods .odp .csv .txt`, files that exist, and files up to 100 MB;
+2. reads the file (shared read, so a file open in another program still works);
+3. writes `open-<GUID>.html` in `%LOCALAPPDATA%\OfficeLite`: the embedded app page with
+   `<template id="olBoot" data-name="FILE NAME">BASE64</template>` inserted right after `<body>`.
+   The file name is HTML-encoded (`WebUtility.HtmlEncode`); the content is base64 (only `A–Z a–z 0–9 + / =`).
+   A `<template>` is inert: nothing inside it is parsed as active content or loaded;
+4. opens that page in the same locked-down Edge app window, waits 20 s, deletes the page; leftovers older
+   than 2 minutes are removed on every start.
+
+The app script is unchanged and still pinned by the CSP hash; the boot code (search `olBoot`) reads the
+template once, removes it, decodes the base64 into a `File`, and calls the normal `openFile`, so every
+existing limit and sanitizer applies. `history.replaceState` points the address at `OfficeLite.html` so F5
+reloads the plain app. Such files have no File System Access handle, so **Save** shows a Save dialog.
+
+**Reviewer notes:** the temporary page contains the document in clear text for about 20 s inside the
+user's own profile folder (same protection as the user's documents). If the launcher is killed during the
+wait, the copy stays until the next start.
+
+### 13.2 New button
+
+`newDialog()` offers the three blank document types (in the default format); `newDoc()` still asks before
+discarding unsaved changes. Shortcut **Ctrl+Alt+N** (Ctrl+N is reserved by Edge for a new window).
+
+### 13.3 Tests done
+
+- Called the compiled exe's `OpenPage` and loaded the result in headless Edge: a CSV with a Hindi and
+  `& '` file name and `"`, `&`, `<b>` and a formula in the content opened in Excel mode with the content
+  shown as text; a hand-made ODT opened in Word mode with its heading and paragraph; the template was
+  gone from the DOM; no console errors or CSP violations.
+- `.ps1` file → refused ("cannot open .ps1 files"); missing file → "File not found".
+- New button and Ctrl+Alt+N: dialog lists the three types with the right extensions, opens the chosen
+  editor; labels translate to Hindi.
+- Not tested: an actual double-click from Explorer after setting "Open with" (needs the user's PC), and
+  very large files near 100 MB.

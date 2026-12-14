@@ -1,4 +1,4 @@
-# Office Lite 1.1.0 — Compliance mapping for Indian government use
+# Office Lite 1.2.0 — Compliance mapping for Indian government use
 
 This document maps the guidelines that usually apply when a Government of India ministry,
 department, PSU or state body adopts desktop software, to **what Office Lite does in code**
@@ -57,7 +57,7 @@ No personal data collected, stored or transmitted; only two settings kept locall
 | Requirement | Office Lite | Evidence |
 |---|---|---|
 | Clear licence; source available | MIT licence; full source in the repository (one readable HTML file + one C# file). | `LICENSE`. |
-| Versioned releases with change history | Version 1.1.0 shown on the home screen and in exe properties; changelog kept. | `APP_VERSION`, `AssemblyVersion`, `CHANGELOG.md`. |
+| Versioned releases with change history | Version 1.2.0 shown on the home screen and in exe properties; changelog kept. | `APP_VERSION`, `AssemblyVersion`, `CHANGELOG.md`. |
 
 ## Part B — Still to be done officially before use in an Indian government organisation
 

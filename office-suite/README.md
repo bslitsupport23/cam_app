@@ -1,6 +1,6 @@
 # Office Lite
 
-A small offline office suite in one file. It has Word, Excel and PowerPoint, and it opens and saves **OpenDocument** (`.odt`, `.ods`, `.odp`, the Government of India open standard and the default) and **Microsoft Office** (`.docx`, `.xlsx`, `.pptx`) files. Interface in **English and à¤¹à¤¿à¤¨à¥à¤¦à¥€**. Version 1.1.0 (see [CHANGELOG.md](CHANGELOG.md)). You don't install anything, it needs no internet, and it uses no outside libraries.
+A small offline office suite in one file. It has Word, Excel and PowerPoint, and it opens and saves **OpenDocument** (`.odt`, `.ods`, `.odp`, the Government of India open standard and the default) and **Microsoft Office** (`.docx`, `.xlsx`, `.pptx`) files. Interface in **English and à¤¹à¤¿à¤¨à¥à¤¦à¥€**. Version 1.2.0 (see [CHANGELOG.md](CHANGELOG.md)). You don't install anything, it needs no internet, and it uses no outside libraries.
 
 ## 100% offline
 
@@ -30,7 +30,11 @@ A small offline office suite in one file. It has Word, Excel and PowerPoint, and
 
 ## Start
 
-Double-click **`Open Office Lite.bat`**. It opens in its own Edge window. You can also double-click `OfficeLite.html` to open it in any modern browser.
+Double-click **`OfficeLite.exe`** (or `Open Office Lite.bat`). It opens in its own Edge window. You can also double-click `OfficeLite.html` to open it in any modern browser.
+
+* **New file:** the home screen tiles, or the **＋ New** button at the top while you are working (keyboard: **Ctrl+Alt+N**).
+* **Open a file directly:** right-click a `.odt .ods .odp .docx .xlsx .pptx .csv .txt` file → *Open with* → *Choose another app* → *Look for another app on this PC* → pick `OfficeLite.exe` (tick *Always use this app* if you want). Double-clicking such files then opens them straight in Office Lite. Dragging a file onto `OfficeLite.exe` works too.
+* A file opened this way is read into Office Lite; **Save** then asks where to save (pick the same file to overwrite it). Only files opened with *Open* inside the app can be saved back silently. Files over 100 MB are refused.
 
 ## What it can do
 
@@ -67,6 +71,6 @@ The exe is built on GitHub's servers from the **`office-lite`** branch. This is 
 3. Download the artifact. It contains `OfficeLite.exe` (about 280 KB), `SHA256SUMS.txt` and `sbom.spdx.json`. The exe is Authenticode-signed only if the repository owner has added a code-signing certificate as the secrets `SIGNING_CERT_PFX_BASE64` and `SIGNING_CERT_PASSWORD`.
 4. Double-click `OfficeLite.exe`. It opens Office Lite in an offline-locked Edge window (separate profile, all traffic sent to a dead proxy, background services off). The app is unpacked to `%LOCALAPPDATA%\OfficeLite`.
 
-To publish a release instead, push a tag such as `office-lite-v1.1.0`.
+To publish a release instead, push a tag such as `office-lite-v1.2.0`.
 
 The build does nothing but compile with the C# compiler that ships with Windows. It downloads no packages. It fails if the CSP hash doesn't match the shipped script, if any external script or style reference appears, or if the script uses any network API. To build locally: `powershell -ExecutionPolicy Bypass -File build-exe.ps1` → `dist\OfficeLite.exe`.

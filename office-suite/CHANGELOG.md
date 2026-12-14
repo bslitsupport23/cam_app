@@ -3,6 +3,15 @@
 All notable changes to Office Lite. Versions follow [Semantic Versioning](https://semver.org/).
 The version is shown on the home screen and in the exe's file properties.
 
+## 1.2.0 — 2026-12-14
+
+### Added
+- **Open files directly from Windows**: `OfficeLite.exe <file>` ("Open with", double-click after
+  choosing Office Lite as the app, or dragging a file onto the exe) opens that document. Only
+  `.odt .ods .odp .docx .xlsx .xlsm .pptx .csv .txt` up to 100 MB are accepted.
+- **＋ New** button in the title bar (and **Ctrl+Alt+N**) to start a blank document, workbook or
+  presentation without going back to the home screen.
+
 ## 1.1.0 — 2026-12-12
 
 ### Added
