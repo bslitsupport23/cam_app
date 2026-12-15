@@ -1,11 +1,11 @@
 name: Build Windows EXE (hardened)
 
-# Runs on every push to main, or by hand from the Actions tab ("Run workflow").
+# Runs on every push to the modly-secure-build branch, or by hand from the Actions tab ("Run workflow").
 # Produces the unsigned NSIS installer as a downloadable workflow artifact.
 # Nothing is published to a release.
 on:
   push:
-    branches: [main]
+    branches: [modly-secure-build]
   workflow_dispatch:
 
 permissions:
