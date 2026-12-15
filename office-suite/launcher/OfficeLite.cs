@@ -16,12 +16,12 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Office Lite")]
-[assembly: AssemblyDescription("Offline Word, Excel and PowerPoint")]
+[assembly: AssemblyDescription("Offline Word, Excel and PowerPoint. Developed by BSL IT Support.")]
 [assembly: AssemblyProduct("Office Lite")]
-[assembly: AssemblyCompany("Office Lite")]
-[assembly: AssemblyCopyright("Office Lite")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyCompany("BSL IT Support")]
+[assembly: AssemblyCopyright("Copyright (c) 2026 BSL IT Support")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 static class OfficeLiteLauncher
 {

@@ -3,6 +3,46 @@
 All notable changes to Office Lite. Versions follow [Semantic Versioning](https://semver.org/).
 The version is shown on the home screen and in the exe's file properties.
 
+## 1.3.0 — 2026-12-15
+
+### Added — Excel works much more like Microsoft Excel
+- **Selection box with a fill handle** (the small square at the bottom-right corner). Drag it to
+  continue a series (1, 2, 3…; dates; Item1, Item2…; Jan, Feb…; Monday…) or copy formulas with
+  adjusted references; hold **Ctrl** to switch between copy and series; double-click it to fill
+  down as far as the data next to it.
+- Mouse: drag to select, click column/row headers (drag for several), the corner button selects
+  all, drag a row header's bottom edge to change row height, double-click to auto-fit.
+- **Right-click menu** (also Shift+F10 / Menu key): cut, copy, paste, paste values, insert/delete
+  rows and columns, clear, merge, wrap, format painter, sort, filter, freeze, row height,
+  column width.
+- Ribbon groups like Excel's Home tab: font and size, strikethrough, **borders**, fill and font
+  colour, **wrap text**, **merge & center**, number formats, ₹ / % / comma, **increase / decrease
+  decimals**, insert / delete, **freeze panes**, AutoSum, **fx Insert function** dialog (search,
+  category, description), sort, **filter** (▾ in the header row with a value checklist), clear,
+  find & replace, **format painter**.
+- Formula editing: **click or drag cells to insert references**, coloured boxes around the
+  references, **function suggestions** as you type (Tab accepts), argument tooltip, **F4** toggles
+  `$`, Ctrl+Enter fills the whole selection, Ctrl+; date, Ctrl+Shift+; time.
+- Keyboard: Ctrl+arrows, Ctrl+Shift+arrows, Ctrl+Space / Shift+Space, Ctrl+A (current region,
+  then all), Ctrl+Home / Ctrl+End, Ctrl+PageUp/PageDown between sheets, Ctrl+5 strikethrough,
+  Ctrl+Shift+L filter, Esc clears the copy marquee.
+- About 100 more functions, including SUMIFS, COUNTIFS, AVERAGEIFS, MAXIFS, MINIFS, IFS, SWITCH,
+  IFNA, XLOOKUP, INDEX, MATCH, CHOOSE, DATE, EDATE, EOMONTH, DATEDIF, NETWORKDAYS, WEEKDAY,
+  TEXT with format codes, TEXTJOIN, SUBSTITUTE, FIND, SEARCH, LARGE, SMALL, RANK, STDEV, VAR,
+  SUMPRODUCT, PMT, FV, PV, ROW, COLUMN, ROWS, COLUMNS, IS… functions.
+- Saved in `.xlsx` and `.ods`: merged cells, borders, wrap text, font name/size, strikethrough,
+  decimals, row heights, frozen panes and the filter range. Copy, clear and fill skip rows hidden
+  by a filter, as in Excel.
+
+### Changed
+- Developer: **BSL IT Support** (home screen, exe properties, `LICENSE`, SBOM supplier).
+- New app icon: an original steel design (brushed-steel plate, molten-steel slab, "BSL"), at
+  16–256 px so the taskbar icon is sharp; the same icon is the window icon.
+
+### Not yet supported
+- Charts, conditional formatting, hiding columns, data validation, and saving the filter's
+  chosen values (the filter buttons are saved, the selection is not).
+
 ## 1.2.0 — 2026-12-14
 
 ### Added

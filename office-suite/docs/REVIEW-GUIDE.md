@@ -410,3 +410,59 @@ discarding unsaved changes. Shortcut **Ctrl+Alt+N** (Ctrl+N is reserved by Edge 
   editor; labels translate to Hindi.
 - Not tested: an actual double-click from Explorer after setting "Open with" (needs the user's PC), and
   very large files near 100 MB.
+
+## 14. Version 1.3.0: Excel-like grid, more functions, BSL branding
+
+### 14.1 What was added and where (all in `OfficeLite.html`)
+| Area | Code |
+|---|---|
+| Selection box, fill handle, copy marquee, formula reference boxes | `.x-selbox`, `.x-handle`, `.x-ants`, `.x-ref` CSS; `drawSel`, `drawRefs`, `boxOf` |
+| Autofill rules | `fillSeries`, `autoFill`, `dragFill`, `fillDownDbl` |
+| Mouse, keyboard, right-click menu | `bind`, `key`, `arrow`, `ctrlA`, `menu`, `menuCmd` |
+| Merge, borders, wrap, freeze, filter, row height, decimals | `mergeToggle`, `borders`/`borderCss`, `freeze`/`computeFreeze`, `toggleFilter`/`applyFilter`/`filterDialog`, `sh.rowH`, `decimals` |
+| Formula editing help | `canPoint`/`pointAt`, `acUpdate` (suggestions), `hintUpdate` (tooltip), `toggleAbs` (F4), `fxDialog`, `FN_HELP` |
+| New functions | `Object.assign(FN, {...})` after `FN.IFERROR.lazy`, `fmtCode`/`fmtDate` (TEXT), `ifsMask` |
+| File formats | `importXlsx`/`sheetExtras`/`buildXlsx` (fonts, borders, numFmts 169+, row `ht`, `pane`, `autoFilter`, `mergeCells`); `importOds`/`buildOds` (spans + covered cells, `fo:border-*`, `fo:wrap-option`, row styles, `database-range`, `settings.xml` freeze) |
+| Branding | `<meta name="author">`, favicon (`<link rel="icon">` data: SVG), `.logo`, `#verLine`; `AssemblyCompany`/`AssemblyCopyright`; `LICENSE`; SBOM supplier; icon drawing in `build-exe.ps1` |
+
+### 14.2 Security review of the new code
+* A security review (automated, same threat model as §6: a malicious file or paste) of every
+  new code path found **no exploitable issue**. What was checked:
+  * Every `innerHTML` with file-derived text (filter list, suggestions, tooltip, menus, dialogs)
+    uses `escH`; cell contents use `textContent`.
+  * Fonts from files pass `safeFont`, colours `safeColor`/`hex`, sizes are clamped, borders are
+    only the letters t/l/b/r, so nothing from a file reaches CSS unchecked.
+  * XML written to saved files is rebuilt from numbers (`key()`, clamped sizes) or passes `escX`
+    (sheet names, font names, format codes).
+  * `riskyFormula` still runs on every formula at export, so formulas created by fill, Ctrl+Enter
+    or paste are still checked.
+  * The build gate now allows only a `data:` favicon `<link>`. The CSP still blocks any external
+    or `data:` stylesheet.
+* No new network API was added; the build's network-API gate still passes.
+
+### 14.3 Code review findings (fixed in this version)
+| # | Finding | Fix |
+|---|---|---|
+| C1 | Undo did not undo "AutoFit column width" from the right-click menu | Snapshot taken before the change |
+| C2 | Copy / cut / clear / fill / Ctrl+Enter / formatting also changed rows hidden by a filter | Hidden rows are skipped (`shown(r)`); paste keeps each row's own formula offset |
+| C3 | Menu key could open the right-click menu twice | The `contextmenu` event is ignored while a menu is open |
+| C4 | `TEXT(-0.04,"0.0")` lost the minus sign | Sign taken from the value |
+| C5 | Saving `.ods` dropped values that sit under a merged area (possible in Excel files) | Written inside `covered-table-cell` |
+| C6 | Frozen panes were not saved in `.ods` | Written to and read from `settings.xml` |
+
+### 14.4 Tests done (Edge, through the page's own functions and real mouse/keyboard events)
+* 30 new functions checked against the values Excel gives: SUMIFS, COUNTIFS, XLOOKUP, INDEX,
+  MATCH, DATE with day overflow, EOMONTH, DATEDIF, NETWORKDAYS, PMT, TEXT date/number/percent
+  codes, STDEV.S, SUMPRODUCT, SEARCH with wildcards, ROW/COLUMN, COUNTBLANK and others.
+* Drag-select, fill-handle drag (months, numbers, Item1…, dates, formulas), autocomplete with
+  Tab, argument tooltip, click-and-drag to insert a range into a formula, F4, Ctrl+Enter,
+  Ctrl+arrows, Shift+Space, Insert-function dialog, filter dialog, right-click menu and Esc.
+* Merge, borders, bold/size/wrap, ₹ with 0 decimals, freeze, filter + sort: saved to `.xlsx`
+  and `.ods`, read back, and the same properties came back.
+* Word and PowerPoint still open; no console errors.
+
+### 14.5 Not tested (do this before deployment)
+* Opening the new `.xlsx`/`.ods` files in real Microsoft Excel and LibreOffice (merges, borders,
+  frozen panes, filter buttons, custom decimal formats).
+* The new icon on a real taskbar (only rendered and viewed as images here).
+* Very large sheets with whole-column selections (speed).

@@ -1,4 +1,4 @@
-# Office Lite 1.2.0 — Compliance mapping for Indian government use
+# Office Lite 1.3.0 — Compliance mapping for Indian government use
 
 This document maps the guidelines that usually apply when a Government of India ministry,
 department, PSU or state body adopts desktop software, to **what Office Lite does in code**
@@ -57,14 +57,15 @@ No personal data collected, stored or transmitted; only two settings kept locall
 | Requirement | Office Lite | Evidence |
 |---|---|---|
 | Clear licence; source available | MIT licence; full source in the repository (one readable HTML file + one C# file). | `LICENSE`. |
-| Versioned releases with change history | Version 1.2.0 shown on the home screen and in exe properties; changelog kept. | `APP_VERSION`, `AssemblyVersion`, `CHANGELOG.md`. |
+| Versioned releases with change history | Version 1.3.0 shown on the home screen and in exe properties; developer (BSL IT Support) shown on the home screen, in exe properties (Company, Copyright), `LICENSE` and the SBOM supplier; changelog kept. | `APP_VERSION`, `AssemblyVersion`, `CHANGELOG.md`. |
 
 ## Part B — Still to be done officially before use in an Indian government organisation
 
 These cannot be done in code. Each needs a person, an organisation or a certificate.
 
 1. **Owner and licence decision.** Decide the legal owner (department / vendor / NIC), confirm
-   the MIT licence and the copyright line in `LICENSE`, and name who supports and patches it.
+   the MIT licence and the copyright line in `LICENSE` (now "BSL IT Support"; change it if the
+   legal owner is the organisation, for example SAIL / Bokaro Steel Plant), and name who supports and patches it.
 2. **Security audit by a CERT-In empanelled auditor** (application security + source-code
    review). Fix findings, get the *Safe-to-Host / security audit certificate* the department asks for.
    Re-audit after major changes.
