@@ -178,7 +178,7 @@ test('validateStorageLocation refuses drive roots, system folders and home', () 
   const userData = 'C:\\Users\\Tester\\AppData\\Roaming\\Modly'
   const opts = { platform: 'win32' as const, homeDir: home, appDir: 'C:\\Program Files\\Modly\\resources\\app.asar' }
   for (const bad of ['E:\\', 'C:\\Windows', 'C:\\Users', home, 'C:\\Users\\Tester\\AppData']) {
-    assert.throws(() => validateStorageLocation(bad, userData, opts), undefined, bad)
+    assert.throws(() => validateStorageLocation(bad, userData, opts), Error, bad)
   }
   assert.equal(validateStorageLocation('E:\\.Modly', userData, opts), 'E:\\.Modly')
   assert.equal(validateStorageLocation('D:\\Models', userData, opts), 'D:\\Models')

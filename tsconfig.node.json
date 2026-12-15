@@ -22,6 +22,8 @@
   },
   "include": [
     "electron.vite.config.*",
-    "electron/**/*"
+    "electron/**/*",
+    "src/shared/types/artifacts.ts",
+    "src/shared/types/assetLibrary.ts"
   ]
 }
