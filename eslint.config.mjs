@@ -42,7 +42,7 @@ export default defineConfig(
   },
   // CommonJS files (Node, require/module)
   {
-    files: ['scripts/**/*.{js,cjs}', 'shims/**/*.js', 'tailwind.config.js', 'postcss.config.js', '**/*.cjs'],
+    files: ['scripts/**/*.{js,cjs}', 'tailwind.config.js', 'postcss.config.js', '**/*.cjs'],
     languageOptions: {
       sourceType: 'commonjs',
       globals: { ...globals.node }
