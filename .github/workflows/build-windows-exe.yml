@@ -43,14 +43,23 @@ jobs:
       - name: Install Python test dependencies
         run: pip install -r api/requirements.txt
 
-      - name: Typecheck
-        run: npx tsc -p tsconfig.web.json --noEmit && npx tsc -p tsconfig.node.json --noEmit
-        continue-on-error: true
+      - name: Typecheck (renderer)
+        run: npx tsc -p tsconfig.web.json --noEmit
+
+      - name: Typecheck (main + preload)
+        if: always()
+        run: npx tsc -p tsconfig.node.json --noEmit
+
+      - name: Lint
+        if: always()
+        run: npx eslint .
 
       - name: Node tests
+        if: always()
         run: npm run test:node
 
       - name: Python tests
+        if: always()
         shell: bash
         working-directory: api
         run: |

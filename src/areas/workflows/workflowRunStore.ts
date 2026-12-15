@@ -909,7 +909,9 @@ export const useWorkflowRunStore = create<WorkflowRunStore>((set, get) => {
         // active loop (or the union of several For Each loops sharing a boundary);
         // re-iterations then execute only those members and skip everything else in
         // the range. null = first pass / no active loop (run all nodes once).
-        let activeLoopBody: Set<string> | null = null
+        // Reassigned inside the loop-control callbacks below; the cast keeps TS from
+        // narrowing it to `null` at the use sites.
+        let activeLoopBody = null as Set<string> | null
 
         // End-of-body handler for While containers. Called after each pre-phase node;
         // when the index is a loop's last body node, it either jumps back (auto N× or
