@@ -14,13 +14,17 @@ permissions:
 jobs:
   test:
     runs-on: windows-latest
-    # The runner's default TEMP is an 8.3 short path (C:\Users\RUNNER~1\...),
-    # while the app resolves paths to their long form, so path-equality tests
-    # would compare two spellings of the same folder. runner.temp is long-form.
-    env:
-      TEMP: ${{ runner.temp }}
-      TMP: ${{ runner.temp }}
     steps:
+      # The runner's default TEMP is an 8.3 short path (C:\Users\RUNNER~1\...),
+      # while the app resolves paths to their long form, so path-equality tests
+      # would compare two spellings of the same folder. RUNNER_TEMP is long-form.
+      # (The runner context is not available in job-level env, hence a step.)
+      - name: Use a long-form TEMP
+        shell: pwsh
+        run: |
+          "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+          "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+
       - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
