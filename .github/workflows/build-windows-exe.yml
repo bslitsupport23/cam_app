@@ -40,9 +40,22 @@ jobs:
         run: npm run test:node
 
       - name: Python tests
-        run: npm run test:py
+        shell: bash
+        working-directory: api
+        run: |
+          set +e
+          python -m unittest discover -s tests > ../pytest.log 2>&1
+          code=$?
+          tail -n 40 ../pytest.log
+          # Surface each failing test (and the summary) as an annotation, so the
+          # result is readable without opening the raw log.
+          grep -E "^(FAIL|ERROR): |^(FAILED|OK)|Error: |ModuleNotFoundError" ../pytest.log | sort -u | head -40 | while IFS= read -r line; do
+            echo "::error title=python-tests::$line"
+          done
+          exit $code
 
       - name: npm audit (report only)
+        if: always()
         run: npm audit --omit=dev
         continue-on-error: true
 
