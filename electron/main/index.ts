@@ -1,4 +1,5 @@
 import { app, BrowserWindow, session } from 'electron'
+import { installRequestFilter, isSandboxed } from './sandbox'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { setupIpcHandlers } from './ipc-handlers'
@@ -10,6 +11,7 @@ import { reconcileInterruptedExtensionInstalls } from './extension-install-recov
 import { getSettings } from './settings-store'
 import { APP_HEADER, getAppSecret, isApiRequest, isAppNavigation } from './api-guard'
 import { handleThumbnailProtocol, registerThumbnailScheme } from './asset-thumbnail-protocol'
+import { THUMBNAIL_PROTOCOL } from './asset-thumbnail-cache'
 import { openExternalSafe } from './external-url'
 
 let mainWindow: BrowserWindow | null = null
@@ -119,6 +121,7 @@ app.whenReady().then(async () => {
   })
 
   handleThumbnailProtocol()
+  installRequestFilter([`${THUMBNAIL_PROTOCOL}:`])
 
   // Sync built-in extensions from app resources to userData
   syncBuiltinExtensions()
@@ -136,7 +139,8 @@ app.whenReady().then(async () => {
   pythonBridge = new PythonBridge()
   pythonBridge.setWindowGetter(() => mainWindow)
   setupIpcHandlers(pythonBridge, () => mainWindow)
-  initAutoUpdater(() => mainWindow)
+  // The offline sandbox never asks GitHub for updates.
+  if (!isSandboxed()) initAutoUpdater(() => mainWindow)
 
   // The backend refuses requests from web pages, and the packaged window's
   // file:// pages look like one (Origin: null). The secret header proves they

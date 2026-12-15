@@ -52,6 +52,24 @@ export function getEmbeddedPythonExe(): string {
   return process.platform === 'win32' ? join(dir, 'python.exe') : join(dir, 'bin', 'python3')
 }
 
+/**
+ * CI installs api/requirements.txt straight into the bundled Python and writes
+ * this marker with the requirements hash (scripts/prebundle-python.mjs). Then
+ * the app needs no venv and no pip at first run, so it works with no network.
+ */
+const PREBUNDLED_MARKER = 'modly-prebundled.json'
+
+export function isPrebundled(): boolean {
+  try {
+    const marker = JSON.parse(
+      readFileSync(join(getEmbeddedPythonDir(), PREBUNDLED_MARKER), 'utf-8'),
+    ) as { requirementsHash?: string }
+    return marker.requirementsHash === hashRequirements() && existsSync(getEmbeddedPythonExe())
+  } catch {
+    return false
+  }
+}
+
 /** Venv lives inside dependenciesDir on Windows (user-configurable drive), userData on Linux. */
 export function getVenvDir(userData: string): string {
   if (process.platform === 'win32') {
@@ -61,6 +79,7 @@ export function getVenvDir(userData: string): string {
 }
 
 export function getVenvPythonExe(userData: string): string {
+  if (isPrebundled()) return getEmbeddedPythonExe()
   const venvDir = getVenvDir(userData)
   return process.platform === 'win32'
     ? join(venvDir, 'Scripts', 'python.exe')
@@ -70,6 +89,7 @@ export function getVenvPythonExe(userData: string): string {
 // ─── Setup state ──────────────────────────────────────────────────────────────
 
 export function checkSetupNeeded(userData: string): boolean {
+  if (isPrebundled()) return false
   const jsonPath = join(userData, 'python_setup.json')
   if (!existsSync(jsonPath)) return true
   try {

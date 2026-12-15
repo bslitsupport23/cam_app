@@ -1,7 +1,8 @@
 name: Build Windows EXE (hardened)
 
 # Runs on every push to the modly-secure-build branch, or by hand from the Actions tab ("Run workflow").
-# Produces the unsigned NSIS installer as a downloadable workflow artifact.
+# Produces the unsigned portable app (zip: unpack anywhere, run Modly.exe; all
+# data stays in ModlyData next to it, no network) as a workflow artifact.
 # Nothing is published to a release.
 on:
   push:
@@ -85,26 +86,40 @@ jobs:
       - name: Download Python embed
         run: node scripts/download-python-embed.js
 
-      - name: Build & package (Windows)
+      # The only step that downloads Python packages, on this build machine.
+      # The packaged app then never runs pip and needs no network.
+      - name: Pre-bundle Python packages into the embed
+        run: node scripts/prebundle-python.mjs
+
+      - name: Drawing-to-3D and offline-guard tests on the bundled Python
+        shell: bash
+        working-directory: api
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: ../resources/python-embed/python.exe -m unittest -v tests.test_drawing3d tests.test_offline_guard
+
+      - name: Build & package (Windows, portable zip)
         shell: bash
         run: npm run build && npx electron-builder --win --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
-      - name: SHA-256 of installer
+      - name: SHA-256 of the portable zip
         shell: pwsh
         run: |
-          Get-ChildItem dist/Modly-Setup-*.exe | ForEach-Object {
+          Get-ChildItem dist/Modly-Portable-*.zip | ForEach-Object {
             $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash
             "$h  $($_.Name)" | Tee-Object -FilePath dist/SHA256SUMS.txt -Append
           }
 
-      - name: Upload installer
+      - name: Upload portable zip
         uses: actions/upload-artifact@v7
         with:
-          name: Modly-Windows-Installer
+          name: Modly-Windows-Portable
           path: |
-            dist/Modly-Setup-*.exe
+            dist/Modly-Portable-*.zip
             dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
+          # Already compressed.
+          compression-level: 0

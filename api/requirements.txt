@@ -31,3 +31,9 @@ certifi==2026.11.20
 # recent MSVC and crashes (access violation) on PCs whose System32
 # msvcp140.dll is older; services/msvc_runtime.py preloads these copies.
 msvc-runtime==14.51.36231; sys_platform == "win32"
+
+# Drawing -> 3D (offline, CPU only): OpenCV reads the scan, shapely cleans the
+# outlines, mapbox-earcut lets trimesh triangulate them for extrusion.
+opencv-python-headless==5.1.0.95
+shapely==2.2.0
+mapbox-earcut==2.1.0

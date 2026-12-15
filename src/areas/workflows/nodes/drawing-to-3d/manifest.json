@@ -1,0 +1,76 @@
+{
+  "id": "drawing-to-3d",
+  "name": "Drawing to 3D Layout",
+  "type": "process",
+  "entry": "processor.py",
+  "version": "1.0.0",
+  "author": "Modly",
+  "description": "Turns a scan or photo of a 2D factory or site drawing into a 3D layout: walls, columns, buildings, zones, machines, racks, conveyors, cables and underground paths. Runs fully offline on the CPU, no AI model needed. A .plan.json with everything found is saved next to the GLB.",
+  "nodes": [
+    {
+      "id": "convert",
+      "name": "Convert Drawing",
+      "input": "image",
+      "output": "mesh",
+      "params_schema": [
+        {
+          "id": "drawing_width_m",
+          "label": "Drawing Width (m)",
+          "type": "float",
+          "default": 100,
+          "min": 1,
+          "max": 10000,
+          "step": 1,
+          "tooltip": "Real-world width, in metres, of everything the whole image shows from its left edge to its right edge. All sizes are worked out from this."
+        },
+        {
+          "id": "height_m",
+          "label": "Height (m)",
+          "type": "float",
+          "default": 6,
+          "min": 0.1,
+          "max": 200,
+          "step": 0.5,
+          "tooltip": "One height used for every wall, building, machine, rack and conveyor."
+        },
+        {
+          "id": "wall_min_thickness_m",
+          "label": "Min Wall Thickness (m)",
+          "type": "float",
+          "default": 0.15,
+          "min": 0.01,
+          "max": 5,
+          "step": 0.05,
+          "tooltip": "Strokes at least this thick (and clearly thicker than the normal pen) become walls."
+        },
+        {
+          "id": "building_min_m2",
+          "label": "Min Building Area (m²)",
+          "type": "float",
+          "default": 400,
+          "min": 10,
+          "max": 1000000,
+          "step": 10,
+          "tooltip": "Closed outlines at least this big become building shells; smaller ones are machines, racks, conveyors or zones."
+        },
+        {
+          "id": "underground_depth_m",
+          "label": "Underground Depth (m)",
+          "type": "float",
+          "default": 1,
+          "min": 0.1,
+          "max": 20,
+          "step": 0.1,
+          "tooltip": "How deep dashed lines (underground paths) are shown below the floor."
+        },
+        {
+          "id": "correct_perspective",
+          "label": "Straighten Photo",
+          "type": "boolean",
+          "default": true,
+          "tooltip": "If the picture is a photo of the sheet taken at an angle, find the sheet edges and flatten it."
+        }
+      ]
+    }
+  ]
+}
