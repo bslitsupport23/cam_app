@@ -7,7 +7,7 @@ interface UpdateModalProps {
   onDismiss: () => void
 }
 
-export function UpdateModal({ currentVersion, latestVersion, onDismiss }: UpdateModalProps): JSX.Element {
+export function UpdateModal({ currentVersion, latestVersion, onDismiss }: UpdateModalProps): React.JSX.Element {
   const handleDownload = (): void => {
     window.open('https://github.com/lightningpixel/modly/releases', '_blank')
   }

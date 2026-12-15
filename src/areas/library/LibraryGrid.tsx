@@ -45,7 +45,7 @@ const CAPABILITY_ICONS: Record<AssetCapability | 'unknown', readonly IconShape[]
   unknown: [['rect', { x: 4, y: 4, width: 16, height: 16, rx: 2 }]],
 }
 
-export function CapabilityIcon({ capability, size = 18, className }: { capability?: AssetCapability, size?: number, className?: string }): JSX.Element {
+export function CapabilityIcon({ capability, size = 18, className }: { capability?: AssetCapability, size?: number, className?: string }): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className}>
       {CAPABILITY_ICONS[capability ?? 'unknown'].map(([tag, attrs], i) => createElement(tag, { key: i, ...attrs }))}
@@ -62,7 +62,7 @@ export function formatEntryDate(entry: ProjectedAssetLibraryEntry): string | nul
 }
 
 /** The asset's thumbnail, or its capability icon until one is rendered (or if it fails to load). */
-export function Thumbnail({ entry, iconSize }: { entry: ProjectedAssetLibraryEntry, iconSize: number }): JSX.Element {
+export function Thumbnail({ entry, iconSize }: { entry: ProjectedAssetLibraryEntry, iconSize: number }): React.JSX.Element {
   const url = useAssetThumbnailUrl(entry)
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
   if (url && url !== failedUrl) {
@@ -84,7 +84,7 @@ export function Thumbnail({ entry, iconSize }: { entry: ProjectedAssetLibraryEnt
   )
 }
 
-function LockBadge(): JSX.Element {
+function LockBadge(): React.JSX.Element {
   return (
     <span className="absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-md bg-zinc-950/80 text-zinc-400 ring-1 ring-zinc-700/60">
       <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
@@ -94,7 +94,7 @@ function LockBadge(): JSX.Element {
   )
 }
 
-function Spinner(): JSX.Element {
+function Spinner(): React.JSX.Element {
   return <span className="h-5 w-5 animate-spin rounded-full border-2 border-white/25 border-t-white" aria-hidden="true" />
 }
 
@@ -124,7 +124,7 @@ function tileA11y({ entry, selected, tabStop, onSelect, onOpen, onKeyDown }: Til
   } as const
 }
 
-function GridTile(props: TileProps): JSX.Element {
+function GridTile(props: TileProps): React.JSX.Element {
   const { entry, selected, opening, style } = props
   const openable = isAssetLibraryEntryOpenable(entry)
   const date = formatEntryDate(entry)
@@ -153,7 +153,7 @@ function GridTile(props: TileProps): JSX.Element {
   )
 }
 
-function ListRow(props: TileProps): JSX.Element {
+function ListRow(props: TileProps): React.JSX.Element {
   const { entry, selected, opening, style } = props
   const openable = isAssetLibraryEntryOpenable(entry)
   const date = formatEntryDate(entry)
@@ -179,7 +179,7 @@ function ListRow(props: TileProps): JSX.Element {
   )
 }
 
-function useElementSize(ref: RefObject<HTMLElement>): { width: number, height: number } {
+function useElementSize(ref: RefObject<HTMLElement | null>): { width: number, height: number } {
   const [size, setSize] = useState({ width: 0, height: 0 })
   useLayoutEffect(() => {
     const element = ref.current
@@ -219,7 +219,7 @@ export interface LibraryGridProps {
  * Windowed grid/list: the scroll area has the full height of every row, but
  * only the rows in (or just around) the viewport are mounted.
  */
-export default function LibraryGrid({ entries, view, selectedId, openingId, onSelect, onOpen, revealId = null, revealKey = 0 }: LibraryGridProps): JSX.Element {
+export default function LibraryGrid({ entries, view, selectedId, openingId, onSelect, onOpen, revealId = null, revealKey = 0 }: LibraryGridProps): React.JSX.Element {
   const scrollRef = useRef<HTMLDivElement>(null)
   const { width, height } = useElementSize(scrollRef)
   const [scrollTop, setScrollTop] = useState(0)

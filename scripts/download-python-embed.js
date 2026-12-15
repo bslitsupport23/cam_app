@@ -9,8 +9,8 @@ const EMBED_DIR = path.join(RESOURCES_DIR, 'python-embed')
 
 // python-build-standalone provides a full Python installation (includes venv + pip)
 // Used for ALL platforms — consistent behavior, no stripped-down embed issues.
-const PBS_VERSION = '3.11.9'
-const PBS_RELEASE = '20240726'
+const PBS_VERSION = '3.14.11'
+const PBS_RELEASE = '20261211'
 
 function getPbsUrl() {
   const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64'
@@ -20,7 +20,7 @@ function getPbsUrl() {
       ? `${arch}-apple-darwin`
       : `${arch}-unknown-linux-gnu`
   return (
-    `https://github.com/indygreg/python-build-standalone/releases/download/` +
+    `https://github.com/astral-sh/python-build-standalone/releases/download/` +
     `${PBS_RELEASE}/cpython-${PBS_VERSION}+${PBS_RELEASE}-${triple}-install_only.tar.gz`
   )
 }

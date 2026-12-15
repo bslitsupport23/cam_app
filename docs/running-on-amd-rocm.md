@@ -89,7 +89,7 @@ it hardcodes. On an AMD machine Modly corrects that choice two ways:
 | Platform | Index | Requirements |
 |---|---|---|
 | Linux | `https://download.pytorch.org/whl/rocm7.2` | `torch`, `torchvision`, unpinned |
-| Windows | `https://repo.amd.com/rocm/whl-multi-arch/` | `torch[device-gfxNNNN]==2.11.0+rocm7.14.0` and matching `torchvision` |
+| Windows | `https://repo.amd.com/rocm/whl-multi-arch/` | `torch[device-gfxNNNN]==2.12.0+rocm7.14.1` and matching `torchvision` |
 
 The two differ because `download.pytorch.org` publishes no ROCm wheels for Windows at
 all. AMD's multi-arch index does, and there the compute target is selected by a pip

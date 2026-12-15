@@ -2,8 +2,9 @@ import js from '@eslint/js'
 import tseslint from 'typescript-eslint'
 import reactHooks from 'eslint-plugin-react-hooks'
 import globals from 'globals'
+import { defineConfig } from 'eslint/config'
 
-export default tseslint.config(
+export default defineConfig(
   {
     ignores: [
       'dist/**',
@@ -17,7 +18,7 @@ export default tseslint.config(
     ]
   },
   js.configs.recommended,
-  ...tseslint.configs.recommended,
+  tseslint.configs.recommended,
   // Renderer (React, browser environment)
   {
     files: ['src/**/*.{ts,tsx}'],
@@ -41,7 +42,7 @@ export default tseslint.config(
   },
   // CommonJS files (Node, require/module)
   {
-    files: ['scripts/**/*.{js,cjs}', 'tailwind.config.js', 'postcss.config.js', '**/*.cjs'],
+    files: ['scripts/**/*.{js,cjs}', 'shims/**/*.js', 'tailwind.config.js', 'postcss.config.js', '**/*.cjs'],
     languageOptions: {
       sourceType: 'commonjs',
       globals: { ...globals.node }

@@ -21,7 +21,7 @@ function Block({ label, description, hint, action, children }: {
   hint?: string
   action?: React.ReactNode
   children?: React.ReactNode
-}): JSX.Element {
+}): React.JSX.Element {
   return (
     <div className="px-4 py-3 flex flex-col gap-2">
       {(label || action) && (
@@ -39,7 +39,7 @@ function Block({ label, description, hint, action, children }: {
   )
 }
 
-function Badge({ tone, children }: { tone: 'accent' | 'warn' | 'muted'; children: React.ReactNode }): JSX.Element {
+function Badge({ tone, children }: { tone: 'accent' | 'warn' | 'muted'; children: React.ReactNode }): React.JSX.Element {
   const cls = tone === 'accent'
     ? 'bg-accent/15 text-accent-light border-accent/30'
     : tone === 'warn'
@@ -54,7 +54,7 @@ function Badge({ tone, children }: { tone: 'accent' | 'warn' | 'muted'; children
   )
 }
 
-function CopyButton({ text }: { text: string }): JSX.Element {
+function CopyButton({ text }: { text: string }): React.JSX.Element {
   const [copied, setCopied] = useState(false)
   useEffect(() => {
     if (!copied) return
@@ -75,7 +75,7 @@ function CopyButton({ text }: { text: string }): JSX.Element {
   )
 }
 
-function StepTitle({ n, children }: { n: number; children: React.ReactNode }): JSX.Element {
+function StepTitle({ n, children }: { n: number; children: React.ReactNode }): React.JSX.Element {
   return (
     <p className="text-xs font-medium text-zinc-300">
       <span className="mr-2 text-accent-light">{n}</span>{children}
@@ -89,7 +89,7 @@ function ToolLimitInput({ kind, value, onChange, label }: {
   value: number
   onChange: (value: number) => void
   label: string
-}): JSX.Element {
+}): React.JSX.Element {
   const [draft, setDraft] = useState<string | null>(null) // null: showing the saved value
   const commit = () => {
     if (draft !== null && draft.trim() !== '') onChange(clampToolLimit(kind, Number(draft)))
@@ -147,7 +147,7 @@ const THINKING_OPTIONS: { value: ThinkingMode; label: string; desc: string }[] =
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
-export function AgentSection(): JSX.Element {
+export function AgentSection(): React.JSX.Element {
   const {
     provider, localModel, external, defaultThinking, toolBudget, toolTimeout,
     setProvider, setExternal, setDefaultThinking, setToolBudget, setToolTimeout,

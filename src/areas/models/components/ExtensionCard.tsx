@@ -30,7 +30,7 @@ interface Props {
 export function ExtensionCard({
   ext, installedIds, downloading, loadError, disabled,
   onInstall, onInstallAll, onPauseDownload, onCancelDownload, onOpen,
-}: Props): JSX.Element {
+}: Props): React.JSX.Element {
   const isModel = ext.type === 'model'
   const isLocal = typeof ext.source === 'string' && ext.source.startsWith('local://')
   const { total, done, installing, hasAvailable } = extInstallSummary(ext, installedIds, downloading)
@@ -46,7 +46,7 @@ export function ExtensionCard({
     }
   }
 
-  let status: JSX.Element
+  let status: React.JSX.Element
   if (loadError) {
     status = <StatusBadge tone="amber">Load error</StatusBadge>
   } else if (installing) {

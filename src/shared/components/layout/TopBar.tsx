@@ -4,7 +4,7 @@ import { useAgentPanelStore } from '@shared/stores/agentPanelStore'
 import MemoryIndicator from './MemoryIndicator'
 import QueueButton from '@areas/queue/QueuePanel'
 
-export default function TopBar(): JSX.Element {
+export default function TopBar(): React.JSX.Element {
   const { patchUpdateReady, platform, showRamIndicator, showVramIndicator } = useAppStore()
   const isMac = platform === 'darwin'
   const agentOpen   = useAgentPanelStore((s) => s.open)

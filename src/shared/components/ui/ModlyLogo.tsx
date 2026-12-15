@@ -1,7 +1,7 @@
 import { MODLY_LOGO_PATHS, MODLY_LOGO_PATH_TRANSFORM, MODLY_LOGO_VIEWBOX_SIZE } from './modlyLogoPaths'
 
 /** The Modly mark, in its violet gradient. */
-export default function ModlyLogo({ size = 64, className }: { size?: number, className?: string }): JSX.Element {
+export default function ModlyLogo({ size = 64, className }: { size?: number, className?: string }): React.JSX.Element {
   return (
     <svg className={className} aria-label="Modly" role="img" width={size} height={size} viewBox={`0 0 ${MODLY_LOGO_VIEWBOX_SIZE} ${MODLY_LOGO_VIEWBOX_SIZE}`} xmlns="http://www.w3.org/2000/svg">
       <defs>

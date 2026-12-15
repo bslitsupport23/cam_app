@@ -24,7 +24,7 @@ function IconButton({ label, onClick, pressed, disabled, children }: {
   pressed?: boolean
   disabled?: boolean
   children: React.ReactNode
-}): JSX.Element {
+}): React.JSX.Element {
   return (
     <button
       onClick={onClick}
@@ -43,7 +43,7 @@ function IconButton({ label, onClick, pressed, disabled, children }: {
 
 // ─── Conversation list ────────────────────────────────────────────────────────
 
-function ConversationList({ onPicked }: { onPicked: () => void }): JSX.Element {
+function ConversationList({ onPicked }: { onPicked: () => void }): React.JSX.Element {
   const list      = useAgentConversationStore((s) => s.list)
   const currentId = useAgentConversationStore((s) => s.currentId)
   const busy      = useAgentConversationStore((s) => s.busy)
@@ -110,7 +110,7 @@ function ConversationList({ onPicked }: { onPicked: () => void }): JSX.Element {
 
 // ─── Panel ────────────────────────────────────────────────────────────────────
 
-export default function AgentPanel(): JSX.Element {
+export default function AgentPanel(): React.JSX.Element {
   const open     = useAgentPanelStore((s) => s.open)
   const width    = useAgentPanelStore((s) => s.width)
   const setOpen  = useAgentPanelStore((s) => s.setOpen)

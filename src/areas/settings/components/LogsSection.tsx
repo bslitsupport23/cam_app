@@ -17,7 +17,7 @@ function formatSession(id: string): string {
   }
 }
 
-export function LogsSection(): JSX.Element {
+export function LogsSection(): React.JSX.Element {
   const [sessions, setSessions] = useState<string[]>([])
   const [activeSession, setActiveSession] = useState<string | null>(null) // null = current
   const [activeFile, setActiveFile] = useState('errors.log')

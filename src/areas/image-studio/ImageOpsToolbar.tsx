@@ -62,7 +62,7 @@ const BUTTON_CLASS =
 const ICON_BUTTON_CLASS =
   'flex h-8 w-8 items-center justify-center rounded-lg border transition-colors disabled:cursor-not-allowed disabled:opacity-40'
 
-function Spinner({ size = 14 }: { size?: number }): JSX.Element {
+function Spinner({ size = 14 }: { size?: number }): React.JSX.Element {
   return (
     <svg className="animate-spin" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
       <path d="M21 12a9 9 0 1 1-6.219-8.56" />
@@ -71,7 +71,7 @@ function Spinner({ size = 14 }: { size?: number }): JSX.Element {
 }
 
 /** One icon per op in the header; hidden when the backend is unreachable or serves no image ops. */
-export default function ImageOpsToolbar(props: ToolbarProps): JSX.Element | null {
+export default function ImageOpsToolbar(props: ToolbarProps): React.JSX.Element | null {
   const { activeTool, onActiveToolChange } = props
   const apiUrl = useAppStore((s) => s.apiUrl)
   const [ops, setOps] = useState<ImageOpDescriptor[]>([])
@@ -132,7 +132,7 @@ function ImageOpControl(props: ToolbarProps & {
   lock: RunLock
   /** Another op is running. */
   blocked: boolean
-}): JSX.Element {
+}): React.JSX.Element {
   const { op, lock, blocked, entries, selected, onResult, onActivity, activeTool, onActiveToolChange, optionsSlot } = props
   const showError = useAppStore((s) => s.showError)
   const showToast = useAppStore((s) => s.showToast)
@@ -313,7 +313,7 @@ function SetupCardView({ card, message, onDownload, onClose }: {
   message: string
   onDownload: () => void
   onClose: () => void
-}): JSX.Element {
+}): React.JSX.Element {
   return (
     <div role="dialog" aria-label="One-time download"
       className="absolute top-full right-0 z-30 mt-2 flex w-80 flex-col gap-3 rounded-xl border border-zinc-800 bg-zinc-900 p-3.5 shadow-xl shadow-black/40">

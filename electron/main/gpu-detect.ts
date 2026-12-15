@@ -40,9 +40,9 @@ const ROCM_LINUX_INDEX   = 'https://download.pytorch.org/whl/rocm7.2'
 const ROCM_WINDOWS_INDEX = 'https://repo.amd.com/rocm/whl-multi-arch/'
 
 // Pinned because AMD's index carries several ROCm builds side by side; this is
-// the newest pair published for cp311 (Modly's embedded Python) on Windows.
-const ROCM_WINDOWS_TORCH       = '2.11.0+rocm7.14.0'
-const ROCM_WINDOWS_TORCHVISION = '0.26.0+rocm7.14.0'
+// the newest pair published for cp314 (Modly's embedded Python) on Windows.
+const ROCM_WINDOWS_TORCH       = '2.12.0+rocm7.14.1'
+const ROCM_WINDOWS_TORCHVISION = '0.27.0+rocm7.14.1'
 
 const KFD_TOPOLOGY_DIR = '/sys/class/kfd/kfd/topology/nodes'
 

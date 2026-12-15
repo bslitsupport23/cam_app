@@ -22,45 +22,48 @@
   "dependencies": {
     "@electron-toolkit/utils": "^4.0.0",
     "@mkkellogg/gaussian-splats-3d": "^0.4.7",
-    "@react-three/drei": "^9.120.0",
-    "@react-three/fiber": "^8.17.10",
-    "@react-three/postprocessing": "^2.19.1",
-    "@xyflow/react": "^12.10.2",
-    "axios": "^1.7.9",
-    "electron-updater": "^6.8.3",
-    "esbuild": "^0.28.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "tar": "^7.5.9",
-    "three": "^0.171.0",
-    "three-mesh-bvh": "^0.9.9",
-    "zustand": "^5.0.3"
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "@react-three/postprocessing": "^3.2.2",
+    "@xyflow/react": "^13.1.0",
+    "axios": "^1.22.0",
+    "electron-updater": "^6.8.11",
+    "esbuild": "^0.28.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tar": "^8.1.8",
+    "three": "^0.187.0",
+    "three-mesh-bvh": "^0.10.1",
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
-    "@eslint/js": "^9.39.4",
-    "@types/node": "^22.10.1",
-    "@types/react": "^18.3.17",
-    "@types/react-dom": "^18.3.5",
-    "@types/tar": "^7.0.87",
-    "@types/three": "^0.171.0",
-    "@vitejs/plugin-react": "^4.3.4",
-    "autoprefixer": "^10.4.20",
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "autoprefixer": "^10.7.1",
     "cross-env": "^10.1.0",
-    "electron": "^42.11.1",
-    "electron-builder": "^26.15.3",
-    "electron-vite": "^5.0.0",
-    "eslint": "^9.17.0",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
-    "globals": "^17.6.0",
-    "jsdom": "^29.1.1",
-    "postcss": "^8.4.49",
-    "tailwindcss": "^3.4.17",
-    "typescript": "^5.7.2",
-    "typescript-eslint": "^8.61.1",
-    "vite": "^7.0.0"
+    "globals": "^17.15.0",
+    "jsdom": "^31.3.0",
+    "postcss": "^8.5.35",
+    "tailwindcss": "^3.4.19",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.76.0",
+    "vite": "^8.4.3"
   },
   "overrides": {
-    "esbuild": "^0.28.0"
+    "esbuild": "^0.28.2",
+    "@electron/asar": "^4.3.4",
+    "global-agent": "^4.1.10",
+    "rimraf": "^6.1.5",
+    "lodash.isequal": "file:./shims/lodash.isequal"
   },
   "build": {
     "appId": "com.modly.app",
@@ -134,5 +137,12 @@
         }
       ]
     }
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "allowScripts": {
+    "esbuild": true,
+    "electron-winstaller": false
   }
 }

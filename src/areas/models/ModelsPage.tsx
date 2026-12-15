@@ -28,7 +28,7 @@ const SORTS: { id: SortId; label: string }[] = [
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
-export default function ModelsPage(): JSX.Element {
+export default function ModelsPage(): React.JSX.Element {
   // Extensions store
   const modelExtensions   = useExtensionsStore((s) => s.modelExtensions)
   const processExtensions = useExtensionsStore((s) => s.processExtensions)

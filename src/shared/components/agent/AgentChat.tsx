@@ -28,7 +28,7 @@ const COLLAPSE_AFTER = 4
 
 // ─── Prose renderer — basic markdown-like ────────────────────────────────────
 
-function ProseMessage({ content }: { content: string }): JSX.Element {
+function ProseMessage({ content }: { content: string }): React.JSX.Element {
   const blocks = content.split(/\n\n+/)
   return (
     <div className="flex flex-col gap-2.5 text-[12.5px] leading-relaxed text-zinc-200">
@@ -75,7 +75,7 @@ function ActionsCard({ actions, stopped, onUndo }: {
   actions: ActionDone[]
   stopped?: ToolStop | null
   onUndo?: () => void
-}): JSX.Element {
+}): React.JSX.Element {
   const [expanded, setExpanded] = useState(false)
   const meshActions = actions.filter((a) => a.payload?.type === 'mesh_update')
   const running = actions.find((a) => a.running)
@@ -161,7 +161,7 @@ function ActionsCard({ actions, stopped, onUndo }: {
 
 // ─── Feedback row ─────────────────────────────────────────────────────────────
 
-function FeedbackRow({ content }: { content: string }): JSX.Element {
+function FeedbackRow({ content }: { content: string }): React.JSX.Element {
   const [copied, setCopied] = useState(false)
 
   function handleCopy() {
@@ -205,7 +205,7 @@ function FeedbackRow({ content }: { content: string }): JSX.Element {
 
 // ─── Thinking block ───────────────────────────────────────────────────────────
 
-function ThinkingBlock({ content }: { content: string }): JSX.Element {
+function ThinkingBlock({ content }: { content: string }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   return (
     <div className="text-[11px]">
@@ -235,7 +235,7 @@ function ThinkingBlock({ content }: { content: string }): JSX.Element {
 
 // ─── Workflow progress card ────────────────────────────────────────────────────
 
-function WorkflowProgressCard({ name }: { name: string }): JSX.Element {
+function WorkflowProgressCard({ name }: { name: string }): React.JSX.Element {
   const runState = useWorkflowRunStore((s) => s.runState)
   const pct = runState.blockProgress
   return (
@@ -259,7 +259,7 @@ function WorkflowProgressCard({ name }: { name: string }): JSX.Element {
 
 // ─── Main component ──────────────────────────────────────────────────────────
 
-export default function AgentChat(): JSX.Element {
+export default function AgentChat(): React.JSX.Element {
   const { provider, localModel, external, defaultThinking, toolBudget, toolTimeout } = useAgentStore()
   const { models: llmModels } = useLlmModels()
   const isLocal        = provider === 'local'

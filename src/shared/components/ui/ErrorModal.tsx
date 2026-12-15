@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useAppStore } from '@shared/stores/appStore'
 
-export function ErrorModal(): JSX.Element | null {
+export function ErrorModal(): React.JSX.Element | null {
   const { errorModal, hideError } = useAppStore()
   const [copied, setCopied] = useState(false)
 

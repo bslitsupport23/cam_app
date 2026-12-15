@@ -149,7 +149,7 @@ function useNow(ticking: boolean): number {
 
 // ─── Pieces ───────────────────────────────────────────────────────────────────
 
-function Icon({ d, size = 14 }: { d: string, size?: number }): JSX.Element {
+function Icon({ d, size = 14 }: { d: string, size?: number }): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={d} />
@@ -174,7 +174,7 @@ const STATUS_STYLES: Record<RunStatus | 'paused', { label: string, className: st
   interrupted: { label: 'Interrupted', className: 'bg-amber-500/10 text-amber-300' },
 }
 
-function StatusPill({ status, paused = false }: { status: RunStatus, paused?: boolean }): JSX.Element {
+function StatusPill({ status, paused = false }: { status: RunStatus, paused?: boolean }): React.JSX.Element {
   const style = STATUS_STYLES[paused && status === 'running' ? 'paused' : status]
   return (
     <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[10.5px] font-medium ${style.className}`}>
@@ -184,7 +184,7 @@ function StatusPill({ status, paused = false }: { status: RunStatus, paused?: bo
   )
 }
 
-function SectionHeader({ title, count }: { title: string, count: number }): JSX.Element {
+function SectionHeader({ title, count }: { title: string, count: number }): React.JSX.Element {
   return (
     <div className="mb-2 flex items-baseline gap-2 px-1">
       <h3 className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">{title}</h3>
@@ -194,7 +194,7 @@ function SectionHeader({ title, count }: { title: string, count: number }): JSX.
 }
 
 /** The run's input image, else its output mesh's thumbnail, else a kind icon. */
-function RunThumbnail({ row }: { row: QueueRow }): JSX.Element {
+function RunThumbnail({ row }: { row: QueueRow }): React.JSX.Element {
   const inputUrl = useInputPreview(row.inputImage)
   const target = runOpenTarget(row)
   const meshPath = !row.inputImage && target.openable ? target.workspacePath : ''
@@ -210,7 +210,7 @@ function RunThumbnail({ row }: { row: QueueRow }): JSX.Element {
   )
 }
 
-function ProgressBar({ progress }: { progress: number }): JSX.Element {
+function ProgressBar({ progress }: { progress: number }): React.JSX.Element {
   // A negative progress means unknown: an indeterminate shimmer.
   const known = progress >= 0
   return (
@@ -223,7 +223,7 @@ function ProgressBar({ progress }: { progress: number }): JSX.Element {
   )
 }
 
-function OutputActions({ row }: { row: QueueRow }): JSX.Element | null {
+function OutputActions({ row }: { row: QueueRow }): React.JSX.Element | null {
   const navigate = useNavStore((s) => s.navigate)
   const closePanel = useContext(ClosePanelContext)
   if (!isFinishedStatus(row.status)) return null
@@ -273,7 +273,7 @@ function stepSummary(row: QueueRow): string {
   return `${count} ${count === 1 ? 'step' : 'steps'}`
 }
 
-function StepList({ row, now }: { row: QueueRow, now: number }): JSX.Element {
+function StepList({ row, now }: { row: QueueRow, now: number }): React.JSX.Element {
   if (row.steps.length === 0) return <p className="text-[11px] text-zinc-500">No steps recorded.</p>
   return (
     <ol className="flex flex-col gap-1">
@@ -291,7 +291,7 @@ function StepList({ row, now }: { row: QueueRow, now: number }): JSX.Element {
   )
 }
 
-function ChildRuns({ row, apiUrl, resolveModel, now }: { row: QueueRow, apiUrl: string, resolveModel: ModelNameResolver, now: number }): JSX.Element {
+function ChildRuns({ row, apiUrl, resolveModel, now }: { row: QueueRow, apiUrl: string, resolveModel: ModelNameResolver, now: number }): React.JSX.Element {
   const { children, error } = useChildRuns(apiUrl, row.id, !isFinishedStatus(row.status))
   if (error && !children) return <p className="text-[11px] text-amber-300">Could not load the generations: {error}</p>
   if (!children) return <p className="text-[11px] text-zinc-500">Loading generations…</p>
@@ -313,7 +313,7 @@ function ChildRuns({ row, apiUrl, resolveModel, now }: { row: QueueRow, apiUrl: 
   )
 }
 
-function RunCard({ row, now, apiUrl, resolveModel }: { row: QueueRow, now: number, apiUrl: string, resolveModel: ModelNameResolver }): JSX.Element {
+function RunCard({ row, now, apiUrl, resolveModel }: { row: QueueRow, now: number, apiUrl: string, resolveModel: ModelNameResolver }): React.JSX.Element {
   const [expanded, setExpanded] = useState(false)
   const expandable = row.kind === 'workflow'
   const summary = stepSummary(row)
@@ -390,8 +390,8 @@ function Section({ title, rows, empty, now, apiUrl, resolveModel, footer }: {
   now: number
   apiUrl: string
   resolveModel: ModelNameResolver
-  footer?: JSX.Element | null
-}): JSX.Element {
+  footer?: React.JSX.Element | null
+}): React.JSX.Element {
   return (
     <section>
       <SectionHeader title={title} count={rows.length} />
@@ -411,7 +411,7 @@ function Section({ title, rows, empty, now, apiUrl, resolveModel, footer }: {
  * The top bar's Queue button. It shows how many runs are running or waiting,
  * and opens a panel under it with the running, queued and finished runs.
  */
-export default function QueueButton(): JSX.Element {
+export default function QueueButton(): React.JSX.Element {
   const apiUrl = useAppStore((s) => s.apiUrl)
   const navigate = useNavStore((s) => s.navigate)
   const modelExtensions = useExtensionsStore((s) => s.modelExtensions)

@@ -44,7 +44,7 @@ function Tag({ tone, colors, icon, title, children }: {
   icon?: React.ReactNode
   title?: string
   children: React.ReactNode
-}): JSX.Element {
+}): React.JSX.Element {
   return (
     <span title={title} className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-medium ${colors ?? TONES[tone ?? 'muted']}`}>
       {icon}
@@ -67,7 +67,7 @@ const ghostBtnCls   = 'px-3.5 py-1.5 rounded-lg border border-zinc-700 text-zinc
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
-export function ModelLibraryModal({ onClose }: { onClose: () => void }): JSX.Element {
+export function ModelLibraryModal({ onClose }: { onClose: () => void }): React.JSX.Element {
   const apiUrl     = useAppStore((s) => s.apiUrl)
   const localModel = useAgentStore((s) => s.localModel)
   const setLocalModel = useAgentStore((s) => s.setLocalModel)
@@ -211,7 +211,7 @@ export function ModelLibraryModal({ onClose }: { onClose: () => void }): JSX.Ele
   const suggested = models.filter((m) => !m.downloaded && matches(m))
   const filtering = filter !== 'all' || q !== ''
 
-  function renderCard(m: LlmModel): JSX.Element {
+  function renderCard(m: LlmModel): React.JSX.Element {
     const dl     = downloads[m.id]
     const tags   = m.tags ?? []
     const inUse  = m.downloaded && localModel === m.id

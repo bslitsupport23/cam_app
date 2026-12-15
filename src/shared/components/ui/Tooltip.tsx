@@ -6,7 +6,7 @@ interface TooltipProps {
   children: React.ReactNode
 }
 
-export function Tooltip({ content, children }: TooltipProps): JSX.Element {
+export function Tooltip({ content, children }: TooltipProps): React.JSX.Element {
   const [visible, setVisible] = useState(false)
   const [coords, setCoords] = useState({ x: 0, y: 0 })
   const triggerRef = useRef<HTMLSpanElement>(null)

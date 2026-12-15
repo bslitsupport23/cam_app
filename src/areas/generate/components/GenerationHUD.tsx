@@ -42,7 +42,7 @@ function parseProgressFromStderr(chunk: string): string | null {
   return null
 }
 
-export default function GenerationHUD(): JSX.Element | null {
+export default function GenerationHUD(): React.JSX.Element | null {
   const { currentJob, reset } = useGeneration()
   const [elapsed, setElapsed] = useState(0)
   const [tqdmLog, setTqdmLog] = useState<string | null>(null)

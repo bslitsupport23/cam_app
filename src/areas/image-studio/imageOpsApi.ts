@@ -40,7 +40,7 @@ export async function getImageOpStatus(op: string): Promise<ImageOpStatus> {
     const { data } = await axios.get<ImageOpStatus>(opUrl(op, '/status'))
     return data
   } catch (err) {
-    throw new Error(apiErrorMessage(err))
+    throw new Error(apiErrorMessage(err), { cause: err })
   }
 }
 
@@ -57,7 +57,7 @@ export async function runImageOp(op: string, path: string, params: Record<string
     const missing = notReadyMissing(err)
     if (missing) throw new ImageOpNotReadyError(missing)
     if (isOutsideWorkspace(err)) throw new ImageOpOutsideWorkspaceError()
-    throw new Error(apiErrorMessage(err))
+    throw new Error(apiErrorMessage(err), { cause: err })
   }
 }
 

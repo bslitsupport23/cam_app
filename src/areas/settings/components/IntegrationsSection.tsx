@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Section, Card, Row } from '@shared/ui'
 
-export function IntegrationsSection(): JSX.Element {
+export function IntegrationsSection(): React.JSX.Element {
   const [token,    setToken]    = useState('')
   const [visible,  setVisible]  = useState(false)
   const [status,   setStatus]   = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')

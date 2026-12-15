@@ -1,0 +1,7 @@
+{
+  "name": "lodash.isequal",
+  "version": "4.5.1-modly-shim",
+  "description": "Replaces the deprecated lodash.isequal (pulled in by electron-updater) with Node's built-in util.isDeepStrictEqual, as its deprecation notice recommends.",
+  "main": "index.js",
+  "license": "MIT"
+}

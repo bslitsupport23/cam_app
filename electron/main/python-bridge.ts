@@ -124,7 +124,7 @@ export class PythonBridge {
       // Windows reports some failures (e.g. EFTYPE) by throwing here instead of
       // emitting 'error'.
       const spawnError = err instanceof Error ? err.message : String(err)
-      throw new Error(describeStartupFailure({ port: apiPort, exitCode: null, spawnError, stderr: '' }))
+      throw new Error(describeStartupFailure({ port: apiPort, exitCode: null, spawnError, stderr: '' }), { cause: err })
     }
 
     const proc = this.process

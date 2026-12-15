@@ -40,7 +40,7 @@ interface Fix {
   reason?: string
 }
 
-function Spinner({ size = 11 }: { size?: number }): JSX.Element {
+function Spinner({ size = 11 }: { size?: number }): React.JSX.Element {
   return (
     <svg className="animate-spin" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
       <path d="M21 12a9 9 0 1 1-6.219-8.56" />
@@ -48,7 +48,7 @@ function Spinner({ size = 11 }: { size?: number }): JSX.Element {
   )
 }
 
-function Chevron({ open }: { open: boolean }): JSX.Element {
+function Chevron({ open }: { open: boolean }): React.JSX.Element {
   return (
     <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
       className={`transition-transform ${open ? 'rotate-180' : ''}`}>
@@ -72,7 +72,7 @@ function fmt(value: unknown, digits = 4): string {
   return Number.isInteger(value) ? value.toLocaleString('en-US') : Number(value.toPrecision(digits)).toString()
 }
 
-function InspectionReport({ report }: { report: Record<string, unknown> }): JSX.Element {
+function InspectionReport({ report }: { report: Record<string, unknown> }): React.JSX.Element {
   const dims = Array.isArray(report.dimensions) ? report.dimensions.map((d) => fmt(d)).join(' × ') : '—'
   const selfHits = report.self_intersecting_face_count
   const stats: [string, string][] = [
@@ -116,7 +116,7 @@ function InspectionReport({ report }: { report: Record<string, unknown> }): JSX.
   )
 }
 
-function DetailRows({ details }: { details: Record<string, unknown> }): JSX.Element | null {
+function DetailRows({ details }: { details: Record<string, unknown> }): React.JSX.Element | null {
   const steps = stepSummaries(details)
   const rows = summarizeDetails(details)
   if (steps.length === 0 && rows.length === 0) return null
@@ -143,7 +143,7 @@ function DetailRows({ details }: { details: Record<string, unknown> }): JSX.Elem
 
 // ─── Panel ────────────────────────────────────────────────────────────────────
 
-export default function EditPanel({ onClose }: { onClose: () => void }): JSX.Element {
+export default function EditPanel({ onClose }: { onClose: () => void }): React.JSX.Element {
   const apiUrl = useAppStore((s) => s.apiUrl)
   const currentJob = useAppStore((s) => s.currentJob)
   const applyMeshEdit = useAppStore((s) => s.applyMeshEdit)
@@ -422,7 +422,7 @@ function OpResultView({ response, stale, canRun, opById, onRunFix }: {
   canRun: boolean
   opById: (id: string) => MeshOpDescriptor | undefined
   onRunFix: (op: MeshOpDescriptor, params: Params) => void
-}): JSX.Element {
+}): React.JSX.Element {
   if (isMeshUpdate(response)) {
     return (
       <div className="flex flex-col gap-1">

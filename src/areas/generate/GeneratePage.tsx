@@ -683,7 +683,7 @@ function AssetLibraryPopover({
 // GeneratePage
 // ---------------------------------------------------------------------------
 
-export default function GeneratePage(): JSX.Element {
+export default function GeneratePage(): React.JSX.Element {
   const [unloadStatus, setUnloadStatus] = useState<'idle' | 'done'>('idle')
   const [panelWidth, setPanelWidth] = useState(DEFAULT_WIDTH)
   const [openPanel, setOpenPanel] = useState<GenerateOpenPanel>(null)

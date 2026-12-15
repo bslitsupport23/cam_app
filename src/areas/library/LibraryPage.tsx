@@ -30,8 +30,8 @@ function readStoredView(): LibraryViewMode {
 
 const CONTROL = 'h-9 rounded-[10px] bg-zinc-900/70 border border-zinc-800 text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:border-zinc-700 transition-colors focus:outline-none focus-visible:border-accent/50'
 
-function ViewToggle({ view, onChange }: { view: LibraryViewMode, onChange: (view: LibraryViewMode) => void }): JSX.Element {
-  const button = (mode: LibraryViewMode, label: string, icon: JSX.Element) => (
+function ViewToggle({ view, onChange }: { view: LibraryViewMode, onChange: (view: LibraryViewMode) => void }): React.JSX.Element {
+  const button = (mode: LibraryViewMode, label: string, icon: React.JSX.Element) => (
     <button
       type="button"
       onClick={() => onChange(mode)}
@@ -61,7 +61,7 @@ function ViewToggle({ view, onChange }: { view: LibraryViewMode, onChange: (view
   )
 }
 
-function EmptyState({ title, detail, action }: { title: string, detail?: string, action?: JSX.Element }): JSX.Element {
+function EmptyState({ title, detail, action }: { title: string, detail?: string, action?: React.JSX.Element }): React.JSX.Element {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-2 px-7 pb-16 text-center">
       <div className="mb-1 flex h-12 w-12 items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-900/60 text-zinc-600">
@@ -74,7 +74,7 @@ function EmptyState({ title, detail, action }: { title: string, detail?: string,
   )
 }
 
-export default function LibraryPage(): JSX.Element {
+export default function LibraryPage(): React.JSX.Element {
   const service = useMemo(() => getDefaultAssetLibraryService(), [])
   const setCurrentJob = useAppStore((s) => s.setCurrentJob)
   const pushMeshUrl = useAppStore((s) => s.pushMeshUrl)

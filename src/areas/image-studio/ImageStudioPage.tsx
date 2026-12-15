@@ -9,7 +9,7 @@ import { modelViewCaption } from './imageOps'
 
 // ─── Icons ────────────────────────────────────────────────────────────────────
 
-function Icon({ d, size = 16 }: { d: string, size?: number }): JSX.Element {
+function Icon({ d, size = 16 }: { d: string, size?: number }): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={d} />
@@ -75,7 +75,7 @@ function useMaskPreview(path: string | undefined): { url: string | null, failed:
  * What the model sees: the file exactly as Generate uploads it, at its own
  * resolution (never enlarged), with its edges outlined so the margins show.
  */
-function ModelView({ image }: { image: StudioImage }): JSX.Element {
+function ModelView({ image }: { image: StudioImage }): React.JSX.Element {
   const [size, setSize] = useState<{ url: string, width: number, height: number } | null>(null)
   const known = size?.url === image.previewUrl ? size : null
   return (
@@ -99,7 +99,7 @@ function Canvas({ image, activity, hideToggles, onOverlaySlot }: {
   hideToggles: boolean
   /** Receives the layer over the image that the active tool can draw into. */
   onOverlaySlot: (element: HTMLDivElement | null) => void
-}): JSX.Element {
+}): React.JSX.Element {
   const [maskFor, setMaskFor] = useState<string | null>(null)
   const [modelView, setModelView] = useState(false)
   // With the toggles hidden, so is what they switch: the tool works on the plain image.
@@ -107,7 +107,7 @@ function Canvas({ image, activity, hideToggles, onOverlaySlot }: {
   const showModelView = !hideToggles && modelView
   const mask = useMaskPreview(showMask ? image.maskPath : undefined)
 
-  let content: JSX.Element
+  let content: React.JSX.Element
   if (showMask) {
     content = mask.url
       ? <img src={mask.url} alt={`Mask of ${image.name}`} draggable={false} className="absolute inset-0 h-full w-full object-contain" />
@@ -148,7 +148,7 @@ function Canvas({ image, activity, hideToggles, onOverlaySlot }: {
   )
 }
 
-function EmptyCanvas({ busy, onBrowse }: { busy: boolean, onBrowse: () => void }): JSX.Element {
+function EmptyCanvas({ busy, onBrowse }: { busy: boolean, onBrowse: () => void }): React.JSX.Element {
   return (
     <button
       type="button"
@@ -176,7 +176,7 @@ function HistoryStrip({ entries, selectedId, onSelect, onRemove }: {
   selectedId: string | null
   onSelect: (id: string) => void
   onRemove: (id: string) => void
-}): JSX.Element {
+}): React.JSX.Element {
   return (
     <div className="flex shrink-0 gap-2 overflow-x-auto pb-1">
       {entries.map((entry) => {
@@ -204,7 +204,7 @@ function HistoryStrip({ entries, selectedId, onSelect, onRemove }: {
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
-export default function ImageStudioPage(): JSX.Element {
+export default function ImageStudioPage(): React.JSX.Element {
   const navigate = useNavStore((s) => s.navigate)
   const showError = useAppStore((s) => s.showError)
   const showToast = useAppStore((s) => s.showToast)

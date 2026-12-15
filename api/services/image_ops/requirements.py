@@ -39,7 +39,7 @@ class PipPackageRequirement:
 
     id: str              # pip / import name, e.g. "onnxruntime"
     label: str
-    pip_spec: str        # e.g. "onnxruntime==1.23.2"
+    pip_spec: str        # e.g. "onnxruntime==1.32.0"
     approx_bytes: int    # wheel + dependencies, for the status estimate
     kind: str = "runtime"
     module: Optional[str] = None  # import name when it differs from `id`
@@ -225,13 +225,13 @@ def _sha256(path: Path, chunk: int = 4 * 1024 * 1024) -> str:
 
 # ─── The concrete requirements ────────────────────────────────────────────────
 
-# 1.23.2 is the newest onnxruntime with CPU wheels for every platform Modly runs
-# on: win_amd64, macOS arm64 *and* x86_64 (1.24 dropped Intel Macs), manylinux
-# x86_64/aarch64, for CPython 3.10–3.13 including the bundled 3.11.
+# 1.32.0 is the newest onnxruntime. It has CPU wheels for every platform Modly
+# ships for: win_amd64, macOS arm64 (Modly's Mac build is arm64 only), manylinux
+# x86_64/aarch64, for CPython 3.14 (the bundled Python).
 ONNXRUNTIME = PipPackageRequirement(
     id="onnxruntime",
     label="ONNX Runtime",
-    pip_spec="onnxruntime==1.23.2",
+    pip_spec="onnxruntime==1.32.0",
     approx_bytes=25_000_000,
 )
 

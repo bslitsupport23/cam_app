@@ -3,7 +3,7 @@ import Sidebar from './Sidebar'
 import Router from '@shared/router/Router'
 import AgentPanel from '@shared/components/agent/AgentPanel'
 
-export default function MainLayout(): JSX.Element {
+export default function MainLayout(): React.JSX.Element {
 
   return (
     <div className="flex flex-col h-full bg-surface-500">

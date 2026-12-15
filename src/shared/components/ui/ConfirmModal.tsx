@@ -18,7 +18,7 @@ export function ConfirmModal({
   variant = 'default',
   onConfirm,
   onCancel,
-}: ConfirmModalProps): JSX.Element {
+}: ConfirmModalProps): React.JSX.Element {
   return createPortal(
     <div
       className="fixed inset-0 z-[9999] flex items-center justify-center"

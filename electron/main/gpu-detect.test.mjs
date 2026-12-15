@@ -162,8 +162,8 @@ test('resolveRocmTorchSpec uses AMD\'s index with a device extra on Windows', ()
   const { indexUrl, specs } = mod.resolveRocmTorchSpec('win32', 'gfx1200', {})
   assert.equal(indexUrl, 'https://repo.amd.com/rocm/whl-multi-arch/')
   assert.deepEqual(specs, [
-    'torch[device-gfx1200]==2.11.0+rocm7.14.0',
-    'torchvision[device-gfx1200]==0.26.0+rocm7.14.0',
+    'torch[device-gfx1200]==2.12.0+rocm7.14.1',
+    'torchvision[device-gfx1200]==0.27.0+rocm7.14.1',
   ])
 })
 

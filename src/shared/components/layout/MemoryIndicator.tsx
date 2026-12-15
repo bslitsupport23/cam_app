@@ -62,7 +62,7 @@ function useSampler<T>(sample: () => Promise<T | null>, intervalMs: number, enab
 const sampleRam = () => window.electron.system.memory()
 const sampleVram = () => window.electron.system.gpuMemory()
 
-function MemoryBar({ label, sample, tooltip }: { label: string; sample: MemorySample; tooltip: string }): JSX.Element {
+function MemoryBar({ label, sample, tooltip }: { label: string; sample: MemorySample; tooltip: string }): React.JSX.Element {
   const pct = sample.total > 0 ? Math.min(100, Math.round((sample.used / sample.total) * 100)) : 0
   const { barColor, textColor } = getBarColors(pct)
   return (
@@ -90,7 +90,7 @@ function tooltipFor(heading: string, sample: MemorySample): string {
   )
 }
 
-export default function MemoryIndicator(): JSX.Element | null {
+export default function MemoryIndicator(): React.JSX.Element | null {
   const isMac = useAppStore(s => s.platform === 'darwin')
   const showRam = useAppStore(s => s.showRamIndicator)
   const showVram = useAppStore(s => s.showVramIndicator) && !isMac

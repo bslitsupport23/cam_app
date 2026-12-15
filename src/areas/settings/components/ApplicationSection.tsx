@@ -8,7 +8,7 @@ const START_PAGE_OPTIONS: { value: StartPage; label: string }[] = [
   { value: 'generate', label: 'Generate' },
 ]
 
-export function ApplicationSection(): JSX.Element {
+export function ApplicationSection(): React.JSX.Element {
   const { showRamIndicator, setShowRamIndicator, showVramIndicator, setShowVramIndicator } = useAppStore()
   const [startPage, setStartPage] = useState<StartPage>(readStartPage)
 
@@ -52,7 +52,7 @@ export function ApplicationSection(): JSX.Element {
  * from a user action. The installer's privacy notice describes it.
  * Automatic updates are off on macOS (unsigned build), so the card is hidden there.
  */
-function NetworkCard(): JSX.Element | null {
+function NetworkCard(): React.JSX.Element | null {
   const [autoUpdateCheck, setAutoUpdateCheck] = useState(false)
   const [updatesSupported, setUpdatesSupported] = useState(false)
 

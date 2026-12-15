@@ -95,7 +95,7 @@ export interface ConfirmCardProps {
 }
 
 /** The Confirm / Cancel card shown in the chat before a sensitive action. */
-export function ConfirmCard({ description, destructive = true, status, onConfirm, onCancel }: ConfirmCardProps): JSX.Element {
+export function ConfirmCard({ description, destructive = true, status, onConfirm, onCancel }: ConfirmCardProps): React.JSX.Element {
   const pending = status === 'pending'
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
@@ -172,7 +172,7 @@ export function ConfirmCard({ description, destructive = true, status, onConfirm
 }
 
 /** A ConfirmCard bound to one request of the queue. */
-export function QueuedConfirmCard({ request }: { request: ConfirmRequest }): JSX.Element {
+export function QueuedConfirmCard({ request }: { request: ConfirmRequest }): React.JSX.Element {
   const answer = useConfirmQueue((s) => s.answer)
   return (
     <ConfirmCard

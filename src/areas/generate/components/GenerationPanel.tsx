@@ -7,7 +7,7 @@ function formatElapsed(seconds: number): string {
   return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
 }
 
-export default function GenerationPanel(): JSX.Element {
+export default function GenerationPanel(): React.JSX.Element {
   const { currentJob, reset } = useGeneration()
   const [elapsed, setElapsed] = useState(0)
   const startRef = useRef<number | null>(null)

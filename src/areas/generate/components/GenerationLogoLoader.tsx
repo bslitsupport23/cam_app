@@ -159,7 +159,7 @@ interface SceneProps {
   reducedMotion: boolean
 }
 
-function LogoScene({ hovered, onHover, reducedMotion }: SceneProps): JSX.Element {
+function LogoScene({ hovered, onHover, reducedMotion }: SceneProps): React.JSX.Element {
   const resources = useMemo(() => {
     const dotTexture = makeDotTexture()
     const pieces = buildLogoPieces(MODLY_LOGO_PATHS, LOGO_SIZE, MESH_SPACING)
@@ -296,7 +296,7 @@ function usePrefersReducedMotion(): boolean {
  * Playful 3D Modly logo shown over the Generate viewer while a mesh is being
  * generated. Hover lights a piece up; a click sends it flying and back.
  */
-export default function GenerationLogoLoader(): JSX.Element | null {
+export default function GenerationLogoLoader(): React.JSX.Element | null {
   const status = useAppStore((s) => s.currentJob?.status)
   const active = status === 'uploading' || status === 'generating'
   const [mounted, setMounted] = useState(active)

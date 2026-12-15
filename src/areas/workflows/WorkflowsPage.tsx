@@ -1386,7 +1386,7 @@ const MINI_NODE_TINTS: Record<string, { fill: string; stroke: string }> = {
 }
 const MINI_NODE_DEFAULT_TINT = { fill: 'rgba(113,113,122,0.25)', stroke: '#71717a' }
 
-function WorkflowMiniPreview({ wf }: { wf: Workflow }): JSX.Element {
+function WorkflowMiniPreview({ wf }: { wf: Workflow }): React.JSX.Element {
   const VIEW_W = 200
   const VIEW_H = 88
   const PAD = 12
@@ -1484,7 +1484,7 @@ function WorkflowMiniPreview({ wf }: { wf: Workflow }): JSX.Element {
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
-export default function WorkflowsPage(): JSX.Element {
+export default function WorkflowsPage(): React.JSX.Element {
   const { workflows, loading, activeId, openIds, folders, folderColors, bookmarkedFolders, load, save, remove, importFile, exportFile, setActive, openWorkflow, closeWorkflow, moveOpenTab, addFolder, removeFolder, setFolderColor, toggleFolderBookmark } = useWorkflowsStore()
   const { modelExtensions, processExtensions, loadExtensions } = useExtensionsStore()
 
@@ -1602,7 +1602,7 @@ export default function WorkflowsPage(): JSX.Element {
     setRenameTarget(null)
   }
 
-  function renderWorkflowCard(wf: Workflow): JSX.Element {
+  function renderWorkflowCard(wf: Workflow): React.JSX.Element {
     const isOpen = openIds.includes(wf.id)
     const cardActionCls = 'flex items-center justify-center w-5 h-5 rounded-md bg-zinc-900/70 backdrop-blur-sm text-zinc-500 opacity-0 group-hover:opacity-100 transition-all hover:scale-110'
     return (
@@ -1674,7 +1674,7 @@ export default function WorkflowsPage(): JSX.Element {
     )
   }
 
-  function renderFolder(folder: string): JSX.Element {
+  function renderFolder(folder: string): React.JSX.Element {
     const inFolder  = workflows.filter((w) => w.folder === folder).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     const collapsed = collapsedFolders.has(folder)
     return (

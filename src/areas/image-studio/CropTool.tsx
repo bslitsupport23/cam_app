@@ -78,7 +78,7 @@ function useElementSize(element: HTMLElement | null): { width: number; height: n
   return size
 }
 
-export default function CropTool({ input, optionsSlot, overlaySlot, running, busy, onApply, onCancel }: CropToolProps): JSX.Element {
+export default function CropTool({ input, optionsSlot, overlaySlot, running, busy, onApply, onCancel }: CropToolProps): React.JSX.Element {
   const [size, setSize] = useState<ImageSize | null>(null)
   const [rect, setRect] = useState<Rect | null>(null)
   const [mode, setMode] = useState<AspectMode>('free')
@@ -188,7 +188,7 @@ function CropOverlay({ input, size, rect, ratio, locked, onImageSize, onRectChan
   locked: boolean
   onImageSize: (size: ImageSize) => void
   onRectChange: (rect: Rect) => void
-}): JSX.Element {
+}): React.JSX.Element {
   const [container, setContainer] = useState<HTMLDivElement | null>(null)
   const containerSize = useElementSize(container)
   const imgRef = useRef<HTMLImageElement>(null)
@@ -282,12 +282,12 @@ function CropOverlay({ input, size, rect, ratio, locked, onImageSize, onRectChan
   )
 }
 
-function Dim(props: { left: number; top: number; width: number; height: number }): JSX.Element | null {
+function Dim(props: { left: number; top: number; width: number; height: number }): React.JSX.Element | null {
   if (props.width <= 0 || props.height <= 0) return null
   return <div className="pointer-events-none absolute bg-black/60" style={props} />
 }
 
-function ThirdsGrid(): JSX.Element {
+function ThirdsGrid(): React.JSX.Element {
   return (
     <div className="pointer-events-none absolute inset-0">
       <span className="absolute inset-y-0 left-1/3 w-px bg-white/50" />
@@ -298,7 +298,7 @@ function ThirdsGrid(): JSX.Element {
   )
 }
 
-function Spinner(): JSX.Element {
+function Spinner(): React.JSX.Element {
   return (
     <svg className="animate-spin" width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
       <path d="M21 12a9 9 0 1 1-6.219-8.56" />

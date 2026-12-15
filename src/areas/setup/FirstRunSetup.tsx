@@ -4,7 +4,7 @@ import ModlyLogo from '@shared/components/ui/ModlyLogo'
 
 // ─── Logo (shared) ──────────────────────────────────────────────────────────
 
-function SplashLogo(): JSX.Element {
+function SplashLogo(): React.JSX.Element {
   return (
     <div className="mb-8">
       <ModlyLogo />
@@ -12,7 +12,7 @@ function SplashLogo(): JSX.Element {
   )
 }
 
-function AppHeader(): JSX.Element {
+function AppHeader(): React.JSX.Element {
   return (
     <>
       <SplashLogo />
@@ -24,7 +24,7 @@ function AppHeader(): JSX.Element {
 
 // ─── Panels ─────────────────────────────────────────────────────────────────
 
-function CheckingPanel(): JSX.Element {
+function CheckingPanel(): React.JSX.Element {
   return (
     <div className="w-80 bg-surface-300 rounded-xl p-6">
       <p className="text-sm font-medium text-zinc-100">Checking environment…</p>
@@ -45,7 +45,7 @@ function ChoosePathPanel({
   platform: string
   arch: string
   onConfirm: (path: string) => void
-}): JSX.Element {
+}): React.JSX.Element {
   const [selectedPath, setSelectedPath] = useState(defaultPath || '')
 
   // Sync if defaultPath arrives after mount (async IPC)
@@ -105,7 +105,7 @@ function stepIndex(step: string): number {
   return STEPS.findIndex((s) => s.key === step)
 }
 
-function InstallingPanel({ progress }: { progress: SetupProgress | null }): JSX.Element {
+function InstallingPanel({ progress }: { progress: SetupProgress | null }): React.JSX.Element {
   const currentIdx = progress ? stepIndex(progress.step) : -1
   const percent = progress?.percent ?? 0
 
@@ -153,7 +153,7 @@ function InstallingPanel({ progress }: { progress: SetupProgress | null }): JSX.
   )
 }
 
-function StartingPanel(): JSX.Element {
+function StartingPanel(): React.JSX.Element {
   return (
     <div className="w-80 bg-surface-300 rounded-xl p-6">
       <p className="text-sm font-medium text-zinc-100">Starting backend…</p>
@@ -165,7 +165,7 @@ function StartingPanel(): JSX.Element {
   )
 }
 
-function ApplyingUpdatePanel({ version }: { version: string }): JSX.Element {
+function ApplyingUpdatePanel({ version }: { version: string }): React.JSX.Element {
   return (
     <div className="w-80 bg-surface-300 rounded-xl p-6">
       <div className="flex items-center gap-3 mb-4">
@@ -187,7 +187,7 @@ function ApplyingUpdatePanel({ version }: { version: string }): JSX.Element {
   )
 }
 
-function ErrorPanel({ message }: { message: string | null }): JSX.Element {
+function ErrorPanel({ message }: { message: string | null }): React.JSX.Element {
   const lines = (message ?? 'Check the console for details').split('\n')
   const isAntivirusHint = message?.includes('antivirus') ?? false
 
@@ -223,7 +223,7 @@ function ErrorPanel({ message }: { message: string | null }): JSX.Element {
 
 // ─── Main component ─────────────────────────────────────────────────────────
 
-export default function FirstRunSetup(): JSX.Element {
+export default function FirstRunSetup(): React.JSX.Element {
   const { setupStatus, setupProgress, setupError, saveDataDir, defaultDataDir, backendStatus, backendError, platform, arch } =
     useAppStore()
   const [applyingVersion, setApplyingVersion] = useState<string | null>(null)

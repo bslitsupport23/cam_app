@@ -4,7 +4,7 @@ import { pagesByGroup, type IconShape, type Page } from '@shared/pages/pageRegis
 
 const SECTIONS = pagesByGroup()
 
-function PageIcon({ shapes }: { shapes: readonly IconShape[] }): JSX.Element {
+function PageIcon({ shapes }: { shapes: readonly IconShape[] }): React.JSX.Element {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
       {shapes.map(([tag, attrs], i) => createElement(tag, { key: i, ...attrs }))}
@@ -12,7 +12,7 @@ function PageIcon({ shapes }: { shapes: readonly IconShape[] }): JSX.Element {
   )
 }
 
-export default function Sidebar(): JSX.Element {
+export default function Sidebar(): React.JSX.Element {
   const currentPage = useNavStore((s) => s.currentPage)
   const navigate    = useNavStore((s) => s.navigate)
 

@@ -265,7 +265,7 @@ function installRequirements(
 // ─── Unix dev helper ─────────────────────────────────────────────────────────
 
 function findSystemPython(): string {
-  const candidates = ['python3.12', 'python3.11', 'python3.10', 'python3', 'python']
+  const candidates = ['python3.14', 'python3', 'python']
   for (const cmd of candidates) {
     try {
       const out = execSync(`${cmd} --version`, { encoding: 'utf8', timeout: 3000 }).trim()
@@ -277,9 +277,9 @@ function findSystemPython(): string {
   }
   throw new Error(
     'Python 3 not found on your system.\n' +
-    'Please install Python 3.10+ and try again.\n' +
+    'Please install Python 3.14 and try again.\n' +
     'Ubuntu/Debian : sudo apt install python3 python3-venv\n' +
-    'macOS         : brew install python@3.11'
+    'macOS         : brew install python@3.14'
   )
 }
 

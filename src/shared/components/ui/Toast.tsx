@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { useAppStore } from '@shared/stores/appStore'
 
-export function Toast(): JSX.Element | null {
+export function Toast(): React.JSX.Element | null {
   const { toast, hideToast } = useAppStore()
 
   useEffect(() => {

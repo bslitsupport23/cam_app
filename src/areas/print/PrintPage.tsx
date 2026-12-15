@@ -49,7 +49,7 @@ type Size3 = { x: number, y: number, z: number }
 // ─── 3D scene (millimetres) ──────────────────────────────────────────────────
 
 /** Plate grid: a line every 10 mm, a brighter one every 50 mm. */
-function PlateGrid({ volume }: { volume: BuildVolume }): JSX.Element {
+function PlateGrid({ volume }: { volume: BuildVolume }): React.JSX.Element {
   const [minor, major] = useMemo(() => {
     const minorPoints: number[] = []
     const majorPoints: number[] = []
@@ -81,7 +81,7 @@ function PlateGrid({ volume }: { volume: BuildVolume }): JSX.Element {
   )
 }
 
-function BuildPlate({ volume, fits }: { volume: BuildVolume, fits: boolean }): JSX.Element {
+function BuildPlate({ volume, fits }: { volume: BuildVolume, fits: boolean }): React.JSX.Element {
   const edges = useMemo(
     () => new THREE.EdgesGeometry(new THREE.BoxGeometry(volume.width, volume.height, volume.depth)),
     [volume.width, volume.height, volume.depth],
@@ -107,7 +107,7 @@ function PlacedModel({ url, mmPerUnit, onSize }: {
   url: string
   mmPerUnit: number
   onSize: (size: Size3) => void
-}): JSX.Element {
+}): React.JSX.Element {
   const { scene } = useGLTF(url)
 
   const placement = useMemo(() => groundPlacement(scene), [scene])
@@ -153,7 +153,7 @@ function PlateScene({ volume, modelUrl, mmPerUnit, fits, onSize, onError }: {
   fits: boolean
   onSize: (size: Size3) => void
   onError: () => void
-}): JSX.Element {
+}): React.JSX.Element {
   const span = Math.max(volume.width, volume.depth, volume.height)
   return (
     <Canvas
@@ -195,7 +195,7 @@ function PlateScene({ volume, modelUrl, mmPerUnit, fits, onSize, onError }: {
 
 const FIELD = 'h-8 w-full rounded-lg border border-zinc-800 bg-zinc-900/70 px-2.5 text-xs text-zinc-200 focus:outline-none focus-visible:border-accent/50'
 
-function Section({ title, children }: { title: string, children: ReactNode }): JSX.Element {
+function Section({ title, children }: { title: string, children: ReactNode }): React.JSX.Element {
   return (
     <section className="flex flex-col gap-2">
       <p className="text-[10px] uppercase tracking-wider text-zinc-500">{title}</p>
@@ -204,7 +204,7 @@ function Section({ title, children }: { title: string, children: ReactNode }): J
   )
 }
 
-function VolumeInput({ label, value, onChange }: { label: string, value: number, onChange: (value: number) => void }): JSX.Element {
+function VolumeInput({ label, value, onChange }: { label: string, value: number, onChange: (value: number) => void }): React.JSX.Element {
   return (
     <label className="flex min-w-0 flex-1 flex-col gap-1">
       <span className="text-[10px] text-zinc-500">{label}</span>
@@ -221,7 +221,7 @@ function VolumeInput({ label, value, onChange }: { label: string, value: number,
   )
 }
 
-export default function PrintPage(): JSX.Element {
+export default function PrintPage(): React.JSX.Element {
   const apiUrl = useAppStore((s) => s.apiUrl)
   const currentJob = useAppStore((s) => s.currentJob)
   const navigate = useNavStore((s) => s.navigate)

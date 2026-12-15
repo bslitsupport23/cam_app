@@ -159,7 +159,7 @@ export default function SculptLayer({
   parser: GltfParserLike
   /** Workspace URL of the mesh file (currentJob.outputUrl) these strokes apply to. */
   outputUrl: string
-}): JSX.Element {
+}): React.JSX.Element {
   const active = useSculptStore((s) => s.active)
   const camera = useThree((s) => s.camera)
   const gl = useThree((s) => s.gl)

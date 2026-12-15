@@ -17,7 +17,7 @@ export function useOllamaHealth(enabled: boolean, apiUrl: string, baseUrl: strin
     if (!enabled) return null
     const n = ++seq.current
     setChecking(true)
-    let result: OllamaHealth | null = null
+    let result: OllamaHealth | null
     try {
       const res = await fetch(ollamaHealthUrl(apiUrl, baseUrl, model))
       result = res.ok ? parseOllamaHealth(await res.json()) : null
@@ -43,7 +43,7 @@ interface Props {
   onRetry: () => void
 }
 
-export default function OllamaBanner({ health, checking, onRetry }: Props): JSX.Element | null {
+export default function OllamaBanner({ health, checking, onRetry }: Props): React.JSX.Element | null {
   const [copied, setCopied] = useState(false)
   const advice = health ? ollamaAdvice(health) : null
   if (!advice) return null

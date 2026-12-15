@@ -12,7 +12,7 @@ import { Thumbnail } from '@areas/library/LibraryGrid'
 import ModlyLogo from '@shared/components/ui/ModlyLogo'
 import { formatRelativeDate, selectRecentAssets } from './recents'
 
-function Icon({ d, size = 16 }: { d: string, size?: number }): JSX.Element {
+function Icon({ d, size = 16 }: { d: string, size?: number }): React.JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={d} />
@@ -27,7 +27,7 @@ const ICONS = {
   library:  'M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z',
 }
 
-function SectionHeader({ title, action }: { title: string, action?: { label: string, onClick: () => void } }): JSX.Element {
+function SectionHeader({ title, action }: { title: string, action?: { label: string, onClick: () => void } }): React.JSX.Element {
   return (
     <div className="mb-3 flex items-baseline justify-between">
       <h2 className="text-[13px] font-semibold text-zinc-200">{title}</h2>
@@ -40,7 +40,7 @@ function SectionHeader({ title, action }: { title: string, action?: { label: str
   )
 }
 
-function QuickAction({ icon, label, detail, busy, onClick }: { icon: string, label: string, detail: string, busy?: boolean, onClick: () => void }): JSX.Element {
+function QuickAction({ icon, label, detail, busy, onClick }: { icon: string, label: string, detail: string, busy?: boolean, onClick: () => void }): React.JSX.Element {
   return (
     <button
       type="button"
@@ -59,7 +59,7 @@ function QuickAction({ icon, label, detail, busy, onClick }: { icon: string, lab
   )
 }
 
-function DropZone({ onImage }: { onImage: (path: string) => void }): JSX.Element {
+function DropZone({ onImage }: { onImage: (path: string) => void }): React.JSX.Element {
   const [dragging, setDragging] = useState(false)
   return (
     <button
@@ -87,7 +87,7 @@ function DropZone({ onImage }: { onImage: (path: string) => void }): JSX.Element
   )
 }
 
-function RecentAsset({ entry, opening, onOpen }: { entry: ProjectedAssetLibraryEntry, opening: boolean, onOpen: () => void }): JSX.Element {
+function RecentAsset({ entry, opening, onOpen }: { entry: ProjectedAssetLibraryEntry, opening: boolean, onOpen: () => void }): React.JSX.Element {
   const date = formatRelativeDate(entry.updatedAt ?? entry.createdAt)
   return (
     <button type="button" onClick={onOpen} title={`${entry.workspacePath}\nOpen in Generate`} className="group min-w-0 text-left">
@@ -105,7 +105,7 @@ function RecentAsset({ entry, opening, onOpen }: { entry: ProjectedAssetLibraryE
   )
 }
 
-function Empty({ text }: { text: string }): JSX.Element {
+function Empty({ text }: { text: string }): React.JSX.Element {
   return (
     <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/30 px-4 py-5">
       <p className="text-xs text-zinc-500">{text}</p>
@@ -113,7 +113,7 @@ function Empty({ text }: { text: string }): JSX.Element {
   )
 }
 
-export default function HomePage(): JSX.Element {
+export default function HomePage(): React.JSX.Element {
   const navigate = useNavStore((s) => s.navigate)
   const showError = useAppStore((s) => s.showError)
   const { importMesh } = useApi()

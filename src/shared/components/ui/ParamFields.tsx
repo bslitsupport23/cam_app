@@ -22,7 +22,7 @@ function NumberField({ control, value, onChange, disabled }: {
   value: number
   onChange: (v: number) => void
   disabled: boolean
-}): JSX.Element {
+}): React.JSX.Element {
   const [text, setText] = useState(String(value))
   useEffect(() => { setText(String(value)) }, [value])
 
@@ -54,7 +54,7 @@ export function ParamField({ control, value, onChange, disabled }: {
   value: unknown
   onChange: (v: unknown) => void
   disabled: boolean
-}): JSX.Element {
+}): React.JSX.Element {
   const label = (
     <div className="flex items-center gap-1">
       <span className="text-[11px] text-zinc-400">{control.label}</span>
@@ -165,7 +165,7 @@ export function ParamFields({ schema, values, onChange, disabled, className = 'f
   onChange: (id: string, value: unknown) => void
   disabled: boolean
   className?: string
-}): JSX.Element | null {
+}): React.JSX.Element | null {
   if (schema.length === 0) return null
   return (
     <div className={className}>
