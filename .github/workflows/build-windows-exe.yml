@@ -58,11 +58,12 @@ jobs:
           python -m unittest discover -s tests > ../pytest.log 2>&1
           code=$?
           tail -n 40 ../pytest.log
-          # Surface each failing test (and the summary) as an annotation, so the
-          # result is readable without opening the raw log.
-          grep -E "^(FAIL|ERROR): |^(FAILED|OK)|Error: |ModuleNotFoundError" ../pytest.log | sort -u | head -40 | while IFS= read -r line; do
-            echo "::error title=python-tests::$line"
-          done
+          # Annotate only when the run failed; a passing run logs expected errors too.
+          if [ $code -ne 0 ]; then
+            grep -E "^(FAIL|ERROR): |^FAILED" ../pytest.log | sort -u | head -40 | while IFS= read -r line; do
+              echo "::error title=python-tests::$line"
+            done
+          fi
           exit $code
 
       - name: npm audit (report only)
