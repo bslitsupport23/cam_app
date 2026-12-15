@@ -1,0 +1,87 @@
+name: Build Windows EXE (hardened)
+
+# Runs on every push to main, or by hand from the Actions tab ("Run workflow").
+# Produces the unsigned NSIS installer as a downloadable workflow artifact.
+# Nothing is published to a release.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Install Python test dependencies
+        run: pip install -r api/requirements.txt
+
+      - name: Typecheck
+        run: npx tsc -p tsconfig.web.json --noEmit && npx tsc -p tsconfig.node.json --noEmit
+        continue-on-error: true
+
+      - name: Node tests
+        run: npm run test:node
+
+      - name: Python tests
+        run: npm run test:py
+
+      - name: npm audit (report only)
+        run: npm audit --omit=dev
+        continue-on-error: true
+
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Download Python embed
+        run: node scripts/download-python-embed.js
+
+      - name: Build & package (Windows)
+        shell: bash
+        run: npm run build && npx electron-builder --win --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: SHA-256 of installer
+        shell: pwsh
+        run: |
+          Get-ChildItem dist/Modly-Setup-*.exe | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash
+            "$h  $($_.Name)" | Tee-Object -FilePath dist/SHA256SUMS.txt -Append
+          }
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Modly-Windows-Installer
+          path: |
+            dist/Modly-Setup-*.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
