@@ -3,6 +3,43 @@
 All notable changes to Office Lite. Versions follow [Semantic Versioning](https://semver.org/).
 The version is shown on the home screen and in the exe's file properties.
 
+## 1.3.1 — 2026-12-16 (security release)
+
+Three rounds of independent secure code review (OWASP ASVS / CWE / CERT-In style), every finding
+fixed and re-reviewed. No new features. Details: `docs/REVIEW-GUIDE.md` §15.
+
+### Security — files you open
+- Saved `.xlsx`/`.ods` can no longer carry a live network formula. Risky-formula detection is
+  now an **allow-list**: every function must be one Office Lite itself implements and every
+  `Sheet!` reference must name a sheet of the workbook (the `_xlfn.` / `COM.MICROSOFT.` prefix
+  tricks and quoted-sheet-name tricks no longer get past it). Anything else is saved as text.
+- Copying cells to the clipboard: text that Excel would read as a formula gets a leading `'`,
+  and tabs/newlines inside a cell are quoted. CSV export also quotes `;` and tab.
+- A cached value or shared string that starts with `=` always stays text.
+- PowerPoint paste goes through the same HTML sanitizer as Word; slide HTML is sanitized again
+  when stored and when saved.
+- Limits so a small hostile file cannot freeze or crash the app: list levels, column ranges,
+  cell references (Excel's own grid size), merged areas, nested ODT tables and spacing, stored
+  (uncompressed) zip entries, XML part size (40 MB), CSV fields and cells, paste size, formula
+  length (8,192), text results (32,767), date format codes, and a size/visit/time budget for
+  every recalculation. Several regular expressions rewritten so they cannot backtrack.
+- Lookup tables keyed by names from a file can no longer return built-in members such as
+  `constructor`.
+
+### Security — exe, launcher and build
+- Launcher: DLLs are loaded only from System32 (no DLL planting from Downloads); it refuses a
+  data folder that is a junction/link; it does not start if a program is listening on its dead
+  proxy port; the document copy is removed on every path; the wait before deleting it grows with
+  the file size; Edge gets a "resolve nothing" DNS rule and more online features switched off.
+- Build gate checks the page the way a browser parses it: fixed head with the exact strict CSP,
+  no comments/character references/frames/objects/forms/external URLs that could hide or weaken
+  it. CI now also proves in headless Edge that the CSP the browser really enforces refuses image,
+  frame, stylesheet and media loads.
+- CI: signing in its own job behind the protected `signing` environment (no repository code
+  runs there), only for tags that are on the `office-lite` branch, with the exe hash handed over
+  from the build job; provenance attestation for the built and the signed exe; all actions
+  pinned to commit SHAs; Dependabot for action updates.
+
 ## 1.3.0 — 2026-12-15
 
 ### Added — Excel works much more like Microsoft Excel

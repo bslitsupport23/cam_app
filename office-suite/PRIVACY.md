@@ -1,6 +1,6 @@
 # Office Lite — Privacy statement
 
-Version 1.3.0. Written to help a department show compliance with the **Digital Personal Data
+Version 1.3.1. Written to help a department show compliance with the **Digital Personal Data
 Protection Act, 2023 (DPDP Act)** and the IT Act, 2000. The department remains the *Data Fiduciary*
 for any personal data inside the documents its staff open. Office Lite is a local tool that never
 receives or transmits data, so no third party processes anything.

@@ -178,7 +178,7 @@ The ZIP writer stores entries **uncompressed**. This is valid, and Office opens 
 1. It reads the embedded resource `OfficeLite.html`.
 2. It writes the file to `%LOCALAPPDATA%\OfficeLite\OfficeLite.html`, rewriting it only when the content differs.
 3. It finds `msedge.exe` **only under Program Files** (which only administrators can change): first the two standard paths, then the machine-wide (HKLM) `App Paths` registry key, and only if that key points into Program Files. Per-user copies (`%LOCALAPPDATA%`, HKCU) are deliberately ignored, so a normal user account cannot plant a fake Edge.
-4. It starts Edge in app mode with the flags listed in section 6.2, layer 6. If Edge is missing, it opens the page in the default browser, with a message saying so.
+4. It starts Edge in app mode with the flags listed in section 6.2, layer 6. If Edge is missing it shows an error and stops (since 1.3.1 there is no fallback to another browser, because only Edge can be locked offline).
 5. Any exception is shown in a message box. The exe does nothing else: there is no network code, no installer and no registry writes.
 
 ## 8. Build and release
@@ -466,3 +466,47 @@ discarding unsaved changes. Shortcut **Ctrl+Alt+N** (Ctrl+N is reserved by Edge 
   frozen panes, filter buttons, custom decimal formats).
 * The new icon on a real taskbar (only rendered and viewed as images here).
 * Very large sheets with whole-column selections (speed).
+
+## 15. Version 1.3.1: full secure code review (iterated until clean)
+
+### 15.1 Method
+Four independent reviewers (each read-only, each given the code and not the previous conclusions)
+covered: launcher + CI, DOM/sanitizer, file importers, file writers + formula engine. Every
+finding was verified, fixed, tested in Edge with a crafted file, and the fixed code was given to
+fresh reviewers again. Rounds: 1 (4 reviewers) → 2 (2) → 3 (2) → 4 (confirmation). References used:
+OWASP ASVS 4 (V5 input/output, V12 files, V14 config), OWASP CSV-injection guidance, CWE Top 25,
+CERT-In secure software and SBOM guidelines, GitHub Actions hardening guide, SLSA.
+
+### 15.2 Findings and fixes
+| # | Area | Finding (CWE) | Severity | Fix |
+|---|---|---|---|---|
+| 1 | Formulas | Blocklist bypass: `_xlfn.WEBSERVICE`, `COM.MICROSOFT.…`, nested prefixes, quoted sheet names with `"` → live network formula in saved .xlsx/.ods (CWE-1236/184) | High | Allow-list on the app's own tokenizer: only functions Office Lite implements, only sheets of this workbook; old blocklist kept behind it; bounded prefix stripping |
+| 2 | Build gate | Commented-out CSP meta, `&#80;` entities, implied `</head>`, hidden markup around the script → page passes gate with a weaker CSP | High | Exact fixed head; strict tag tokenizer outside the script; no comments with `<>`, no `&` in tags, banned raw-text/frame/form elements, case-insensitive URL attributes; CI probe proves the *enforced* CSP in headless Edge |
+| 3 | CI | Signing secrets reachable from build code / any branch | Medium | Separate `sign` job, environment `signing`, no repo code, tag must be on `office-lite`, hash handed over from build job, attest signed exe |
+| 4 | Clipboard / CSV | Copy to Excel or CSV with `;`/tab could create formulas (CWE-1236) | Medium | Leading `'` + quoting for clipboard; CSV quotes `; \t` |
+| 5 | Launcher | DLL planting from Downloads; junction on data folder; rogue listener on dead-proxy port; default-browser fallback without offline lock | Medium/Low | `SetDefaultDllDirectories(System32)`, reparse-point refusal, port check, no fallback |
+| 6 | Network lock | Company Edge proxy policy overrides `--proxy-server` | Medium | Documented; DNS resolve-nothing rule + more features off; CSP is the real barrier; firewall/SMB rule in COMPLIANCE Part B |
+| 7 | Importers | `<v>` text or empty `<f/>` turned data into formulas | Low | `hasF` guard: cached values always stay text |
+| 8 | PowerPoint | Paste and stored/exported slide HTML not sanitized | Low | `cleanHtml` on paste, store and export |
+| 9 | DoS (many) | Tiny hostile files freezing/crashing: `ilvl`, `<col min>`, huge refs, merges, nested ODT tables, `<text:s>`, stored zip entries, XML parts, CSV/TXT size, ReDoS in number/transform/style regexes, quadratic `mapRefs`/`stripXlfn`/placeholder lookup/ODS save, huge declared ranges, evaluation storms, wildcard/TEXT blow-up, string growth (CWE-400/770/1333/606) | Medium/Low | Caps at Excel's own limits (1,048,576×16,384 grid, 8,192-char formulas, 32,767-char text, 255-char format codes), per-file budgets, per-recalculation budgets (area, visits, evaluations, 3 s), linear regexes |
+| 10 | Hardening | Plain `{}` maps keyed by file names (CWE-1321) | Low | `Object.create(null)` / `Map` / `own()` lookups |
+| 11 | Round 4 | Work budget refilled by child cells; two formula regexes still quadratic; time budget measured wall-clock (later lazy evaluation wrongly gave #NUM!) | Medium | Budget shared per top-level formula; lookbehind on all reference regexes; budget counts only evaluation time, with a one-time message |
+
+### 15.3 Deliberate behaviour changes
+* A formula using a function Office Lite does not implement is saved **as text** (shown in a
+  message). Previously it was kept as a formula.
+* On a hostile or extremely heavy sheet, cells beyond the recalculation budget show `#NUM!`
+  instead of freezing the app.
+* Without Microsoft Edge the exe and the .bat refuse to start (no fallback browser).
+
+### 15.4 Tests done (Edge, crafted files built in the page)
+Every exploit from the reviews was rebuilt as a file and opened: all are now refused, capped or
+saved as text within milliseconds (worst case ≈3 s for the evaluation-storm sheet). Normal
+round trips still work: docx, odt, xlsx, ods, csv, pptx, odp, html, txt; formulas, merges, bold,
+fill, colspan, reference shifting on copy/paste. Build gate: 20+ tampered pages rejected,
+real page accepted. CSP probe run locally with headless Edge (img/frame/style/media refused).
+
+### 15.5 Not tested
+* The CI workflow itself (runs on the next push), the `sign` job (needs the certificate and the
+  `signing` environment), the new launcher checks on a real PC (port 9 listener, junction).
+* Behaviour under a real company Edge proxy policy.

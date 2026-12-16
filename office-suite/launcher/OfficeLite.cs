@@ -9,7 +9,10 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Net;
+using System.Net.NetworkInformation;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
@@ -20,20 +23,31 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Office Lite")]
 [assembly: AssemblyCompany("BSL IT Support")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 BSL IT Support")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.3.1.0")]
+[assembly: AssemblyFileVersion("1.3.1.0")]
+// P/Invoke DLLs are looked up in System32 only (never next to the exe, e.g. in Downloads)
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 
 static class OfficeLiteLauncher
 {
     const string Title = "Office Lite";
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool SetDefaultDllDirectories(uint flags);
+    const uint LOAD_LIBRARY_SEARCH_SYSTEM32 = 0x800;
+
     [STAThread]
     static int Main(string[] argv)
     {
+        // DLL-planting guard: from here on, Windows loads DLLs only from System32, not from the exe's folder
+        try { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32); } catch { }
         try
         {
             string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OfficeLite");
             Directory.CreateDirectory(dir);
+            if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidOperationException("The Office Lite data folder is a link to somewhere else, which is not allowed:\n\n" + dir);
+            // (a junction here could redirect the writes and deletes below, e.g. when the exe is ever run elevated)
             string page = Path.Combine(dir, "OfficeLite.html");
 
             byte[] data = ReadResource("OfficeLite.html");
@@ -42,33 +56,52 @@ static class OfficeLiteLauncher
 
             // A document passed by Windows ("Open with", double-click, drag onto the exe)
             string doc = argv.Length > 0 ? argv[0] : null;
-            if (doc != null) page = OpenPage(dir, data, doc);
-
             string edge = FindEdge();
+            // Only Edge can be locked offline (own profile, dead proxy, no DNS). Another browser could follow a link or
+            // a file://server path onto the network, so there is no fallback to the default browser.
             if (edge == null)
+                throw new InvalidOperationException("Microsoft Edge was not found in Program Files. Office Lite runs only in its own " +
+                    "locked, offline Edge window. Ask IT support to install Microsoft Edge.");
+            if (doc != null) page = OpenPage(dir, data, doc);
+            bool started = false;
+            try
             {
-                MessageBox.Show("Microsoft Edge was not found, so Office Lite will open in your default browser.\n\n" +
-                    "The page still blocks all network access by itself.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                Process.Start(page);
+                // the "dead" proxy port must really be dead: any program listening there could act as a proxy
+                foreach (IPEndPoint ep in IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners())
+                    if (ep.Port == DeadPort && (IPAddress.IsLoopback(ep.Address) || ep.Address.Equals(IPAddress.Any) || ep.Address.Equals(IPAddress.IPv6Any)))
+                        throw new InvalidOperationException("Another program is listening on local port " + DeadPort + ", which Office Lite uses as its " +
+                            "dead (offline) proxy. Office Lite will not start until that program is closed. Ask IT support.");
+
+                string profile = Path.Combine(dir, "EdgeProfile");
+                string url = new Uri(page).AbsoluteUri;
+                // Offline lock, in layers: a dead proxy, a DNS resolver that resolves nothing, and Edge's own online services
+                // switched off. NOTE: a company Edge proxy POLICY overrides --proxy-server; with an IP-address proxy the
+                // browser can then reach the network. The real guarantee is the page's own CSP (connect/img/frame 'none'),
+                // backed by a firewall/AppLocker rule (see docs/COMPLIANCE.md).
+                string args =
+                    "--user-data-dir=\"" + profile + "\"" +
+                    " --proxy-server=\"http://127.0.0.1:" + DeadPort + "\" --proxy-bypass-list=\"<-loopback>\"" +
+                    " --host-resolver-rules=\"MAP * ~NOTFOUND\"" +
+                    " --disable-background-networking --disable-sync --disable-component-update" +
+                    " --disable-domain-reliability --no-pings --no-first-run --no-default-browser-check" +
+                    " --disable-extensions --disable-default-apps --no-service-autorun --metrics-recording-only" +
+                    " --disable-crash-reporter --disable-breakpad --disable-client-side-phishing-detection" +
+                    " --force-webrtc-ip-handling-policy=disable_non_proxied_udp" +
+                    " --disable-features=msEdgeTranslate,AutofillServerCommunication,OptimizationHints,MediaRouter,DialMediaRouteProvider," +
+                    "msSmartScreenProtection,msImplicitSignin,msEdgeShopping,msEdgeSidebarV2,msHubApps,NetworkTimeServiceQuerying," +
+                    "CertificateTransparencyComponentUpdater,InterestFeedContentSuggestions" +
+                    " --app=\"" + url + "\"";
+
+                ProcessStartInfo psi = new ProcessStartInfo(edge, args);
+                psi.UseShellExecute = false;
+                Process.Start(psi); started = true;
                 return 0;
             }
-
-            string profile = Path.Combine(dir, "EdgeProfile");
-            string url = new Uri(page).AbsoluteUri;
-            string args =
-                "--user-data-dir=\"" + profile + "\"" +
-                " --proxy-server=\"http://127.0.0.1:9\" --proxy-bypass-list=\"<-loopback>\"" +
-                " --disable-background-networking --disable-sync --disable-component-update" +
-                " --disable-domain-reliability --no-pings --no-first-run --no-default-browser-check" +
-                " --disable-extensions --disable-features=msEdgeTranslate,AutofillServerCommunication,OptimizationHints,MediaRouter" +
-                " --app=\"" + url + "\"";
-
-            ProcessStartInfo psi = new ProcessStartInfo(edge, args);
-            psi.UseShellExecute = false;
-            Process.Start(psi);
-            // the one-time page holds the document's contents: remove it once Edge has read it
-            if (doc != null) { Thread.Sleep(20000); TryDelete(page); }
-            return 0;
+            finally
+            {
+                // the one-time page holds the document's contents: remove it once Edge has read it (also on errors)
+                if (doc != null) { if (started) Thread.Sleep(ReadWait); TryDelete(page); }
+            }
         }
         catch (Exception e)
         {
@@ -79,6 +112,8 @@ static class OfficeLiteLauncher
 
     static readonly string[] DocTypes = { ".docx", ".xlsx", ".xlsm", ".pptx", ".odt", ".ods", ".odp", ".csv", ".txt" };
     const long MaxDoc = 100L * 1024 * 1024;
+    const int DeadPort = 9;
+    static int ReadWait = 20000;   // grows with the document size (a big file takes Edge longer to read)
 
     // The page cannot read files from disk by itself (and must not: it has no file or network access).
     // So the launcher reads the chosen file and writes a one-time copy of the app page that carries the
@@ -94,14 +129,16 @@ static class OfficeLiteLauncher
         string ext = Path.GetExtension(path).ToLowerInvariant();
         if (Array.IndexOf(DocTypes, ext) < 0)
             throw new InvalidOperationException("Office Lite cannot open " + (ext.Length > 0 ? ext : "this kind of") + " files.\n\n" + path);
-        FileInfo fi = new FileInfo(path);
-        if (!fi.Exists) throw new FileNotFoundException("File not found:\n\n" + path);
-        if (fi.Length > MaxDoc) throw new InvalidOperationException("The file is larger than 100 MB:\n\n" + path);
+        if (!File.Exists(path)) throw new FileNotFoundException("File not found:\n\n" + path);
 
         byte[] bytes;
         using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
         {
-            bytes = new byte[fs.Length];
+            // size checked on the opened handle (a file that grows after a separate check cannot slip past)
+            long len = fs.Length;
+            if (len > MaxDoc) throw new InvalidOperationException("The file is larger than 100 MB:\n\n" + path);
+            bytes = new byte[len];
+            ReadWait = (int)Math.Min(90000, 20000 + len / (1024 * 1024) * 600);
             int off = 0;
             while (off < bytes.Length) { int n = fs.Read(bytes, off, bytes.Length - off); if (n <= 0) break; off += n; }
         }
@@ -149,11 +186,13 @@ static class OfficeLiteLauncher
     {
         string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
         string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        string[] candidates = new string[] {
-            Path.Combine(pf86, @"Microsoft\Edge\Application\msedge.exe"),
-            Path.Combine(pf, @"Microsoft\Edge\Application\msedge.exe"),
-        };
-        foreach (string c in candidates) if (File.Exists(c)) return c;
+        foreach (string root in new string[] { pf86, pf })
+        {
+            // an empty or relative folder would make the path relative to the current directory: never use it
+            if (string.IsNullOrEmpty(root) || !Path.IsPathRooted(root)) continue;
+            string c = Path.Combine(root, @"Microsoft\Edge\Application\msedge.exe");
+            if (File.Exists(c)) return c;
+        }
         using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe"))
         {
             if (k != null)

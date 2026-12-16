@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- 100% offline lock: the browser itself refuses ANY network request from this page
      (no scripts, styles, fonts, images, frames or connections from outside). Images only from data:/blob:. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-9ttYjbLiTCe+j3kjmVuZGRM8vsMoQUNoadfLRtSeJ78='; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/f/osJlSt3SBrQZbXwBoPhW8xwekuWLS45XHZybQpoA='; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="x-dns-prefetch-control" content="off">
 <meta name="author" content="BSL IT Support">
@@ -248,7 +248,9 @@ table.x td.flton::after{content:'⏷';color:#217346;border-color:#217346}
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const escX = s => String(s).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F￾￿]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const escH = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+/** lookup that never returns inherited members such as "constructor" or "toString" for a key taken from a file */
+const own = (o, k) => k != null && Object.hasOwn(o, k) ? o[k] : undefined;
+const escH = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 let toastT;
 function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), ms); }
@@ -303,7 +305,7 @@ function cleanStyle(st) {
   const out = [];
   for (const p of SAFE_CSS) {
     const v = st.getPropertyValue(p); if (!v) continue;
-    if (/[\\()"'<>;{}]/.test(v.replace(/rgba?\(\s*[\d.\s,%]+\)/gi, '').replace(/^'[^'\\]*'$|^"[^"\\]*"$/, ''))) continue; // only plain values / rgb()
+    if (/[\\()"'<>;{}]/.test(v.replace(/rgba?\([\d.\s,%]*\)/gi, '').replace(/^'[^'\\]*'$|^"[^"\\]*"$/, ''))) continue; // only plain values / rgb()
     if (/position|url|expression|image|var\(/i.test(v)) continue;
     out.push(p + ':' + v);
   }
@@ -344,7 +346,8 @@ const safeFont = v => v ? v.replace(/[^\w .\-ऀ-ॿ]/g, '').trim().slice(0, 60)
 const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 function crc32(u8) { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC_T[(c ^ u8[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
 // zip-bomb guard: refuse parts that inflate beyond these sizes
-const MAX_PART = 200 * 1024 * 1024, MAX_TOTAL = 600 * 1024 * 1024;
+let odfSpaces = 0;   // ODF <text:s> expansion budget, shared by every importer, reset per file
+const MAX_PART = 200 * 1024 * 1024, MAX_TOTAL = 600 * 1024 * 1024, MAX_XML = 40 * 1024 * 1024;   // XML parts are parsed into a DOM, so they get a lower limit than pictures
 let inflatedTotal = 0;
 async function inflateRaw(data) {
   const reader = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
@@ -364,8 +367,8 @@ async function unzip(buf) {
   for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
   if (eocd < 0) throw new Error('This is not a valid Office file (zip structure missing).');
   const cnt = dv.getUint16(eocd + 10, true); let off = dv.getUint32(eocd + 16, true);
-  inflatedTotal = 0;
-  const files = {}, lower = {}, dec = new TextDecoder();
+  inflatedTotal = 0; odfSpaces = 0;   // per-file budgets
+  const files = new Map(), lower = new Map(), dec = new TextDecoder();
   for (let n = 0; n < cnt; n++) {
     if (dv.getUint32(off, true) !== 0x02014b50) break;
     const method = dv.getUint16(off + 10, true), csize = dv.getUint32(off + 20, true);
@@ -374,13 +377,14 @@ async function unzip(buf) {
     const name = dec.decode(u8.subarray(off + 46, off + 46 + nl)).replace(/^\//, '');
     off += 46 + nl + el + cl;
     const start = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true);
-    files[name] = { method, data: u8.subarray(start, start + csize) }; lower[name.toLowerCase()] = name;
+    files.set(name, { method, data: u8.subarray(start, start + csize) }); lower.set(name.toLowerCase(), name);
   }
-  const get = n => files[n] || files[lower[String(n).toLowerCase()]];
+  const get = n => files.get(n) || files.get(lower.get(String(n).toLowerCase()));
   return {
     has: n => !!get(n),
-    async bytes(n) { const f = get(n); if (!f) return null; if (f.method === 0) return f.data; if (f.method === 8) return inflateRaw(f.data); throw new Error('Unsupported zip compression'); },
-    async text(n) { const b = await this.bytes(n); return b ? new TextDecoder().decode(b) : null; },
+    async bytes(n) { const f = get(n); if (!f) return null;
+      if (f.method === 0) { inflatedTotal += f.data.length; if (inflatedTotal > MAX_TOTAL) throw new Error('File is too large or damaged (decompressed size limit reached).'); return f.data; } if (f.method === 8) return inflateRaw(f.data); throw new Error('Unsupported zip compression'); },
+    async text(n) { const b = await this.bytes(n); if (b && b.length > MAX_XML) throw new Error('A part of this file is too large to open safely.'); return b ? new TextDecoder().decode(b) : null; },
   };
 }
 function zip(entries) {
@@ -423,7 +427,7 @@ function resolvePath(baseDir, target) {
 const dirOf = p => p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
 const relsPathFor = p => (dirOf(p) ? dirOf(p) + '/' : '') + '_rels/' + p.split('/').pop() + '.rels';
 async function readRels(z, relsPath, ownerPath) {
-  const map = {}; const d = xml(await z.text(relsPath)); if (!d) return map;
+  const map = Object.create(null); const d = xml(await z.text(relsPath)); if (!d) return map;
   const base = dirOf(ownerPath);
   for (const r of all(d, 'Relationship')) {
     const type = (attr(r, 'Type') || '').split('/').pop(), target = attr(r, 'Target') || '';
@@ -433,8 +437,8 @@ async function readRels(z, relsPath, ownerPath) {
 }
 const relOfType = (rels, t) => Object.values(rels).find(r => r.type === t);
 async function relImage(z, rels, rid) {
-  const r = rels[rid]; if (!r || r.external) return null;
-  const ext = r.path.split('.').pop().toLowerCase(), mime = IMG_MIME[ext]; if (!mime) return null;
+  const r = Object.hasOwn(rels, rid) ? rels[rid] : null; if (!r || r.external || typeof r.path !== 'string') return null;
+  const ext = r.path.split('.').pop().toLowerCase(), mime = own(IMG_MIME, ext); if (!mime) return null;
   const b = await z.bytes(r.path); return b ? `data:${mime};base64,${b64(b)}` : null;
 }
 const isOn = el => !!el && !['0', 'false', 'off'].includes(attr(el, 'w:val') || '');
@@ -555,7 +559,8 @@ async function openFile(file, handle) {
   try {
     toast('Opening ' + file.name + '…', 8000);
     let data;
-    if (ext === 'txt' || ext === 'csv') data = await file.text();
+    if (ext === 'txt' || ext === 'csv') { if (file.size > 50 * 1024 * 1024) throw new Error('Text and CSV files over 50 MB are too large to open safely.'); data = await file.text(); }
+    else if (file.size > 200 * 1024 * 1024) throw new Error('Files over 200 MB are too large to open safely.');
     else data = await unzip(await file.arrayBuffer());
     const base = file.name.replace(/\.[^.]+$/, '');
     startApp(mode, base);
@@ -772,6 +777,7 @@ Mods.word = {
   },
   create() { this.mount('<p><br></p>'); },
   async open(data, ext) {
+    if (ext === 'txt' && lineCount(data) > 300000) throw new Error('This text file has too many lines (over 300,000) to open safely.');
     if (ext === 'txt') this.mount(data.split(/\r?\n/).map(l => `<p>${l ? escH(l) : '<br>'}</p>`).join(''));
     else this.mount(ext === 'odt' ? await importOdt(data) : await importDocx(data));
   },
@@ -861,14 +867,14 @@ async function importDocx(z) {
   const doc = xml(await z.text(docPath)); if (!doc) throw new Error('word/document.xml missing — not a Word document');
   const rels = await readRels(z, relsPathFor(docPath), docPath);
   // numbering: numId -> 'ul' | 'ol'
-  const numKind = {};
+  const numKind = Object.create(null);
   const nrel = relOfType(rels, 'numbering'), nd = nrel ? xml(await z.text(nrel.path)) : null;
   if (nd) {
     const abs = {}; all(nd, 'abstractNum').forEach(a => { const lv = kid(a, 'lvl'); const f = attr(kid(lv, 'numFmt'), 'w:val'); abs[attr(a, 'w:abstractNumId')] = f === 'bullet' || f === 'none' ? 'ul' : 'ol'; });
-    kids(nd.documentElement, 'num').forEach(n => numKind[attr(n, 'w:numId')] = abs[attr(kid(n, 'abstractNumId'), 'w:val')] || 'ul');
+    kids(nd.documentElement, 'num').forEach(n => numKind[attr(n, 'w:numId')] = own(abs, attr(kid(n, 'abstractNumId'), 'w:val')) || 'ul');
   }
   // style ids -> heading level (handles localized style names)
-  const headingOf = {};
+  const headingOf = Object.create(null);
   const srel = relOfType(rels, 'styles'), sd = srel ? xml(await z.text(srel.path)) : null;
   if (sd) all(sd, 'style').forEach(s => {
     const id = attr(s, 'w:styleId'), nm = (attr(kid(s, 'name'), 'w:val') || '').toLowerCase();
@@ -877,7 +883,7 @@ async function importDocx(z) {
     else if (nm === 'title') headingOf[id] = 1; else if (nm === 'subtitle') headingOf[id] = 2;
     else if (ol !== null && +ol < 9) headingOf[id] = +ol + 1;
   });
-  const imgCache = {};
+  const imgCache = Object.create(null);
   const image = async rid => (rid in imgCache) ? imgCache[rid] : (imgCache[rid] = await relImage(z, rels, rid));
 
   async function runsHtml(p) {
@@ -892,7 +898,7 @@ async function importDocx(z) {
         if (uOn || st) css.push('text-decoration:' + (uOn ? 'underline ' : '') + (st ? 'line-through' : ''));
         const col = attr(kid(rp, 'color'), 'w:val'); if (col && col !== 'auto' && /^[0-9a-f]{6}$/i.test(col)) css.push('color:#' + col);
         const sz = attr(kid(rp, 'sz'), 'w:val'); if (sz) css.push(`font-size:${+sz / 2}pt`);
-        const hl = attr(kid(rp, 'highlight'), 'w:val'); if (hl && HL_COLORS[hl]) css.push('background-color:' + HL_COLORS[hl]);
+        const hl = attr(kid(rp, 'highlight'), 'w:val'); if (hl && own(HL_COLORS, hl)) css.push('background-color:' + own(HL_COLORS, hl));
         const shd = attr(kid(rp, 'shd'), 'w:fill'); if (!hl && shd && /^[0-9a-f]{6}$/i.test(shd)) css.push('background-color:#' + shd);
         const fonts = kid(rp, 'rFonts'), fa = attr(fonts, 'w:ascii') || attr(fonts, 'w:hAnsi'); if (fa) css.push(`font-family:'${safeFont(fa)}'`);
         const va = attr(kid(rp, 'vertAlign'), 'w:val'); if (va === 'superscript') css.push('vertical-align:super;font-size:smaller'); if (va === 'subscript') css.push('vertical-align:sub;font-size:smaller');
@@ -924,8 +930,8 @@ async function importDocx(z) {
   async function paraInfo(p) {
     const pp = kid(p, 'pPr'), sid = attr(kid(pp, 'pStyle'), 'w:val');
     const jc = attr(kid(pp, 'jc'), 'w:val'), np = kid(pp, 'numPr');
-    const numId = attr(kid(np, 'numId'), 'w:val'), lvl = +(attr(kid(np, 'ilvl'), 'w:val') || 0);
-    const align = { center: 'center', right: 'right', end: 'right', both: 'justify', distribute: 'justify' }[jc];
+    const numId = attr(kid(np, 'numId'), 'w:val'), lvl = clamp(+(attr(kid(np, 'ilvl'), 'w:val') || 0) | 0, 0, 8);   // Word allows levels 0-8; a huge value must not build gigabytes of markup
+    const align = own({ center: 'center', right: 'right', end: 'right', both: 'justify', distribute: 'justify' }, jc);
     const ind = attr(kid(pp, 'ind'), 'w:left') || attr(kid(pp, 'ind'), 'w:start');
     const lv = headingOf[sid] || (/^heading\s?(\d)$/i.exec(sid || '') || [])[1];
     const tag = lv ? 'h' + Math.min(3, +lv) : 'p';
@@ -954,7 +960,7 @@ async function importDocx(z) {
         for (const tr of kids(n, 'tr')) {
           html += '<tr>';
           for (const tc of kids(tr, 'tc')) {
-            const span = +(attr(first(kid(tc, 'tcPr'), 'gridSpan'), 'w:val') || 1);
+            const span = clamp(+(attr(first(kid(tc, 'tcPr'), 'gridSpan'), 'w:val') || 1) | 0, 1, 63);   // Word's own column limit
             const shd = attr(first(kid(tc, 'tcPr'), 'shd'), 'w:fill');
             html += `<td${span > 1 ? ` colspan="${span}"` : ''}${shd && /^[0-9a-f]{6}$/i.test(shd) ? ` style="background-color:#${shd}"` : ''}>${await blocks(tc) || '<br>'}</td>`;
           }
@@ -1029,7 +1035,7 @@ function buildDocx(root) {
   }
   function table(t, out) {
     const rows = [...t.rows]; if (!rows.length) return;
-    const ncol = Math.max(...rows.map(r => [...r.cells].reduce((s, c) => s + (c.colSpan || 1), 0)), 1);
+    const ncol = Math.min(Math.max(...rows.map(r => [...r.cells].reduce((s, c) => s + (c.colSpan || 1), 0)), 1), 1000);
     const cw = Math.floor(9026 / ncol);
     let x = `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(b => `<w:${b} w:val="single" w:sz="4" w:space="0" w:color="808080"/>`).join('')}</w:tblBorders><w:tblLook w:val="04A0"/></w:tblPr><w:tblGrid>${`<w:gridCol w:w="${cw}"/>`.repeat(ncol)}</w:tblGrid>`;
     for (const r of rows) {
@@ -1104,7 +1110,9 @@ function coreXml() {
    ===================================================================== */
 function colName(n) { let s = ''; n++; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
 function colIdx(s) { let n = 0; for (const ch of s.toUpperCase()) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; }
-function parseRef(a) { const m = /^\$?([A-Za-z]{1,3})\$?(\d+)$/.exec(a); return m ? { c: colIdx(m[1]), r: +m[2] - 1 } : null; }
+// refs outside Excel's own grid (1,048,576 rows x 16,384 cols) are rejected, so a file cannot make loops run for ever
+const MAX_FORMULA = 8192;   // Excel's limit; longer "formulas" from a file are kept as text
+function parseRef(a) { const m = /^\$?([A-Za-z]{1,3})\$?(\d{1,7})$/.exec(a); if (!m) return null; const c = colIdx(m[1]), r = +m[2] - 1; return r >= 0 && r < 1048576 && c >= 0 && c < 16384 ? { c, r } : null; }
 const key = (r, c) => colName(c) + (r + 1);
 class FErr { constructor(e) { this.err = e; } toString() { return this.err; } }
 const E = e => new FErr(e);
@@ -1176,9 +1184,11 @@ function nums(args) {
 }
 const GRID_MAX_R = 3000, GRID_MAX_C = 60;   // DOM grid cap: a file cannot make the tab build millions of cells
 /** Excel-style * and ? wildcard match without RegExp (no catastrophic backtracking; worst case O(len(s) * len(p))) */
+let STEPS = 2e7;
 function globMatch(s, p) {
   let i = 0, j = 0, star = -1, mark = 0;
   while (i < s.length) {
+    if (--STEPS < 0) throw E('#VALUE!');
     if (j < p.length && (p[j] === '?' || p[j] === s[i])) { i++; j++; }
     else if (j < p.length && p[j] === '*') { star = j++; mark = i; }
     else if (star >= 0) { j = star + 1; i = ++mark; }
@@ -1202,6 +1212,8 @@ function matchCrit(v, crit) {
   return compare(str(v), t, op);
 }
 const today = () => { const d = new Date(); return Math.floor((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(1899, 11, 30)) / 864e5); };
+/** join text parts, refusing results longer than Excel's 32,767-character cell limit (checked BEFORE joining) */
+function capS(parts) { let n = 0; for (const p of parts) if ((n += p.length) > 32767) throw E('#VALUE!'); return parts.join(''); }
 const FN = {
   SUM: a => nums(a).reduce((x, y) => x + y, 0),
   AVERAGE: a => { const n = nums(a); if (!n.length) throw E('#DIV/0!'); return n.reduce((x, y) => x + y, 0) / n.length; },
@@ -1235,7 +1247,7 @@ const FN = {
   LEFT: a => str(a[0]).slice(0, a.length > 1 ? num(a[1]) : 1),
   RIGHT: a => { const s = str(a[0]), n = a.length > 1 ? num(a[1]) : 1; return n ? s.slice(-n) : ''; },
   MID: a => { const st = num(a[1]), n = num(a[2]); if (st < 1 || n < 0) throw E('#VALUE!'); return str(a[0]).substr(st - 1, n); },
-  CONCAT: a => flat(a).map(str).join(''), CONCATENATE: a => flat(a).map(str).join(''),
+  CONCAT: a => capS(flat(a).map(str)), CONCATENATE: a => capS(flat(a).map(str)),
   TEXT: a => fmtValue(num(a[0]), /%/.test(str(a[1])) ? 'percent' : /[dmy]/i.test(str(a[1])) ? 'date' : 'number'),
   VALUE: a => num(a[0]),
   TODAY: () => today(),
@@ -1299,6 +1311,7 @@ function datedif(a) {
   throw E('#NUM!');
 }
 function fmtDate(v, code) {
+  if (code.length > 255) throw E('#VALUE!');   // Excel's format-code limit (keeps the token scan cheap)
   const d = new Date(EPOCH + Math.round(v * 864e5)), p2 = n => String(n).padStart(2, '0'), ampm = /AM\/PM|A\/P/i.test(code);
   const toks = code.match(/"[^"]*"|\\.|yyyy|yy|mmmmm|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|s|AM\/PM|A\/P|\[h\]|./gi) || [];
   let out = '', lastH = false; const H = d.getUTCHours();
@@ -1321,6 +1334,7 @@ function fmtDate(v, code) {
 }
 /** TEXT(value, "format code"): 0 # , . % E+ and date/time codes */
 function fmtCode(v, code) {
+  if (String(code).length > 255) throw E('#VALUE!');   // Excel's format-code limit
   if (typeof v !== 'number') { const p = parseLiteral(str(v)); if (typeof p !== 'number') return str(v); v = p; }
   const secs = String(code).split(';'); let c = secs[0], neg = false;
   if (secs.length > 1 && v < 0) { c = secs[1]; v = -v; neg = true; } else if (secs.length > 2 && v === 0) c = secs[2];
@@ -1432,15 +1446,15 @@ Object.assign(FN, {
   QUOTIENT: a => { const d = num(a[1]); if (!d) throw E('#DIV/0!'); return Math.trunc(num(a[0]) / d); },
   FIND: a => { const f = str(a[0]), s = str(a[1]), st = opt(a, 2, 1); if (st < 1 || st > s.length + 1) throw E('#VALUE!'); const i = s.indexOf(f, st - 1); if (i < 0) throw E('#VALUE!'); return i + 1; },
   SEARCH: a => {
-    const f = str(a[0]).toLowerCase(), s = str(a[1]).toLowerCase(), st = opt(a, 2, 1); if (st < 1 || st > s.length + 1) throw E('#VALUE!');
+    const f = str(a[0]).toLowerCase(), s = str(a[1]).toLowerCase(), st = opt(a, 2, 1); if (st < 1 || st > s.length + 1 || f.length > 255) throw E('#VALUE!');
     if (!/[*?]/.test(f)) { const i = s.indexOf(f, st - 1); if (i < 0) throw E('#VALUE!'); return i + 1; }
     if (s.length > 2000) throw E('#VALUE!');
     const p = f.replace(/^\*+/, '') + '*';   // a match may end anywhere
     for (let i = st - 1; i < s.length; i++) if (globMatch(s.slice(i), p)) return i + 1;
     throw E('#VALUE!');
   },
-  SUBSTITUTE: a => { const s = str(a[0]), o = str(a[1]), n = str(a[2]); if (!o) return s; if (a.length > 3 && a[3] !== null) { const k = Math.floor(num(a[3])); if (k < 1) throw E('#VALUE!'); let i = -1; for (let j = 0; j < k; j++) { i = s.indexOf(o, i + 1); if (i < 0) return s; } return s.slice(0, i) + n + s.slice(i + o.length); } return s.split(o).join(n); },
-  REPLACE: a => { const s = str(a[0]), st = Math.floor(num(a[1])), n = Math.floor(num(a[2])); if (st < 1 || n < 0) throw E('#VALUE!'); return s.slice(0, st - 1) + str(a[3]) + s.slice(st - 1 + n); },
+  SUBSTITUTE: a => { const s = str(a[0]), o = str(a[1]), n = str(a[2]); if (!o) return s; if (n.length > o.length && s.length + (s.split(o).length - 1) * (n.length - o.length) > 32767) throw E('#VALUE!'); if (a.length > 3 && a[3] !== null) { const k = Math.floor(num(a[3])); if (k < 1) throw E('#VALUE!'); let i = -1; for (let j = 0; j < k; j++) { i = s.indexOf(o, i + 1); if (i < 0) return s; } return s.slice(0, i) + n + s.slice(i + o.length); } return s.split(o).join(n); },
+  REPLACE: a => { const s = str(a[0]), st = Math.floor(num(a[1])), n = Math.floor(num(a[2])); if (st < 1 || n < 0) throw E('#VALUE!'); return capS([s.slice(0, st - 1), str(a[3]), s.slice(st - 1 + n)]); },
   REPT: a => { const s = str(a[0]), n = Math.floor(num(a[1])); if (n < 0 || s.length * n > 32767) throw E('#VALUE!'); return s.repeat(n); },
   TEXTJOIN: a => { const d = str(a[0]), skip = truthy(one(a[1])); const parts = flat(a.slice(2)).map(v => { if (v instanceof FErr) throw v; return str(v); }).filter(s => !skip || s !== ''); const r = parts.join(d); if (r.length > 32767) throw E('#VALUE!'); return r; },
   EXACT: a => str(a[0]) === str(a[1]),
@@ -1477,11 +1491,12 @@ const FN_HELP = {};
 
 /** Evaluates a formula (without the leading '='). ctx.cell(sheet,r,c), ctx.range(sheet,r1,c1,r2,c2) */
 function evalFormula(src, ctx) {
+  if (src.length > MAX_FORMULA) throw E('#VALUE!');   // Excel's formula length limit (also keeps tokenizing cheap)
   const toks = tokenize(src); let p = 0;
   const isOp = v => toks[p] && toks[p].t === 'op' && toks[p].v === v;
   const expect = v => { if (!isOp(v)) throw E('#ERROR!'); p++; };
   function cmp() { let a = cat(); while (toks[p] && toks[p].t === 'op' && ['=', '<>', '<', '>', '<=', '>='].includes(toks[p].v)) { const op = toks[p++].v; a = compare(a, cat(), op); } return a; }
-  function cat() { let a = add(); while (isOp('&')) { p++; a = str(a) + str(add()); } return a; }
+  function cat() { let a = add(); while (isOp('&')) { p++; a = str(a) + str(add()); if (a.length > 32767) throw E('#VALUE!'); } return a; }
   function add() { let a = mul(); while (isOp('+') || isOp('-')) { const op = toks[p++].v, b = mul(); a = op === '+' ? num(a) + num(b) : num(a) - num(b); } return a; }
   function mul() { let a = pw(); while (isOp('*') || isOp('/')) { const op = toks[p++].v, b = pw(); if (op === '/') { if (num(b) === 0) throw E('#DIV/0!'); a = num(a) / num(b); } else a = num(a) * num(b); } return a; }
   function pw() { let a = un(); while (isOp('^')) { p++; a = num(a) ** num(un()); } return a; }
@@ -1531,7 +1546,9 @@ function evalFormula(src, ctx) {
  *  fn(ref, role) gets {r,c,absR,absC,sheet} and role 'single' | 'start' | 'end' (a range is passed as one unit,
  *  both ends sharing the sheet prefix); it returns {r,c} or null (null = reference deleted → #REF!). */
 function mapRefs(formula, fn, rangeFn) {
-  const RE = /((?:'(?:[^']|'')+'|[A-Za-z_][\w.]*)!)?(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?::(\$?)([A-Za-z]{1,3})(\$?)(\d+))?(?![\w(!])/g;
+  if (formula.length > MAX_FORMULA) return formula;
+  // (?<!…): a match never starts inside a name, which keeps this linear on long identifiers
+  const RE = /(?<![\w.$'])((?:'(?:[^']|'')+'|[A-Za-z_][\w.]*)!)?(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?::(\$?)([A-Za-z]{1,3})(\$?)(\d+))?(?![\w(!])/g;
   return formula.split(/("(?:[^"]|"")*")/).map((seg, i) => i % 2 ? seg :
     seg.replace(RE, (m, sh, d1, col, d2, row, e1, col2, e2, row2, off, all) => {
       const prev = all[off - 1]; if (prev && /[\w.:$]/.test(prev) && !sh) return m;
@@ -1551,9 +1568,10 @@ function parseLiteral(raw) {
   if (raw === undefined || raw === null || raw === '') return null;
   if (raw[0] === "'") return raw.slice(1);
   const t = raw.trim();
-  if (/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(t)) { const n = parseFloat(t); return isFinite(n) ? n : raw; }   // 1e999 stays text
+  if (t.length > 64) return raw;   // no number or date is this long; also keeps the regexes below cheap
+  if (/^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?$/.test(t)) { const n = parseFloat(t); return isFinite(n) ? n : raw; }   // 1e999 stays text
   if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) return parseFloat(t.replace(/,/g, ''));
-  if (/^[-+]?(\d+\.?\d*|\.\d+)%$/.test(t)) return parseFloat(t) / 100;
+  if (/^[-+]?(?:\d+(?:\.\d*)?|\.\d+)%$/.test(t)) return parseFloat(t) / 100;
   if (/^[₹$€£]\s?-?[\d,]+(\.\d+)?$/.test(t)) return parseFloat(t.replace(/[₹$€£,\s]/g, ''));
   const u = t.toUpperCase(); if (u === 'TRUE') return true; if (u === 'FALSE') return false;
   const d = DATE_RE.exec(t);
@@ -1657,12 +1675,16 @@ Mods.excel = {
   get sh() { return this.book.sheets[this.si]; },
   create() { this.book = { sheets: [newSheet('Sheet1')] }; this.mount(); },
   async open(data, ext) {
-    if (ext === 'csv') { const sh = newSheet('Sheet1'); parseCSV(data).forEach((row, r) => row.forEach((v, c) => { if (v !== '') sh.cells[key(r, c)] = { v } })); this.book = { sheets: [sh] }; }
+    if (ext === 'csv') {
+      const sh = newSheet('Sheet1'); let n = 0;
+      parseCSV(data).forEach((row, r) => row.forEach((v, c) => { if (v !== '' && r < 1048576 && c < 16384) { if (++n > 500000) throw new Error('This CSV has more than 500,000 filled cells - too large to open safely.'); sh.cells[key(r, c)] = { v }; } }));
+      this.book = { sheets: [sh] };
+    }
     else this.book = ext === 'ods' ? await importOds(data) : await importXlsx(data);
     this.mount();
   },
   mount() {
-    this.si = 0; this.minRows = this.minCols = 0; this._capWarned = false; this.sel = { r: 0, c: 0, r2: 0, c2: 0 }; this.undo = []; this.redo = []; this.editing = null; this.painter = null; this.clip = null; this.point = null;
+    this.si = 0; this.minRows = this.minCols = 0; this._capWarned = false; this._budgetWarned = false; this.sel = { r: 0, c: 0, r2: 0, c2: 0 }; this.undo = []; this.redo = []; this.editing = null; this.painter = null; this.clip = null; this.point = null;
     for (const sh of this.book.sheets) { sh.colW = sh.colW || {}; sh.rowH = sh.rowH || {}; sh.merges = sh.merges || []; }
     const o = (v, l) => `<option value="${v}">${l}</option>`;
     $('#ribbon').innerHTML = `
@@ -1686,7 +1708,10 @@ Mods.excel = {
   unmount() { this.closeMenu(); this.acHide(); this.hintHide(); document.removeEventListener('keydown', this._kd, true); document.removeEventListener('copy', this._cp); document.removeEventListener('cut', this._ct); document.removeEventListener('paste', this._ps); this.book = null; },
   /* ---------- calc ---------- */
   recalc() {
-    const book = this.book, cache = new Map(), busy = new Set(), usedCache = {};
+    const book = this.book, cache = new Map(), busy = new Set(), usedCache = {}; let visits = 0, evals = 0, depth = 0, spent = 0, top = 0;
+    // budgets count only time spent evaluating (evaluation is lazy, so wall-clock time since recalc() would be wrong)
+    const overTime = () => spent + (depth ? Date.now() - top : 0) > 3000;
+    const budgetHit = () => { if (!this._budgetWarned) { this._budgetWarned = true; setTimeout(() => toast('Some cells show #NUM! because this sheet needs too much calculation (safety limit).', 7000), 0); } };
     const usedOf = s => usedCache[s] || (usedCache[s] = this.used(book.sheets[s])); // once per recalc, not per range
     const sheetIdx = name => { if (!name) return null; const i = book.sheets.findIndex(s => s.name.toLowerCase() === name.toLowerCase()); if (i < 0) throw E('#REF!'); return i; };
     const value = (si, r, c) => {
@@ -1696,8 +1721,12 @@ Mods.excel = {
       if (raw && raw[0] === '=' && raw.length > 1) {
         if (busy.has(k)) return E('#CIRC!');
         busy.add(k);
-        try { v = evalFormula(raw.slice(1), ctx(si, r, c)); if (Array.isArray(v)) v = v.length ? v[0] : null; if (v === null || v === undefined) v = 0; if (typeof v === 'number' && !isFinite(v)) v = E('#NUM!'); }
+        if (++evals > 3e6 || overTime()) { busy.delete(k); budgetHit(); const e = E('#NUM!'); cache.set(k, e); return e; }   // a hostile sheet cannot freeze the app
+        if (!depth) { STEPS = 2e7; top = Date.now(); }   // one work budget per top-level formula, shared with every cell it pulls in
+        depth++;
+        try { v = evalFormula(raw.slice(1), ctx(si, r, c)); if (Array.isArray(v)) v = v.length ? v[0] : null; if (v === null || v === undefined) v = 0; if (typeof v === 'number' && !isFinite(v)) v = E('#NUM!'); if (typeof v === 'string' && v.length > 32767) v = E('#VALUE!'); }
         catch (e) { v = e instanceof FErr ? e : E('#ERROR!'); if (!(e instanceof FErr)) console.warn(e); }
+        finally { if (!--depth) spent += Date.now() - top; }
         busy.delete(k);
       } else v = cell && cell.s && cell.s.fmt === 'text' ? (raw || null) : parseLiteral(raw);
       cache.set(k, v); return v;
@@ -1707,9 +1736,12 @@ Mods.excel = {
       cell: (sh, r, c) => value(sh ? sheetIdx(sh) : si, r, c),
       range: (sh, r1, c1, r2, c2) => {
         const s = sh ? sheetIdx(sh) : si, out = [], R = r2 - r1 + 1;
+        if (R * (c2 - c1 + 1) > 5e6) throw E('#NUM!');   // functions loop over the DECLARED size (SUMPRODUCT, COUNTIFS…), so cap that too
         // only rows are clipped to the used area (keeps a range's column count, which VLOOKUP needs); R keeps the declared size
         const lim = usedOf(s); r2 = Math.min(r2, Math.max(lim.r, r1));
-        for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) out.push(value(s, r, c));
+        const area = (r2 - r1 + 1) * (c2 - c1 + 1);
+        if (area > 2e6 || (visits += area) > 1e7 || overTime()) { budgetHit(); throw E('#NUM!'); }   // per range, per recalculation and in time: a hostile file cannot freeze the app   // a 1-cell file must not make one formula walk billions of cells
+        for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) out.push(c > lim.c ? null : value(s, r, c));   // columns past the used area are empty
         out.cols = c2 - c1 + 1; out.R = R; out.r1 = r1; out.c1 = c1; return out;
       },
     });
@@ -1787,7 +1819,7 @@ Mods.excel = {
         td.textContent = ''; td.className = cls.trim(); td.style.cssText = stick ? stick + 'background-color:#fff;' : ''; continue;
       }
       const v = this.val(r, c), s = cell.s || {}, fmt = s.fmt || autoFmt(cell.v), ff = s.ff && safeFont(s.ff);
-      td.textContent = fmtValue(v, fmt, s.dec);
+      { const tx = String(fmtValue(v, fmt, s.dec)); td.textContent = tx.length > 1000 ? tx.slice(0, 1000) + '…' : tx; }   // the grid never lays out huge text
       td.className = (cls + (typeof v === 'number' ? ' num' : '') + (v instanceof FErr ? ' err' : '')).trim();
       td.style.cssText = stick + (s.b ? 'font-weight:bold;' : '') + (s.i ? 'font-style:italic;' : '') + (s.u || s.st ? `text-decoration:${s.u ? 'underline' : ''}${s.st ? ' line-through' : ''};` : '') + (s.color ? `color:${s.color};` : '') + (s.bg ? `background-color:${s.bg};` : stick ? 'background-color:#fff;' : '') + (s.align ? `text-align:${s.align};` : '') + (typeof v === 'boolean' && !s.align ? 'text-align:center;' : '') + (s.wrap ? 'white-space:normal;overflow-wrap:anywhere;' : '') + (s.fs ? `font-size:${clamp(+s.fs || 11, 1, 409)}pt;` : '') + (ff ? `font-family:'${ff}',Calibri,sans-serif;` : '') + this.borderCss(r, c, s);
     }
@@ -1848,7 +1880,7 @@ Mods.excel = {
     const L = this.ovRefs; if (!L) return; L.textContent = '';
     if (!this.editing || !text || text[0] !== '=') return;
     const COLORS = ['#2f6fdb', '#d9342b', '#7a3fb6', '#1e8a4a', '#c46d00', '#0f8fa3'];
-    const RE = /((?:'(?:[^']|'')+'|[A-Za-z_][\w.]*)!)?(\$?[A-Za-z]{1,3}\$?\d+)(?::(\$?[A-Za-z]{1,3}\$?\d+))?(?![\w(!])/g;
+    const RE = /(?<![\w.$'])((?:'(?:[^']|'')+'|[A-Za-z_][\w.]*)!)?(\$?[A-Za-z]{1,3}\$?\d+)(?::(\$?[A-Za-z]{1,3}\$?\d+))?(?![\w(!])/g;
     let n = 0;
     text.slice(1).split(/("(?:[^"]|"")*")/).forEach((seg, si) => {
       if (si % 2) return; RE.lastIndex = 0; let m;
@@ -2278,7 +2310,7 @@ Mods.excel = {
       srcRows.push(r); const L = [], R = [], V = [];
       for (let c = c1; c <= c2; c++) {
         const cell = this.sh.cells[key(r, c)], v = this.val(r, c);
-        L.push(this.text(r, c)); R.push(cell ? JSON.parse(JSON.stringify(cell)) : null);
+        L.push(clipField(this.text(r, c), v)); R.push(cell ? JSON.parse(JSON.stringify(cell)) : null);
         V.push(v === null ? '' : v instanceof FErr ? v.err : typeof v === 'number' ? fmtNum(v) : typeof v === 'boolean' ? (v ? 'TRUE' : 'FALSE') : /^['=]/.test(v) || typeof parseLiteral(v) !== 'string' ? "'" + v : v);
       }
       lines.push(L.join('\t')); raws.push(R); vals.push(V);
@@ -2303,6 +2335,7 @@ Mods.excel = {
       if (cl.cut) this.clip = null;
     } else if (text) {
       const rows = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').map(l => l.split('\t'));
+      if (rows.length > 100000 || rows.reduce((s, x) => s + x.length, 0) > 500000) return toast('That is too much to paste at once (over 500,000 cells).');
       rows.forEach((row, i) => row.forEach((v, j) => this.setCell(r + i, c + j, v)));
       this.sel.r2 = r + rows.length - 1; this.sel.c2 = c + Math.max(...rows.map(x => x.length)) - 1;
     }
@@ -2611,22 +2644,23 @@ Mods.excel = {
   renameRefs(old, nm) {
     const q = n => /^[A-Za-z_][\w.]*$/.test(n) ? n : `'${n.replace(/'/g, "''")}'`;
     for (const sh of this.book.sheets) for (const cell of Object.values(sh.cells)) if (cell.v && cell.v[0] === '=')
-      cell.v = '=' + cell.v.slice(1).split(/("(?:[^"]|"")*")/).map((s, i) => i % 2 ? s : s.replace(/(?:'((?:[^']|'')+)'|([A-Za-z_][\w.]*))!/g, (m, a, b) => ((a || '').replace(/''/g, "'") || b).toLowerCase() === old.toLowerCase() ? q(nm) + '!' : m)).join('');
+      cell.v = '=' + cell.v.slice(1).split(/("(?:[^"]|"")*")/).map((s, i) => i % 2 ? s : s.replace(/(?<![\w.'])(?:'((?:[^']|'')+)'|([A-Za-z_][\w.]*))!/g, (m, a, b) => ((a || '').replace(/''/g, "'") || b).toLowerCase() === old.toLowerCase() ? q(nm) + '!' : m)).join('');
   },
   /* ---------- export ---------- */
   async export(fmt) {
     if (this.editing) this.commit();
     if (fmt === 'csv') {
       const u = this.used(), lines = [];
+      if ((u.r + 1) * (u.c + 1) > 3e7) throw new Error('This sheet is too large to save as CSV. Save it as .xlsx instead.');
       for (let r = 0; r <= u.r; r++) { const L = []; for (let c = 0; c <= u.c; c++) { const v = this.val(r, c); let s = v === null ? '' : v instanceof FErr ? v.err : typeof v === 'number' ? String(+v.toPrecision(15)) : str(v);
         if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s; // CSV formula-injection guard: text never becomes a formula in Excel
-        if (/[",\r\n]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"'; L.push(s); } lines.push(L.join(',')); }
+        if (/[",;\t\r\n]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"'; L.push(s); } lines.push(L.join(',')); }
       return new Blob(['﻿' + lines.join('\r\n')]);
     }
     this.recalc();
     const risky = { n: 0 }, valueOf = (si, r, c) => this.val(r, c, si);
     const blob = fmt === 'ods' ? buildOds(this.book, valueOf, risky) : buildXlsx(this.book, valueOf, risky);
-    if (risky.n) toast(`${risky.n} formula(s) that could reach the network or run programs in Excel (WEBSERVICE, HYPERLINK, DDE, external links…) were saved as plain text.`, 7000);
+    if (risky.n) toast(`${risky.n} formula(s) were saved as plain text: they use functions Office Lite cannot check, external links or links to other sheets that do not exist (this blocks WEBSERVICE, HYPERLINK, DDE and similar tricks).`, 7000);
     return blob;
   },
   printInto(pr) {
@@ -2635,16 +2669,26 @@ Mods.excel = {
     pr.innerHTML = `<h3 style="font-family:Segoe UI;margin:0 0 8px">${escH(baseName())} — ${escH(this.sh.name)}</h3>` + h + '</table>';
   },
 };
+/** one field of tab-separated clipboard text: text that Excel would read as a formula gets a leading ',
+ *  and tabs/newlines/quotes inside a cell are quoted (so they cannot start a new cell such as "=HYPERLINK(…)") */
+function clipField(s, v) {
+  s = String(s);
+  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
+  if (/[\t\r\n"]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
+  return s;
+}
+function lineCount(s) { let n = 0; for (let i = s.indexOf('\n'); i >= 0 && n <= 1e6; i = s.indexOf('\n', i + 1)) n++; return n; }   // no giant array
 function parseCSV(text) {
   text = text.replace(/^﻿/, '');
-  const delim = (text.split('\n')[0].match(/;/g) || []).length > (text.split('\n')[0].match(/,/g) || []).length ? ';' : text.split('\n')[0].includes('\t') && !text.split('\n')[0].includes(',') ? '\t' : ',';
-  const rows = []; let row = [], f = '', q = false;
+  const nl = text.indexOf('\n'), l0 = text.slice(0, nl < 0 ? text.length : nl);   // first line only (no full split of a big file)
+  const delim = (l0.match(/;/g) || []).length > (l0.match(/,/g) || []).length ? ';' : l0.includes('\t') && !l0.includes(',') ? '\t' : ',';
+  const rows = []; let row = [], f = '', q = false, nf = 0;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     if (q) { if (ch === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += ch; }
     else if (ch === '"' && f === '') q = true;
-    else if (ch === delim) { row.push(f); f = ''; }
-    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+    else if (ch === delim) { row.push(f); f = ''; if (++nf > 5e6) throw new Error('This CSV has too many fields to open safely.'); }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; if (++nf > 5e6) throw new Error('This CSV has too many fields to open safely.'); }
     else f += ch;
   }
   if (f !== '' || row.length) { row.push(f); rows.push(row); }
@@ -2656,7 +2700,7 @@ async function importXlsx(z) {
   const wbPath = 'xl/workbook.xml', wb = xml(await z.text(wbPath)); if (!wb) throw new Error('xl/workbook.xml missing — not an Excel workbook');
   const rels = await readRels(z, relsPathFor(wbPath), wbPath);
   const ssRel = relOfType(rels, 'sharedStrings'), ssd = xml(await z.text(ssRel ? ssRel.path : 'xl/sharedStrings.xml'));
-  const shared = ssd ? kids(ssd.documentElement, 'si').map(si => all(si, 't').filter(t => t.parentNode.localName !== 'rPh').map(t => t.textContent).join('')) : [];
+  const shared = ssd ? kids(ssd.documentElement, 'si').map(si => all(si, 't').filter(t => t.parentNode.localName !== 'rPh').map(t => t.textContent).join('').slice(0, 32767)) : [];   // Excel's cell text limit
   const stRel = relOfType(rels, 'styles'), sd = xml(await z.text(stRel ? stRel.path : 'xl/styles.xml'));
   const xfs = [];
   if (sd) {
@@ -2691,14 +2735,14 @@ async function importXlsx(z) {
       xfs.push(s);
     }
   }
-  const sheets = [], MAX_CELLS = 500000; let cellCount = 0;
+  const sheets = [], MAX_CELLS = 500000; let cellCount = 0, fBudget = 0;
   const d1904 = ['1', 'true'].includes(attr(first(wb, 'workbookPr'), 'date1904') || '');
-  for (const s of all(wb, 'sheet')) {
+  for (const s of all(wb, 'sheet').slice(0, 255)) {
     const rel = rels[attr(s, 'r:id')]; if (!rel) continue;
     const d = xml(await z.text(rel.path)); if (!d) continue;
     const sh = newSheet(attr(s, 'name') || 'Sheet' + (sheets.length + 1));
-    all(d, 'col').forEach(c => { const w = +attr(c, 'width'); if (!w) return; for (let i = +attr(c, 'min'); i <= Math.min(+attr(c, 'max'), 200); i++) sh.colW[i - 1] = Math.round(w * 7 + 5); });
-    const sharedF = {}; let lastR = -1, lastC = -1;
+    all(d, 'col').forEach(c => { const w = +attr(c, 'width'); if (!w) return; const lo = clamp(+attr(c, 'min') | 0, 1, 200), hi = clamp(+attr(c, 'max') | 0, lo, 200); for (let i = lo; i <= hi; i++) sh.colW[i - 1] = Math.round(clamp(w, 0, 255) * 7 + 5); });
+    const sharedF = Object.create(null); let lastR = -1, lastC = -1;
     for (const row of all(d, 'row')) {
       const rr = attr(row, 'r') ? +attr(row, 'r') - 1 : lastR + 1; lastR = rr; lastC = -1;
       { const ht = +attr(row, 'ht'); if (ht > 0 && ['1', 'true'].includes(attr(row, 'customHeight')) && rr < GRID_MAX_R) { const px = clamp(Math.round(ht * 4 / 3), 22, 600); if (px !== 22) sh.rowH[rr] = px; } }
@@ -2707,16 +2751,18 @@ async function importXlsx(z) {
         const t = attr(c, 't'), fEl = kid(c, 'f'), vEl = kid(c, 'v'), style = xfs[+(attr(c, 's') || 0)];
         let v = '';
         if (fEl && fEl.textContent) {
-          v = '=' + fEl.textContent.replace(/_xlfn\./gi, '');
+          const ft = fEl.textContent; v = ft.length >= MAX_FORMULA ? "'=" + ft : '=' + stripXlfn(ft);
           if (attr(fEl, 't') === 'shared' && attr(fEl, 'si') !== null) sharedF[attr(fEl, 'si')] = { f: v, r: p.r, c: p.c };
         } else if (fEl && attr(fEl, 't') === 'shared' && sharedF[attr(fEl, 'si')]) {
-          const m = sharedF[attr(fEl, 'si')]; v = shiftFormula(m.f, p.r - m.r, p.c - m.c);
+          const m = sharedF[attr(fEl, 'si')]; if ((fBudget += m.f.length) > 2e7) throw new Error('This workbook has too many formulas to open safely.'); v = shiftFormula(m.f, p.r - m.r, p.c - m.c);
         } else if (t === 's') v = shared[+(vEl ? vEl.textContent : 0)] || '';
         else if (t === 'inlineStr') v = all(c, 't').map(x => x.textContent).join('');
         else if (t === 'b') v = vEl && vEl.textContent === '1' ? 'TRUE' : 'FALSE';
         else if (vEl) v = vEl.textContent;
         // text that would otherwise be read as a formula/number (or that starts with ') keeps a leading ' so it stays text
-        if ((t === 's' || t === 'inlineStr' || t === 'str') && !fEl && (/^['=]/.test(v) || (typeof parseLiteral(v) !== 'string' && v !== ''))) v = "'" + v;
+        const hasF = typeof v === 'string' && v[0] === '=' && !!fEl && (!!fEl.textContent || (attr(fEl, 't') === 'shared' && !!sharedF[attr(fEl, 'si')]));
+        if ((t === 's' || t === 'inlineStr' || t === 'str') && !hasF && (/^['=]/.test(v) || (typeof parseLiteral(v) !== 'string' && v !== ''))) v = "'" + v;
+        else if (!hasF && typeof v === 'string' && v[0] === '=') v = "'" + v;   // a cached value is data, never a formula, whatever its type
         if (d1904 && !fEl && !t && style && /^date/.test(style.fmt || '') && v !== '' && isFinite(+v)) v = String(+v + 1462);   // 1904 date system → 1900 serials
         const cell = {}; if (v !== '') cell.v = v; else cell.v = '';
         if (style && Object.keys(style).length) cell.s = { ...style };
@@ -2732,16 +2778,28 @@ async function importXlsx(z) {
 /** merged areas ("A1:C2"), frozen panes {r, c} and the filter range from a file, checked and capped */
 function sheetExtras(sh, mergeRefs, freeze, filterRef) {
   const rng = s => { const [a, b] = String(s || '').split(':'), p = parseRef(a || ''), q = b ? parseRef(b) : p; return p && q ? { r1: Math.min(p.r, q.r), c1: Math.min(p.c, q.c), r2: Math.max(p.r, q.r), c2: Math.max(p.c, q.c) } : null; };
-  for (const ref of mergeRefs.slice(0, 5000)) { const m = rng(ref); if (m && (m.r2 > m.r1 || m.c2 > m.c1) && !sh.merges.some(x => x.r1 <= m.r2 && x.r2 >= m.r1 && x.c1 <= m.c2 && x.c2 >= m.c1)) sh.merges.push(m); }
+  let mArea = 0;
+  for (const ref of mergeRefs.slice(0, 5000)) { const m = rng(ref); if (m && (m.r2 > m.r1 || m.c2 > m.c1) && (m.r2 - m.r1 + 1) * (m.c2 - m.c1 + 1) <= 100000 && (mArea += (m.r2 - m.r1 + 1) * (m.c2 - m.c1 + 1)) <= 1e6 && !sh.merges.some(x => x.r1 <= m.r2 && x.r2 >= m.r1 && x.c1 <= m.c2 && x.c2 >= m.c1)) sh.merges.push(m); }
   if (freeze && (freeze.r > 0 || freeze.c > 0)) sh.freeze = { r: clamp(freeze.r || 0, 0, 50), c: clamp(freeze.c || 0, 0, 20) };
   const f = rng(filterRef); if (f) sh.filter = { r: f.r1, c1: f.c1, c2: Math.min(f.c2, f.c1 + 200), crit: {} };
 }
 
 /* ---------- XLSX export ---------- */
 /** formulas that would let a saved .xlsx reach the network / other programs once Excel recalculates it (fullCalcOnLoad) */
-function riskyFormula(raw) {
-  const code = raw.slice(1).replace(/"(?:[^"]|"")*"/g, '""');   // ignore text inside string literals
-  return /(^|[^\w.])(WEBSERVICE|FILTERXML|HYPERLINK|RTD|CALL|REGISTER(\.ID)?|EXEC|IMAGE|STOCKHISTORY|DDE\w*)\s*\(/i.test(code)
+function stripXlfn(s) { for (let k = 0; k < 8; k++) { const p = s; s = s.replace(/_xlfn\./gi, ''); if (s === p) break; } return s; }   // bounded: a leftover prefix just makes the formula "risky" (saved as text)
+/** true when a formula must NOT be written as a live formula. Allowlist first: the app's own tokenizer must read it,
+ *  every function must be one Office Lite itself implements, and every Sheet! reference must name a sheet of this
+ *  workbook. The old blocklist stays behind it as a second layer. */
+function riskyFormula(raw, book) {
+  if (raw.length > MAX_FORMULA) return true;
+  let toks; try { toks = tokenize(raw.slice(1)); } catch (e) { return true; }
+  const sheets = new Set(((book && book.sheets) || []).map(s => String(s.name).toLowerCase()));
+  if (toks.some(t => (t.t === 'name' && !Object.hasOwn(FN, t.v.replace(/^_XLFN\./, ''))) || (t.t === 'ref' && t.sheet && !sheets.has(String(t.sheet).toLowerCase())))) return true;
+  let code = raw.slice(1).replace(/"(?:[^"]|"")*"/g, '""'), prev;   // ignore text inside string literals
+  // strip future-function / namespace prefixes until stable ("_x_xlfn.lfn." must not rebuild "_xlfn.")
+  for (let k = 0; k < 64; k++) { prev = code; code = code.replace(/(?:_xlfn|_xlws|_xludf|com\.microsoft|org\.openoffice|org\.libreoffice|of|msoxl)[.:]/gi, ' '); if (code === prev) break; }
+  if (/(?:_xlfn|_xlws|_xludf|com\.microsoft|org\.openoffice|org\.libreoffice|msoxl)[.:]/i.test(code)) return true;
+  return /(^|[^\w])(WEBSERVICE|FILTERXML|HYPERLINK|RTD|CALL|REGISTER(\.ID)?|EXEC|IMAGE|STOCKHISTORY|DDE\w*)\s*\(/i.test(code)
     || /[|\[]/.test(code)   // DDE (=cmd|'/c …'!A1) and external-workbook links ([book.xlsx]Sheet!A1)
     || /(^|[^\w.])[A-Za-z]:\\|\\\\/.test(code);   // file paths / UNC shares
 }
@@ -2785,7 +2843,7 @@ function buildXlsx(book, valueOf, risky) {
         const sid = styleId(Object.keys(s0).length ? s0 : null), sa = sid ? ` s="${sid}"` : '';
         const raw = cell.v;
         if (raw === '' || raw === undefined || raw === null) { if (sid) data += `<c r="${k}"${sa}/>`; continue; }
-        if (raw[0] === '=' && raw.length > 1 && riskyFormula(raw)) {
+        if (raw[0] === '=' && raw.length > 1 && riskyFormula(raw, book)) {
           if (risky) risky.n++;
           data += `<c r="${k}"${sa} t="inlineStr"><is><t xml:space="preserve">${escX(raw)}</t></is></c>`; continue;
         }
@@ -2934,7 +2992,7 @@ Mods.ppt = {
     const id = this.editingId; if (!id || !this.pres) return;
     const el = this.elOf(id), it = this.item(id); if (!el || !it) { this.editingId = null; return; }
     const ct = el.querySelector('.ct'); if (!ct.innerText.trim() && !ct.querySelector('img')) ct.innerHTML = '';
-    if (it.html !== ct.innerHTML) { if (this._beforeEdit) { this.undo.push(this._beforeEdit); this.redo = []; } it.html = ct.innerHTML; setDirty(); this.thumbSoon(); }
+    { const h = cleanHtml(ct.innerHTML); if (it.html !== h) { if (this._beforeEdit) { this.undo.push(this._beforeEdit); this.redo = []; } it.html = h; setDirty(); this.thumbSoon(); } }
     this._beforeEdit = JSON.stringify(this.pres);
   },
   endEdit() {
@@ -2944,6 +3002,8 @@ Mods.ppt = {
   },
   bind() {
     const st = $('#pStage'); let op = null;
+    // pasted HTML goes through the same allowlist sanitizer as Word (never raw clipboard markup)
+    st.addEventListener('paste', e => { const h = e.clipboardData && e.clipboardData.getData('text/html'); if (!h) return; e.preventDefault(); exec('insertHTML', cleanHtml(h)); });
     st.addEventListener('mousedown', e => {
       const el = e.target.closest('.el');
       if (!el) { this.endEdit(); this.selId = null; this.markSel(); return; }
@@ -3016,7 +3076,7 @@ Mods.ppt = {
     const ct = this.elOf(id).querySelector('.ct'); ct.contentEditable = 'true'; ct.focus();
     const r = document.createRange(); r.selectNodeContents(ct); const s = getSelection(); s.removeAllRanges(); s.addRange(r);
     fn(ct);
-    it.html = ct.innerHTML; ct.contentEditable = 'false'; s.removeAllRanges(); this.thumbSoon(); setDirty();
+    it.html = cleanHtml(ct.innerHTML); ct.contentEditable = 'false'; s.removeAllRanges(); this.thumbSoon(); setDirty();
   },
   cmd(c, v, el) {
     const sel = this.selId && this.item(this.selId);
@@ -3086,7 +3146,7 @@ async function importPptx(z) {
   const sz = first(pres, 'sldSz'), cx = +attr(sz, 'cx') || 12192000, cy = +attr(sz, 'cy') || 6858000;
   const S = 960 / cx, H = Math.round(cy * S), PT = S * 12700; // px per point
   // theme colours
-  const theme = {};
+  const theme = Object.create(null);
   const thRel = relOfType(prels, 'theme'); const td = thRel ? xml(await z.text(thRel.path)) : null;
   if (td) { const cs = first(td, 'clrScheme'); if (cs) for (const c of cs.children) { const v = first(c, 'srgbClr'), s = first(c, 'sysClr'); theme[c.localName] = '#' + (v ? attr(v, 'val') : s ? (attr(s, 'lastClr') || '000000') : '000000'); } }
   Object.assign(theme, { tx1: theme.dk1, bg1: theme.lt1, tx2: theme.dk2, bg2: theme.lt2 });
@@ -3107,10 +3167,11 @@ async function importPptx(z) {
   const rawBgOf = d => { const bg = first(d, 'bg'); if (!bg) return null; const pr = kid(bg, 'bgPr'); if (pr) return colorOf(pr); const ref = kid(bg, 'bgRef'); if (ref) { for (const c of ref.children) { if (c.localName === 'srgbClr') return '#' + attr(c, 'val'); if (c.localName === 'schemeClr') return theme[attr(c, 'val')]; } } return null; };
   const xfrmOf = spPr => { const x = kid(spPr, 'xfrm'); if (!x) return null; const o = kid(x, 'off'), e = kid(x, 'ext'), co = kid(x, 'chOff'), ce = kid(x, 'chExt'); if (!o || !e) return null; return { x: +attr(o, 'x'), y: +attr(o, 'y'), w: +attr(e, 'cx'), h: +attr(e, 'cy'), chx: co ? +attr(co, 'x') : 0, chy: co ? +attr(co, 'y') : 0, chw: ce ? +attr(ce, 'cx') : 0, chh: ce ? +attr(ce, 'cy') : 0 }; };
   const normType = t => ({ ctrTitle: 'title', title: 'title', subTitle: 'body', body: 'body', obj: 'body' })[t] || t;
+  const phCache = new WeakMap();   // placeholder shapes of each layout/master, collected once (not once per shape)
+  const phList = d => { let l = phCache.get(d); if (!l) { l = []; for (const sp of all(d, 'sp')) { const ph = first(kid(sp, 'nvSpPr'), 'ph'); if (ph) l.push([sp, ph]); if (l.length >= 2000) break; } phCache.set(d, l); } return l; };
   const findPh = (d, type, idx) => {
     if (!d) return null; let byType = null;
-    for (const sp of all(d, 'sp')) {
-      const ph = first(kid(sp, 'nvSpPr'), 'ph'); if (!ph) continue;
+    for (const [sp, ph] of phList(d)) {
       if (idx !== null && attr(ph, 'idx') === idx) return sp;
       if (!byType && normType(attr(ph, 'type') || 'body') === normType(type)) byType = sp;
     }
@@ -3118,7 +3179,7 @@ async function importPptx(z) {
   };
   const DEF_FS = { title: 40, ctrTitle: 48, subTitle: 24, body: 22, obj: 22 };
   const slides = [];
-  for (const sid of all(pres, 'sldId')) {
+  for (const sid of all(pres, 'sldId').slice(0, 2000)) {
     const rel = prels[attr(sid, 'r:id')]; if (!rel) continue;
     const sPath = rel.path, doc = xml(await z.text(sPath)); if (!doc) continue;
     const rels = await readRels(z, relsPathFor(sPath), sPath);
@@ -3234,7 +3295,7 @@ function buildPptx(pres) {
         shapes += `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="Picture ${id}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${xf(it)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`;
         id++; continue;
       }
-      tmp.innerHTML = it.html || '';
+      tmp.innerHTML = cleanHtml(it.html || '');
       const base = { size: it.fs || 18 }; if (it.color) base.color = it.color; if (it.font) base.font = it.font;
       const paras = flowParas(tmp, 1, base, it.align || null);
       const pxml = (paras.length ? paras : [{ runs: [], align: it.align }]).map(p => {
@@ -3312,7 +3373,7 @@ async function odfOpen(z, kind) {
   const content = xml(await z.text('content.xml'));
   if (!content || first(content, 'parsererror')) throw new Error('content.xml missing or damaged — not an OpenDocument file');
   const stylesDoc = xml(await z.text('styles.xml'));
-  const styles = {};
+  const styles = Object.create(null);
   for (const d of [stylesDoc, content]) if (d && !first(d, 'parsererror')) {
     for (const s of d.getElementsByTagNameNS(ODF.style, '*')) {
       if (s.localName !== 'style' && s.localName !== 'default-style') continue;
@@ -3349,11 +3410,11 @@ function odfTextCss(styles, name, size = pt => pt + 'pt') {
   const pos = g('style', 'text-position') || ''; if (/^super/.test(pos) || /^\d/.test(pos) && parseFloat(pos) > 0) css.push('vertical-align:super'); else if (/^sub/.test(pos) || /^-\d/.test(pos)) css.push('vertical-align:sub');
   return css.join(';');
 }
-function odfAlign(styles, name) { return { center: 'center', end: 'right', right: 'right', justify: 'justify' }[odfProp(styles, name, 'pp', 'fo', 'text-align')] || null; }
+function odfAlign(styles, name) { return own({ center: 'center', end: 'right', right: 'right', justify: 'justify' }, odfProp(styles, name, 'pp', 'fo', 'text-align')) || null; }
 /** picture inside the package (never a link to outside) -> data: URL */
 async function odfImage(z, href) {
   if (!href || /^[a-z][\w+.-]*:/i.test(href) || href.startsWith('/') || href.includes('..')) return null;
-  const path = href.replace(/^\.\//, ''), ext = path.split('.').pop().toLowerCase(), mime = IMG_MIME[ext];
+  const path = href.replace(/^\.\//, ''), ext = path.split('.').pop().toLowerCase(), mime = own(IMG_MIME, ext);
   if (!mime || ext === 'svg') return null;
   const b = await z.bytes(path); return b ? `data:${mime};base64,${b64(b)}` : null;
 }
@@ -3364,7 +3425,7 @@ function odfPlain(p) {
     if (n.nodeType === 3) s += n.nodeValue.replace(/[ \t\r\n]+/g, ' ');
     else if (n.nodeType === 1) {
       const ln = n.localName;
-      if (ln === 's') s += ' '.repeat(clamp(+oa(n, 'text', 'c') || 1, 1, 1000)); else if (ln === 'tab') s += '\t'; else if (ln === 'line-break') s += '\n';
+      if (ln === 's') { const k = clamp(+oa(n, 'text', 'c') || 1, 1, 1000); if ((odfSpaces += k) > 4e6) throw new Error('This file is too large to open safely (spacing limit).'); s += ' '.repeat(k); } else if (ln === 'tab') s += '\t'; else if (ln === 'line-break') s += '\n';
       else if (ln !== 'note' && ln !== 'annotation' && ln !== 'bookmark' && ln !== 'soft-page-break') s += odfPlain(n);
     }
   }
@@ -3417,6 +3478,7 @@ function odfRuns(bank, runs, imgFn) {
 
 /* ---------- ODT (Writer) ---------- */
 async function importOdt(z) {
+  let odtBudget = 0, spaceBudget = 0;
   const { content, stylesDoc, styles } = await odfOpen(z, 'odt');
   const listKinds = {};
   for (const d of [stylesDoc, content]) if (d) for (const ls of d.getElementsByTagNameNS(ODF.text, 'list-style')) {
@@ -3437,7 +3499,7 @@ async function importOdt(z) {
       if (n.nodeType === 3) { out += escH(n.nodeValue.replace(/[ \t\r\n]+/g, ' ')); continue; }
       if (n.nodeType !== 1) continue;
       const ln = n.localName;
-      if (ln === 's') out += '&nbsp;'.repeat(clamp(+oa(n, 'text', 'c') || 1, 1, 200));
+      if (ln === 's') { const k = clamp(+oa(n, 'text', 'c') || 1, 1, 200); if ((spaceBudget += k) > 2e6) throw new Error('This document is too large to open safely (spacing limit).'); out += '&nbsp;'.repeat(k); }
       else if (ln === 'tab') out += '\t';
       else if (ln === 'line-break') out += '<br>';
       else if (ln === 'span') { const css = odfTextCss(styles, oa(n, 'text', 'style-name')), inner = await inline(n); out += css && inner ? `<span style="${css}">${inner}</span>` : inner; }
@@ -3485,9 +3547,12 @@ async function importOdt(z) {
         const span = clamp(+oa(tc, 'table', 'number-columns-spanned') || 1, 1, 50), crep = clamp(+oa(tc, 'table', 'number-columns-repeated') || 1, 1, 50);
         const bg = odfColor(odfProp(styles, oa(tc, 'table', 'style-name'), 'cp', 'fo', 'background-color'));
         const cell = `<td${span > 1 ? ` colspan="${span}"` : ''}${bg ? ` style="background-color:${bg}"` : ''}>${await blocks(tc) || '<br>'}</td>`;
+        if ((odtBudget += cell.length * crep) > 40e6) throw new Error('This document is too large to open safely (table output limit).');
         rowH += cell.repeat(crep);
       }
       rowH += '</tr>';
+      // one budget for the whole document: nested tables multiply the per-table repeat caps
+      odtBudget += rowH.length * (rep - 1); if (odtBudget > 40e6) throw new Error('This document is too large to open safely (table output limit).');
       for (let i = 0; i < rep && rows < 2000; i++, rows++) h += rowH;
     }
     return h + '</tbody></table>';
@@ -3542,7 +3607,7 @@ function buildOdt(root) {
   let tableNo = 0;
   function table(t, out) {
     const rows = [...t.rows]; if (!rows.length) return;
-    const ncol = Math.max(...rows.map(r => [...r.cells].reduce((s, c) => s + (c.colSpan || 1), 0)), 1);
+    const ncol = Math.min(Math.max(...rows.map(r => [...r.cells].reduce((s, c) => s + (c.colSpan || 1), 0)), 1), 1000);
     let x = `<table:table table:name="Table${++tableNo}" table:style-name="Tbl"><table:table-column table:number-columns-repeated="${ncol}"/>`;
     for (const r of rows) {
       x += '<table:table-row>'; let used = 0;
@@ -3606,7 +3671,7 @@ function odfToExcelFormula(f) {
 }
 /** Excel syntax -> ODF OpenFormula (stored as of:=…) */
 function excelToOdfFormula(raw) {
-  const RE = /((?:'(?:[^']|'')+'|[A-Za-z_][\w.]*)!)?(\$?[A-Za-z]{1,3}\$?\d+)(?::(\$?[A-Za-z]{1,3}\$?\d+))?(?![\w(!])/g;
+  const RE = /(?<![\w.$'])((?:'(?:[^']|'')+'|[A-Za-z_][\w.]*)!)?(\$?[A-Za-z]{1,3}\$?\d+)(?::(\$?[A-Za-z]{1,3}\$?\d+))?(?![\w(!])/g;
   return 'of:=' + raw.split(/("(?:[^"]|"")*")/).map((seg, i) => i % 2 ? seg : seg
     .replace(RE, (m, sh, a, b, off, all) => { const prev = all[off - 1]; if (prev && /[\w.:$]/.test(prev) && !sh) return m; const S = sh ? '$' + sh.slice(0, -1) : ''; return `[${S}.${a}${b ? ':.' + b : ''}]`; })
     .replace(/\[[^\]]*\]|,/g, m => m === ',' ? ';' : m)
@@ -3616,7 +3681,7 @@ const odfSerial = iso => { const m = /^(-?\d{4,})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d)
 const odfDuration = v => { const m = /^-?P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?$/.exec(v || ''); if (!m) return null; return ((+(m[1] || 0)) * 24 + (+(m[2] || 0)) + (+(m[3] || 0)) / 60 + (+(m[4] || 0)) / 3600) / 24; };
 async function importOds(z) {
   const { content, stylesDoc, styles } = await odfOpen(z, 'ods');
-  const dataFmt = {}, dataDec = {};
+  const dataFmt = Object.create(null), dataDec = Object.create(null);
   for (const d of [stylesDoc, content]) if (d) for (const el of d.getElementsByTagNameNS(ODF.number, '*')) {
     const ln = el.localName; if (!/-style$/.test(ln)) continue;
     let f = null;
@@ -3630,7 +3695,7 @@ async function importOds(z) {
     const nn = okids(el, 'number', 'number')[0], dp = nn ? oa(nn, 'number', 'decimal-places') : null;
     if (dp !== null && isFinite(+dp) && (f === 'number' || f === 'percent' || (f && f in { currency: 1, usd: 1, eur: 1, gbp: 1 })) && +dp !== 2) dataDec[oa(el, 'style', 'name')] = clamp(+dp, 0, 10);
   }
-  const cellStyleCache = {};
+  const cellStyleCache = Object.create(null);
   const cellStyle = name => {
     if (!name) return null; if (name in cellStyleCache) return cellStyleCache[name];
     const s = {}, g = (part, ns, p) => odfProp(styles, name, part, ns, p);
@@ -3639,7 +3704,7 @@ async function importOds(z) {
     const u = g('tp', 'style', 'text-underline-style'); if (u && u !== 'none') s.u = true;
     const col = odfColor(g('tp', 'fo', 'color')); if (col && col.toLowerCase() !== '#000000') s.color = col;
     const bg = odfColor(g('cp', 'fo', 'background-color')); if (bg) s.bg = bg;
-    const al = { center: 'center', end: 'right', right: 'right', left: 'left' }[g('pp', 'fo', 'text-align')]; if (al) s.align = al;
+    const al = own({ center: 'center', end: 'right', right: 'right', left: 'left' }, g('pp', 'fo', 'text-align')); if (al) s.align = al;
     const ds = odfStyleAttr(styles, name, 'data'); if (ds && dataFmt[ds]) s.fmt = dataFmt[ds]; if (ds && dataDec[ds] !== undefined) s.dec = dataDec[ds];
     const lt = g('tp', 'style', 'text-line-through-style'); if (lt && lt !== 'none') s.st = true;
     const fsz = odfLen(g('tp', 'fo', 'font-size')); if (fsz && Math.abs(fsz - 11) > 0.05) s.fs = clamp(Math.round(fsz * 10) / 10, 1, 409);
@@ -3650,19 +3715,19 @@ async function importOds(z) {
       if (bd) s.bd = bd; }
     return (cellStyleCache[name] = Object.keys(s).length ? s : null);
   };
-  const MAX_CELLS = 500000; let cellCount = 0;
+  const MAX_CELLS = 500000; let cellCount = 0, fBudget = 0;
   const sheets = [];
   const ss = content.getElementsByTagNameNS(ODF.office, 'spreadsheet')[0];
   if (!ss) throw new Error('No spreadsheet found in this .ods file.');
   // autofilter ranges: <table:database-range table:target-range-address="Sheet1.A1:Sheet1.C9" table:display-filter-buttons="true">
-  const odsFilters = {};
+  const odsFilters = Object.create(null);
   for (const db of content.getElementsByTagNameNS(ODF.table, 'database-range')) {
     if (oa(db, 'table', 'display-filter-buttons') !== 'true') continue;
     const m = /^\$?(?:'((?:[^']|'')+)'|([^.']+))\.\$?([A-Za-z]{1,3})\$?(\d+):(?:\$?(?:'(?:[^']|'')+'|[^.']*))?\.\$?([A-Za-z]{1,3})\$?(\d+)$/.exec(oa(db, 'table', 'target-range-address') || '');
     if (m) odsFilters[(m[1] ? m[1].replace(/''/g, "'") : m[2]).toLowerCase()] = `${m[3]}${m[4]}:${m[5]}${m[6]}`;
   }
   // frozen panes from settings.xml (view settings per table)
-  const odsFreeze = {}, CFGNS = 'urn:oasis:names:tc:opendocument:xmlns:config:1.0';
+  const odsFreeze = Object.create(null), CFGNS = 'urn:oasis:names:tc:opendocument:xmlns:config:1.0';
   try {
     const sdoc = xml(await z.text('settings.xml'));
     if (sdoc) for (const e of sdoc.getElementsByTagNameNS(CFGNS, 'config-item-map-entry')) {
@@ -3672,7 +3737,7 @@ async function importOds(z) {
       if (fr > 0 || fc > 0) odsFreeze[nm.toLowerCase()] = { r: Math.max(fr, 0), c: Math.max(fc, 0) };
     }
   } catch (e) { /* settings are optional */ }
-  for (const t of okids(ss, 'table', 'table')) {
+  for (const t of okids(ss, 'table', 'table').slice(0, 255)) {
     const sh = newSheet(oa(t, 'table', 'name') || 'Sheet' + (sheets.length + 1)), colDef = [], mergeRefs = [];
     let c = 0;
     const cols = el => okids(el, 'table', 'table-column', 'table-columns', 'table-header-columns', 'table-column-group').flatMap(x => x.localName === 'table-column' ? [x] : cols(x));
@@ -3694,15 +3759,16 @@ async function importOds(z) {
           if ((cs > 1 || rs > 1) && mergeRefs.length < 5000) mergeRefs.push(key(r, cc) + ':' + key(r + Math.min(rs, 10000) - 1, cc + Math.min(cs, 1000) - 1)); }
         const f = oa(tc, 'table', 'formula'), vt = oa(tc, 'office', 'value-type'), ps = okids(tc, 'text', 'p');
         let v = '';
-        if (f) v = '=' + odfToExcelFormula(f);
+        if (f) v = f.length > MAX_FORMULA ? "'=" + f : '=' + odfToExcelFormula(f);
         else if (vt === 'float' || vt === 'percentage' || vt === 'currency') { const n = +oa(tc, 'office', 'value'); v = isFinite(n) ? String(n) : ''; }
         else if (vt === 'date') { const n = odfSerial(oa(tc, 'office', 'date-value')); v = n === null ? '' : String(Math.round(n * 1e10) / 1e10); }
         else if (vt === 'time') { const n = odfDuration(oa(tc, 'office', 'time-value')); v = n === null ? '' : String(Math.round(n * 1e10) / 1e10); }
         else if (vt === 'boolean') v = oa(tc, 'office', 'boolean-value') === 'true' ? 'TRUE' : 'FALSE';
         else if (ps.length) {
-          v = ps.map(odfPlain).join('\n');
+          v = ps.map(odfPlain).join('\n').slice(0, 32767);
           if (/^['=]/.test(v) || (v !== '' && typeof parseLiteral(v) !== 'string')) v = "'" + v;   // text stays text
         }
+        if (v[0] === '=' && (fBudget += v.length * Math.min(crep, 256) * Math.min(rrep, 1000)) > 2e7) throw new Error('This spreadsheet has too many formulas to open safely.');
         if (v !== '') {
           const st = cellStyle(oa(tc, 'table', 'style-name') || colDef[cc]);
           for (let k = 0; k < Math.min(crep, 256); k++) rowCells.push([cc + k, v, st]);
@@ -3786,6 +3852,7 @@ function buildOds(book, valueOf, risky) {
     for (const m of sh.merges || []) if (m && m.r2 < 1048576 && m.c2 < 16384) { maxR = Math.max(maxR, m.r2); maxC = Math.max(maxC, m.c2); }
     for (const r of Object.keys(sh.rowH || {})) if (+r >= 0 && +r < 1048576 && +sh.rowH[r] > 0) maxR = Math.max(maxR, +r);
     const ncol = Math.max(maxC + 1, 1);
+    if (Object.keys(rows).length * ncol > 3e7) throw new Error('This sheet is too wide and long to save as .ods (it would take too long). Save it as .xlsx instead.');
     let cols = '';
     for (let c = 0; c < ncol; c++) cols += `<table:table-column table:style-name="${colStyle(sh.colW[c] || 80)}" table:default-cell-style-name="Default"/>`;
     let data = '', emptyRun = 0;
@@ -3807,14 +3874,14 @@ function buildOds(book, valueOf, risky) {
         const cov = covered.has(r * 65536 + c), cv = cov && row && row[c] && row[c].v;
         if (cov && !cv) { flushGap(); data += '<table:covered-table-cell/>'; continue; }
         if (cov) flushGap();
-        const start = data.length;
+        const outer = data; data = '';   // this cell's XML is built on its own (no re-slicing of the whole sheet)
         try {
         const cell = row && row[c], raw = cell && cell.v, m = cov ? null : anchors.get(r * 65536 + c);
         const s0 = cell ? { ...(cell.s || {}) } : null; if (s0 && !s0.fmt) { const af = autoFmt(raw); if (af) s0.fmt = af; }
         const sn = cell ? cellStyleName(s0) : null, sa = (sn ? ` table:style-name="${sn}"` : '') + (m ? ` table:number-columns-spanned="${m.c2 - m.c1 + 1}" table:number-rows-spanned="${m.r2 - m.r1 + 1}"` : '');
         if (raw === undefined || raw === null || raw === '') { if (sa) { flushGap(); data += `<table:table-cell${sa}/>`; } else gap++; continue; }
         flushGap();
-        if (raw[0] === '=' && raw.length > 1 && riskyFormula(raw)) { if (risky) risky.n++; data += `<table:table-cell${sa} office:value-type="string">${textP(raw)}</table:table-cell>`; continue; }
+        if (raw[0] === '=' && raw.length > 1 && riskyFormula(raw, book)) { if (risky) risky.n++; data += `<table:table-cell${sa} office:value-type="string">${textP(raw)}</table:table-cell>`; continue; }
         if (raw[0] === '=' && raw.length > 1) {
           const v = valueOf(si, r, c), fa = ` table:formula="${escX(excelToOdfFormula(raw.slice(1)))}"`;
           if (typeof v === 'number' && isFinite(v)) data += `<table:table-cell${sa}${fa} ${numAttrs(v, s0.fmt)}>${textP(fmtValue(v, s0.fmt, s0.dec))}</table:table-cell>`;
@@ -3827,7 +3894,8 @@ function buildOds(book, valueOf, risky) {
         else if (typeof lit === 'boolean') data += `<table:table-cell${sa} office:value-type="boolean" office:boolean-value="${lit}">${textP(lit ? 'TRUE' : 'FALSE')}</table:table-cell>`;
         else data += `<table:table-cell${sa} office:value-type="string">${textP(lit)}</table:table-cell>`;
         } finally {
-          if (cov) data = data.slice(0, start) + data.slice(start).replace(/^<table:table-cell/, '<table:covered-table-cell').replace(/<\/table:table-cell>$/, '</table:covered-table-cell>');
+          if (cov) data = data.replace(/^<table:table-cell/, '<table:covered-table-cell').replace(/<\/table:table-cell>$/, '</table:covered-table-cell>');
+          data = outer + data;
         }
       }
       data += '</table:table-row>';
@@ -3852,9 +3920,9 @@ function buildOds(book, valueOf, risky) {
 async function importOdp(z) {
   const { content, stylesDoc, styles } = await odfOpen(z, 'odp');
   let wPt = 28 * 72 / 2.54, hPt = 15.75 * 72 / 2.54;
-  const masters = {};
+  const masters = Object.create(null);
   if (stylesDoc) {
-    const layouts = {}; for (const pl of stylesDoc.getElementsByTagNameNS(ODF.style, 'page-layout')) layouts[oa(pl, 'style', 'name')] = okids(pl, 'style', 'page-layout-properties')[0];
+    const layouts = Object.create(null); for (const pl of stylesDoc.getElementsByTagNameNS(ODF.style, 'page-layout')) layouts[oa(pl, 'style', 'name')] = okids(pl, 'style', 'page-layout-properties')[0];
     for (const mp of stylesDoc.getElementsByTagNameNS(ODF.style, 'master-page')) masters[oa(mp, 'style', 'name')] = mp;
     const mp0 = stylesDoc.getElementsByTagNameNS(ODF.style, 'master-page')[0], plp = mp0 && layouts[oa(mp0, 'style', 'page-layout-name')];
     const w = odfLen(oa(plp, 'fo', 'page-width')), h = odfLen(oa(plp, 'fo', 'page-height')); if (w > 0 && h > 0) { wPt = w; hPt = h; }
@@ -3862,12 +3930,12 @@ async function importOdp(z) {
   const S = 960 / wPt, H = Math.round(hPt * S);
   const bgOf = name => { const fill = odfProp(styles, name, 'dp', 'draw', 'fill'); return fill === 'solid' ? odfColor(odfProp(styles, name, 'dp', 'draw', 'fill-color')) : null; };
   const slides = [];
-  for (const page of content.getElementsByTagNameNS(ODF.draw, 'page')) {
+  for (const page of [...content.getElementsByTagNameNS(ODF.draw, 'page')].slice(0, 2000)) {
     const mp = masters[oa(page, 'draw', 'master-page-name')];
     const slide = { bg: bgOf(oa(page, 'draw', 'style-name')) || (mp && bgOf(oa(mp, 'draw', 'style-name'))) || '#ffffff', items: [] };
     const box = n => {
       let x = odfLen(oa(n, 'svg', 'x')), y = odfLen(oa(n, 'svg', 'y'));
-      const tr = /translate\(\s*([-\d.]+\w*)[\s,]+([-\d.]+\w*)\s*\)/.exec(oa(n, 'draw', 'transform') || '');
+      const tra = oa(n, 'draw', 'transform') || '', tr = tra.length > 200 ? null : /translate\(\s*(-?[\d.]+[a-z%]*)[\s,]+(-?[\d.]+[a-z%]*)\s*\)/i.exec(tra);
       if (x === null && tr) { x = odfLen(tr[1]); y = odfLen(tr[2]); }
       return { x: Math.round((x || 0) * S), y: Math.round((y || 0) * S), w: Math.max(4, Math.round((odfLen(oa(n, 'svg', 'width')) || 100) * S)), h: Math.max(4, Math.round((odfLen(oa(n, 'svg', 'height')) || 40) * S)) };
     };
@@ -3882,7 +3950,7 @@ async function importOdp(z) {
           else if (n.nodeType === 1) {
             if (n.localName === 'span') { const css = odfTextCss(styles, oa(n, 'text', 'style-name'), sizeCss), t = escH(odfPlain(n)).replace(/\n/g, '<br>'); inner += css && t ? `<span style="${css}">${t}</span>` : t; }
             else if (n.localName === 'line-break') inner += '<br>';
-            else if (n.localName === 's') inner += '&nbsp;'.repeat(clamp(+oa(n, 'text', 'c') || 1, 1, 200));
+            else if (n.localName === 's') { const k = clamp(+oa(n, 'text', 'c') || 1, 1, 200); if ((odfSpaces += k) > 4e6) throw new Error('This file is too large to open safely (spacing limit).'); inner += '&nbsp;'.repeat(k); }
             else if (n.localName === 'tab') inner += '\t';
             else if (n.localName !== 'note' && n.localName !== 'annotation') inner += escH(odfPlain(n));
           }
@@ -3979,7 +4047,7 @@ function buildOdp(pres) {
    Language (English / हिन्दी) and accessibility labels
    UI text is translated where it is shown; document content is never touched.
    ===================================================================== */
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.3.1';
 const HI = {
   'Home': 'होम', '⌂ Home': '⌂ होम', 'Open': 'खोलें', '＋ New': '＋ नया', 'New file': 'नई फ़ाइल', 'New file (Ctrl+Alt+N)': 'नई फ़ाइल (Ctrl+Alt+N)', '💾 Save': '💾 सेव करें', 'Save as / Export': 'इस रूप में सेव / एक्सपोर्ट', 'File name': 'फ़ाइल का नाम', 'Ctrl+S': 'सेव करें (Ctrl+S)',
   'Create new': 'नया बनाएँ', 'Blank document': 'खाली दस्तावेज़', 'Blank workbook': 'खाली वर्कबुक', 'Blank presentation': 'खाली प्रेज़ेंटेशन', 'Open file': 'फ़ाइल खोलें',

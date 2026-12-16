@@ -12,13 +12,57 @@ $embedded = Join-Path $work 'OfficeLite.html'
 [IO.File]::WriteAllText($embedded, $html, (New-Object Text.UTF8Encoding($false)))
 
 # 2) Safety gate: the CSP must be pinned to the hash of the script that is actually shipped
+#    - exactly one <script> element, inline (no src)
+#    - exactly one CSP <meta>, and its policy must be EXACTLY the expected strict policy with this hash
+#      (a weaker policy, or the right hash text hidden somewhere else, fails the build)
+$scripts = [regex]::Matches($html, '(?is)<script\b')
+if ($scripts.Count -ne 1) { throw "The page must contain exactly one <script> element (found $($scripts.Count))." }
 $m = [regex]::Match($html, '(?s)<script>(.*?)</script>')
+if (-not $m.Success) { throw "The app script must be a plain inline <script>...</script>." }
 $sha = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($m.Groups[1].Value))
 $want = "'sha256-" + [Convert]::ToBase64String($sha) + "'"
-if ($html -notmatch [regex]::Escape("script-src $want;")) { throw "CSP hash does not match the script. Run update-csp-hash.ps1 and commit." }
-if ($html -match "script-src[^;]*unsafe-inline") { throw "CSP must not allow unsafe-inline scripts." }
-$markup = $html.Replace($m.Groups[1].Value, '')   # page markup and CSS, without the app script
-if ($markup -match '<script[^>]+src=|<link[^>]+href=(?!["'']data:)|@import|url\(\s*["'']?(https?:)?//') { throw "External script/style reference found; the app must be fully self-contained." }
+$policy = "default-src 'none'; script-src $want; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'; manifest-src 'none'; form-action 'none'; base-uri 'none'"
+# The markup is checked the way a browser parses it, not as loose text (comments, character references and
+# implied </head> must not be able to hide, disguise or move the real policy):
+#  a) the file must START with these exact bytes, so the strict CSP <meta> is a real element inside <head>.
+#     Extra CSP tags elsewhere could only ADD restrictions (browsers enforce every policy), never remove them.
+$prefix = "<!DOCTYPE html>`n<html lang=`"en`">`n<head>`n<meta charset=`"utf-8`">`n<meta name=`"viewport`" content=`"width=device-width, initial-scale=1`">`n" +
+  "<!-- 100% offline lock: the browser itself refuses ANY network request from this page`n     (no scripts, styles, fonts, images, frames or connections from outside). Images only from data:/blob:. -->`n" +
+  "<meta http-equiv=`"Content-Security-Policy`" content=`"$policy`">`n"
+if (-not $html.StartsWith($prefix, [StringComparison]::Ordinal)) { throw "The page must start with the fixed head and the exact strict CSP with the current script hash. Run update-csp-hash.ps1 (or restore the head) and commit.`nExpected policy: $policy" }
+$body = $m.Groups[1].Value
+#  b) the script body must not be able to end early or switch the HTML parser into another state
+if ($body -match '(?i)</script|<!--|<script') { throw "The app script must not contain '</script', '<script' or '<!--' (write them split, e.g. '<' + '/script')." }
+#  Everything OUTSIDE the script (before and after it) is checked as a real HTML tokenizer would see it.
+#  It must consist only of plain text and strictly well-formed tags, so no attribute value, raw-text element
+#  (textarea, title, xmp, noscript...) or comment can stay open across the <script> and turn it into text
+#  (which would make the script body be read as markup).
+$markup = $html.Substring(0, $m.Index) + "`n" + $html.Substring($m.Index + $m.Length)
+#  c) CSS must not contain markup (a '</style x>' would end the style early) or load anything
+$styles = [regex]::Matches($markup, '(?s)<style>(.*?)</style>')
+foreach ($s in $styles) { if ($s.Groups[1].Value -match '<|@import|url\(\s*["'']?(?!data:)') { throw "The stylesheet may not contain '<', @import or a url() that is not data:." } }
+$tags = [regex]::Replace($markup, '(?s)<style>.*?</style>', '<style></style>')
+#  d) only plain comments: no '<' or '>' inside, so '<!-->' / '--!>' tricks cannot make the browser and this check disagree
+$tags = [regex]::Replace($tags, '<!--[^<>]*?-->', '')
+if ($tags -match '<!--|-->|<!\[CDATA\[') { throw "Only plain HTML comments (without < or >) are allowed in the markup." }
+#  e) strict tags only: quoted attribute values may not contain < > or & (no character references, nothing
+#     that can end a tag early); every '<' outside the script must start such a tag
+$tagRe = '<!DOCTYPE html>|</[a-zA-Z][a-zA-Z0-9-]*\s*>|<[a-zA-Z][a-zA-Z0-9-]*(?:\s+[a-zA-Z_:][-a-zA-Z0-9_:.]*(?:\s*=\s*(?:"[^"<>&]*"|''[^''<>&]*''|[^\s"''=<>`&]+))?)*\s*/?>'
+$leftover = [regex]::Replace($tags, $tagRe, '')
+if ($leftover -match '<') { throw "Markup outside the script must be plain, well-formed tags (no '<', '>' or '&' inside attribute values)." }
+$names = [regex]::Matches($tags, '<([a-zA-Z][a-zA-Z0-9-]*)') | ForEach-Object { $_.Groups[1].Value.ToLowerInvariant() }
+$banned = 'script','textarea','title','xmp','noscript','noembed','noframes','plaintext','template','iframe','frame','frameset','object','embed','applet','base','form','portal','fencedframe','svg','math','meta','link'
+$bad = $names | Where-Object { $banned -contains $_ } | Group-Object | ForEach-Object { "$($_.Name) x$($_.Count)" }
+#  the only allowed ones: 6 fixed <meta>, 1 <title>, 1 icon <link> (all in the head)
+$allowed = @{ 'meta x6' = 1; 'title x1' = 1; 'link x1' = 1 }
+foreach ($b in $bad) { if (-not $allowed.ContainsKey($b)) { throw "Element not allowed outside the script (or wrong count): $b" } }
+if ([regex]::Matches($tags, '(?i)<title>Office Lite</title>').Count -ne 1) { throw "The <title> must be exactly <title>Office Lite</title>." }
+#  f) exactly the expected http-equiv tags; only the inline data: icon link; URL attributes only data: or #
+if ([regex]::Matches($tags, '(?i)http-equiv').Count -ne 2 -or [regex]::Matches($tags, '(?i)http-equiv="Content-Security-Policy"').Count -ne 1 -or [regex]::Matches($tags, '(?i)http-equiv="x-dns-prefetch-control"').Count -ne 1) { throw "Only the CSP and x-dns-prefetch-control http-equiv tags are allowed." }
+if ($tags -match '(?i)\bsrcdoc\b') { throw "srcdoc is not allowed." }
+$links = [regex]::Matches($tags, '(?i)<link\b[^>]*>')
+foreach ($l in $links) { if ($l.Value -cnotmatch '^<link rel="icon" type="image/svg\+xml" href="data:[^"]*">$') { throw "Only the inline data: icon <link> is allowed." } }
+if ([regex]::Matches($tags, '(?i)[\s"''/](href|xlink:href|src|srcset|imagesrcset|action|formaction|poster|background|ping|data|codebase|cite|longdesc|manifest|archive|lowsrc|dynsrc)\s*=\s*(?!["'']?\s*(data:|#))').Count) { throw "External URL found in the markup; the app must be fully self-contained." }
 $net = [regex]::Matches($m.Groups[1].Value, '\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|serviceWorker|RTCPeerConnection|WebTransport)\b') | ForEach-Object Value | Sort-Object -Unique
 if ($net) { throw "Network API found in the app script ($($net -join ', ')); Office Lite must never connect anywhere." }
 Write-Host "Safety checks passed ($want)"

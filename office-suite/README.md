@@ -71,6 +71,6 @@ The exe is built on GitHub's servers from the **`office-lite`** branch. This is 
 3. Download the artifact. It contains `OfficeLite.exe` (about 280 KB), `SHA256SUMS.txt` and `sbom.spdx.json`. The exe is Authenticode-signed only if the repository owner has added a code-signing certificate as the secrets `SIGNING_CERT_PFX_BASE64` and `SIGNING_CERT_PASSWORD`.
 4. Double-click `OfficeLite.exe`. It opens Office Lite in an offline-locked Edge window (separate profile, all traffic sent to a dead proxy, background services off). The app is unpacked to `%LOCALAPPDATA%\OfficeLite`.
 
-To publish a release instead, push a tag such as `office-lite-v1.3.0`.
+To publish a release instead, push a tag such as `office-lite-v1.3.1`.
 
 The build does nothing but compile with the C# compiler that ships with Windows. It downloads no packages. It fails if the CSP hash doesn't match the shipped script, if any external script or style reference appears, or if the script uses any network API. To build locally: `powershell -ExecutionPolicy Bypass -File build-exe.ps1` → `dist\OfficeLite.exe`.
