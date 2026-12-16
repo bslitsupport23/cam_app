@@ -1,5 +1,77 @@
 # Changelog
 
+## 2.3.0 — 2026-12-16
+
+### Live preview face auto-zoom
+The live camera preview now applies the AutoFramer so faces are tracked,
+centred and zoomed in real time — the preview matches exactly what gets
+recorded instead of showing a yellow crop hint on top of the wide view.
+Professional overlays replace the old green rectangles: corner-bracket
+viewfinder markers for faces, a `● REC` badge during recording, an
+`AUTO SPEAKER 1.84x` / `AUTO GROUP 1.21x` badge, and a bottom-left face
+count.  Minimum face coverage is guaranteed (≥25 % of frame height) so
+a small/distant face still gets a meaningful zoom.
+
+### Modern UI redesign
+Full theme overhaul (`app/ui/theme.py`) with a tighter dark palette,
+rounded corners, card-styled group boxes, thinner scrollbars, better
+contrast + typography (Segoe UI Variable), accent-coloured focus rings,
+and refined sidebar states — `apply_theme` API unchanged.
+
+### Security: TPM-backed vault key sealing
+New `app/security/tpm.py` binds the vault key to this PC's TPM chip via
+the Windows CNG Platform Crypto Provider.  When enabled (Security tab →
+*Enable TPM sealing*) the key file magic switches to `MRK2`; the TPM-
+sealed layer uses AES-GCM keyed from a non-exportable TPM RSA key.
+Copying the vault off this PC and reading it elsewhere now requires the
+recovery key — the DPAPI copy alone is no longer sufficient.
+
+### Security: Tamper-evident meeting ledger
+Every finished meeting is appended to an encrypted, HMAC-chained
+manifest (`app/security/manifest.py`).  Each record MACs the previous
+record's MAC + the current meeting's canonical body (video SHA-256,
+duration, status, trigger…), so an attacker cannot silently delete,
+insert, re-order or re-write meetings without the master key.  The last
+`(seq, mac)` is cached in the vault state (the "anchor"), so trimming
+records off the end is detected.  Verify from Security tab → *Verify
+tamper-evident ledger*.
+
+### Security: Optional TOTP 2FA
+New `app/security/mfa.py` adds RFC-6238 TOTP as an optional second
+factor on top of the PIN.  Compatible with Google / Microsoft
+Authenticator / Aegis / 1Password / Bitwarden.  Replay-protected: the
+last accepted step is persisted so a shoulder-surfed 30 s code cannot
+be reused.  Secret is stored inside the encrypted vault state — never
+in the clear.  Enable from Security tab → *Enable 2FA*.
+
+### Security: Runtime process hardening
+New `app/security/tamper.py` runs at startup (before any third-party
+import) to apply Windows mitigation policies:
+
+* DLL search restricted to `System32` (blocks same-folder hijacking).
+* `ProcessExtensionPointDisablePolicy` (no AppInit DLLs / LSPs).
+* `ProcessImageLoadPolicy` (no low-mandatory / remote / low-integrity images).
+* `ProcessStrictHandleCheckPolicy` (double-close → crash).
+* Windows Error Reporting disabled — crashes won't write a minidump of
+  (potentially decrypted) RAM to disk.
+* `IsDebuggerPresent` / `CheckRemoteDebuggerPresent` surfaced as a
+  startup warning in the audit log + Security tab.
+* Hooks for publisher-based Authenticode verification; today the
+  `TRUSTED_PUBLISHERS` list is empty (unsigned release flow) — flip it
+  on when the release is signed.
+
+### UI: Security tab rebuilt
+Three new status rows (TPM sealing, two-factor unlock, tamper-evident
+ledger, process hardening) and three new actions (toggle TPM, toggle
+2FA, verify ledger).  Live hardening report is read from the main
+module via `sys.modules`, so it works both from source and in the
+frozen build.
+
+### Tests
+New `tests/test_hardening.py` covers TOTP enrol/confirm/verify/replay,
+manifest chain verification + anchor-detects-truncation, and the
+tamper-module helpers (SHA-256 of self, debugger probe).
+
 ## 2.2.0 — 2026-12-07
 
 ### Security hardening pass over the new insights code

@@ -31,8 +31,13 @@ from cryptography.exceptions import InvalidTag
 
 from . import crypto, winapi
 
+# Key-file magic:
+#   MRK1  master key wrapped with DPAPI only (current-user)
+#   MRK2  master key wrapped with DPAPI AND sealed through the TPM
 KEY_MAGIC = b"MRK1"
+KEY_MAGIC_TPM = b"MRK2"
 _DPAPI_ENTROPY = b"MeetingRecorder/vault/v1"
+_TPM_AAD = b"MR-TPM-wrap-v1"
 FREE_ATTEMPTS = 5
 MAX_LOCKOUT = 3600
 PIN_MIN, PIN_MAX = 6, 12
@@ -109,6 +114,46 @@ class DPAPIProtector:
 
     def unprotect(self, data: bytes) -> bytes:
         return winapi.dpapi_unprotect(data, _DPAPI_ENTROPY)
+
+
+class TpmDpapiProtector:
+    """Extra defence-in-depth layer: AES-GCM wrap keyed by a TPM-bound secret.
+
+    Wraps the DPAPI output so that an attacker who:
+      - copies the whole user profile to another PC, or
+      - resets the Windows password and reads DPAPI blobs
+    still cannot unwrap the master key: the AES key comes from the TPM, whose
+    private part never leaves this physical machine's chip.
+
+    If the TPM is cleared / motherboard changes / machine is re-imaged, the
+    unseal fails loudly and the user must restore from recovery key.
+    """
+    name = "TPM-sealed + Windows DPAPI"
+
+    def __init__(self, inner, tpm_binding: bytes):
+        self.inner = inner
+        if len(tpm_binding) < 32:
+            raise VaultError("TPM binding too short")
+        self._key = crypto.hkdf(tpm_binding, b"mr/tpm-wrap/v1", 32)
+
+    def protect(self, data: bytes) -> bytes:
+        inner = self.inner.protect(data)
+        nonce = secrets.token_bytes(12)
+        ct = AESGCM(self._key).encrypt(nonce, inner, _TPM_AAD)
+        return nonce + ct
+
+    def unprotect(self, data: bytes) -> bytes:
+        if len(data) < 12 + 16:
+            raise VaultError("TPM-sealed key payload is damaged")
+        nonce, ct = data[:12], data[12:]
+        try:
+            inner = AESGCM(self._key).decrypt(nonce, ct, _TPM_AAD)
+        except InvalidTag:
+            raise KeyUnavailable(
+                "TPM unseal failed — the TPM was cleared, the motherboard changed, or the "
+                "system was re-imaged.  Restore from recovery key to re-establish access."
+            ) from None
+        return self.inner.unprotect(inner)
 
 
 class InsecureTestProtector:
@@ -194,7 +239,8 @@ class Vault:
         self._save_state()
 
     def _install_master(self, master: bytes):
-        blob = KEY_MAGIC + self.protector.protect(master)
+        magic = KEY_MAGIC_TPM if isinstance(self.protector, TpmDpapiProtector) else KEY_MAGIC
+        blob = magic + self.protector.protect(master)
         self.key_file.parent.mkdir(parents=True, exist_ok=True)
         _atomic_write(self.key_file, blob)
         self._set_master(master)
@@ -205,6 +251,8 @@ class Vault:
         self.state_key = crypto.hkdf(master, b"mr/state/v1")
         self.audit_key = crypto.hkdf(master, b"mr/audit/v1")
         self.settings_key = crypto.hkdf(master, b"mr/settings/v1")
+        self.manifest_key = crypto.hkdf(master, b"mr/manifest/v1")
+        self.mfa_key = crypto.hkdf(master, b"mr/mfa/v1")
         self.fingerprint = fingerprint_of(master)
         self.counter.key = crypto.hkdf(master, b"mr/rollback/v1")
 
@@ -215,8 +263,29 @@ class Vault:
                 blob = self.key_file.read_bytes()
             except OSError as e:
                 raise VaultError(f"cannot read key file: {e}") from e
-            if blob[:4] != KEY_MAGIC:
+            magic = blob[:4]
+            if magic == KEY_MAGIC_TPM:
+                # TPM-sealed vault: wrap the inner protector with the TPM layer.
+                from . import tpm as _tpm_mod
+                try:
+                    binding = _tpm_mod.get_or_create_binding()
+                except _tpm_mod.TpmUnavailable as e:
+                    raise KeyUnavailable(
+                        "This vault is TPM-sealed but the TPM is unavailable on this PC "
+                        f"({e}).  Restore from recovery key to recreate the vault here."
+                    ) from None
+                except _tpm_mod.TpmError as e:
+                    raise KeyUnavailable(f"TPM error: {e}") from None
+                base = self.protector
+                if not isinstance(base, TpmDpapiProtector):
+                    self.protector = TpmDpapiProtector(base, binding)
+            elif magic != KEY_MAGIC:
                 raise KeyUnavailable("key file is damaged")
+            else:
+                # DPAPI-only vault; if a TPM-wrapped protector is accidentally
+                # set, peel it off so unprotect() matches the on-disk layout.
+                if isinstance(self.protector, TpmDpapiProtector):
+                    self.protector = self.protector.inner
             try:
                 master = self.protector.unprotect(blob[4:])
             except OSError as e:
@@ -380,6 +449,58 @@ class Vault:
                     os.replace(p, p.with_name(p.name + f".orphan-{int(time.time())}"))
             self._master = None
             self.create()
+
+    # ---- TPM sealing (defence-in-depth on top of DPAPI)
+    def is_tpm_sealed(self) -> bool:
+        try:
+            return self.key_file.read_bytes()[:4] == KEY_MAGIC_TPM
+        except OSError:
+            return False
+
+    @staticmethod
+    def tpm_available() -> bool:
+        if not winapi.IS_WINDOWS:
+            return False
+        try:
+            from . import tpm
+            return tpm.is_available()
+        except Exception:
+            return False
+
+    def enable_tpm(self):
+        """Re-seal the master key through the machine TPM. Requires an open vault."""
+        if not self.is_open:
+            raise VaultError("open the vault before enabling TPM sealing")
+        if self.is_tpm_sealed():
+            return
+        from . import tpm as _tpm_mod
+        try:
+            binding = _tpm_mod.get_or_create_binding()
+        except _tpm_mod.TpmUnavailable as e:
+            raise VaultError(f"TPM not available on this PC: {e}") from None
+        except _tpm_mod.TpmError as e:
+            raise VaultError(f"TPM error: {e}") from None
+        with self._lock:
+            inner = self.protector if not isinstance(self.protector, TpmDpapiProtector) else self.protector.inner
+            self.protector = TpmDpapiProtector(inner, binding)
+            self._install_master(self._master)    # rewrap with TPM layer + rewrite file
+
+    def disable_tpm(self):
+        """Peel off the TPM layer so the key file is DPAPI-only again."""
+        if not self.is_open:
+            raise VaultError("open the vault before disabling TPM sealing")
+        if not self.is_tpm_sealed():
+            return
+        with self._lock:
+            if isinstance(self.protector, TpmDpapiProtector):
+                self.protector = self.protector.inner
+            self._install_master(self._master)    # rewrite DPAPI-only
+        try:
+            from . import tpm as _tpm_mod
+            _tpm_mod.delete_binding()
+        except Exception:
+            log_ = __import__("logging").getLogger(__name__)
+            log_.warning("could not delete TPM binding key after disable", exc_info=True)
 
     # ---- settings integrity
     def settings_mac(self, payload: bytes) -> str:

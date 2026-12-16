@@ -12,7 +12,8 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QFormLayout, QGridLayout, QGr
                                QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from .. import paths
-from ..security import acl, firewall, guard
+from ..security import acl, firewall, guard, mfa, tamper
+from ..security.vault import Vault, VaultError
 from .lock_dialog import PinSetupDialog, RecoveryExportDialog
 
 GOOD, WARN, BAD = "#2ecc71", "#f39c12", "#e74c3c"
@@ -45,10 +46,13 @@ class SecurityTab(QWidget):
         self.grid = QGridLayout(box)
         self.rows: dict[str, tuple[QLabel, QLabel]] = {}
         for i, (key, title) in enumerate([
-            ("enc", "Encryption at rest"), ("key", "Key protection"), ("guard", "Offline guard"),
+            ("enc", "Encryption at rest"), ("key", "Key protection"), ("tpm", "TPM sealing"),
+            ("mfa", "Two-factor unlock"), ("guard", "Offline guard"),
             ("fw", "Windows Firewall block"), ("acl_data", "App data folder"),
             ("acl_vault", "Recordings vault folder"), ("ffmpeg", "ffmpeg integrity"),
-            ("recovery", "Recovery key"), ("audit", "Audit log"), ("capture", "Screen-capture block"),
+            ("recovery", "Recovery key"), ("audit", "Audit log"),
+            ("manifest", "Tamper-evident ledger"), ("capture", "Screen-capture block"),
+            ("tamper", "Process hardening"),
         ]):
             dot, text = QLabel("●"), QLabel("checking…")
             text.setWordWrap(True)
@@ -90,17 +94,29 @@ class SecurityTab(QWidget):
         b_update = QPushButton("Check for updates…")
         b_update.setToolTip("Open the release page in your browser. The app itself never contacts the internet.")
         b_update.clicked.connect(self._show_updates)
+        self.btn_tpm = QPushButton("Enable TPM sealing…")
+        self.btn_tpm.setToolTip("Bind the vault key to this PC's TPM chip. "
+                                "Moving the recordings to another PC becomes impossible without the recovery key.")
+        self.btn_tpm.clicked.connect(self._toggle_tpm)
+        self.btn_mfa = QPushButton("Enable 2FA (authenticator app)…")
+        self.btn_mfa.setToolTip("Require a code from Google/Microsoft Authenticator (etc.) in addition to the PIN.")
+        self.btn_mfa.clicked.connect(self._toggle_mfa)
+        self.btn_manifest = QPushButton("Verify tamper-evident ledger")
+        self.btn_manifest.clicked.connect(self._verify_manifest)
         b_ref = QPushButton("Refresh status")
         b_ref.clicked.connect(self.refresh)
-        for i, b in enumerate((b_lock, b_pin, b_rec, self.btn_fw, b_audit,
-                               self.btn_verify, b_view, b_update, b_ref)):
+        for i, b in enumerate((b_lock, b_pin, b_rec, self.btn_fw,
+                               self.btn_tpm, self.btn_mfa,
+                               b_audit, self.btn_verify, self.btn_manifest,
+                               b_view, b_update, b_ref)):
             al.addWidget(b, i // 2, i % 2)
         self.progress = QProgressBar()
         self.progress.hide()
         self.verify_result = QLabel("")
         self.verify_result.setWordWrap(True)
-        al.addWidget(self.progress, 4, 0, 1, 2)
-        al.addWidget(self.verify_result, 5, 0, 1, 2)
+        # Buttons occupy rows 0..5 (12 buttons, 2 per row); progress + result go below.
+        al.addWidget(self.progress, 6, 0, 1, 2)
+        al.addWidget(self.verify_result, 7, 0, 1, 2)
         lay.addWidget(act)
 
         # ---------------- lock settings
@@ -152,6 +168,9 @@ class SecurityTab(QWidget):
         st["acl_data"] = acl.is_restricted(paths.DATA_DIR)
         st["acl_vault"] = acl.is_restricted(a.store.root)
         st["ffmpeg"] = a.ff.verify_unchanged()
+        st["tpm_available"] = Vault.tpm_available()
+        st["tpm_sealed"] = a.vault.is_tpm_sealed()
+        st["mfa_enrolled"] = mfa.is_enrolled(a.vault)
         self.sig.status.emit(st)
 
     def _set(self, key, color, text):
@@ -200,6 +219,47 @@ class SecurityTab(QWidget):
                   "On (Windows 10 2004+)" if a.s["block_screen_capture"] else "Off")
         if not self.rows["audit"][1].text().startswith(("All", "Chain", "Line", "Log", "Last")):
             self._set("audit", GOOD, "Hash-chained (HMAC-SHA256). Press 'Verify audit log' to check.")
+
+        # ---- TPM sealing -----------------------------------------
+        if st["tpm_sealed"]:
+            self._set("tpm", GOOD, "Vault key is sealed to this PC's TPM — recordings cannot be opened on another machine.")
+            self.btn_tpm.setText("Disable TPM sealing…")
+        elif st["tpm_available"]:
+            self._set("tpm", WARN, "TPM detected but not in use. Recommended to bind the vault key to this PC.")
+            self.btn_tpm.setText("Enable TPM sealing…")
+        else:
+            self._set("tpm", WARN, "No TPM available on this PC (or firmware TPM disabled).")
+            self.btn_tpm.setText("Enable TPM sealing…")
+            self.btn_tpm.setEnabled(False)
+
+        # ---- Two-factor unlock ------------------------------------
+        if st["mfa_enrolled"]:
+            self._set("mfa", GOOD, "An authenticator app is paired. A 6-digit code is required after the PIN.")
+            self.btn_mfa.setText("Disable 2FA…")
+        else:
+            self._set("mfa", WARN, "Not paired. Add any TOTP authenticator app for an extra factor.")
+            self.btn_mfa.setText("Enable 2FA (authenticator app)…")
+
+        # ---- Tamper-evident manifest ------------------------------
+        if not self.rows["manifest"][1].text().startswith(("All ", "Chain", "Record", "Manifest")):
+            self._set("manifest", GOOD, "Every meeting is linked into an HMAC-chained ledger. Press 'Verify tamper-evident ledger'.")
+
+        # ---- Process hardening ------------------------------------
+        # The report lives on the main-entry module. In a frozen build that
+        # module is registered under '__main__' rather than 'main'; probe both.
+        t_report = None
+        for mod_name in ("main", "__main__"):
+            mod = sys.modules.get(mod_name)
+            if mod is not None and hasattr(mod, "_TAMPER_REPORT"):
+                t_report = getattr(mod, "_TAMPER_REPORT")
+                break
+        if t_report is None:
+            self._set("tamper", WARN, "Process hardening report is not available (running from source).")
+        elif t_report.warnings:
+            self._set("tamper", BAD, "⚠ " + " · ".join(t_report.warnings))
+        else:
+            n = len(t_report.hardenings_applied)
+            self._set("tamper", GOOD, f"{n} hardenings active (DLL search, mitigations, WER opt-out).")
         warns = list(a.vault.get("warnings", []) or [])
         if a.audit.startup_warning:
             warns.append(a.audit.startup_warning)
@@ -314,3 +374,113 @@ class SecurityTab(QWidget):
         self.win.apply_capture_block()
         self.refresh()
         QMessageBox.information(self, "Lock settings", "Saved.")
+
+    # ---------------------------------------------------------------- TPM
+    def _toggle_tpm(self):
+        v = self.app.vault
+        try:
+            if v.is_tpm_sealed():
+                if QMessageBox.question(
+                        self, "Disable TPM sealing",
+                        "Removing TPM sealing lets this vault be opened by anyone who also has the "
+                        "Windows user's DPAPI key (e.g. after copying the profile to another PC).\n\n"
+                        "Only disable this if you really need to move recordings to another machine.\n\n"
+                        "Continue?",
+                        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                        QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+                    return
+                v.disable_tpm()
+                self.app.audit.append("tpm_disabled")
+                QMessageBox.information(self, "TPM sealing", "TPM sealing removed.")
+            else:
+                if QMessageBox.question(
+                        self, "Enable TPM sealing",
+                        "The vault key will be sealed to this PC's TPM.  The recordings will "
+                        "become unreadable on any other PC (recovery key still works).\n\n"
+                        "Make sure you have exported your recovery key first.  Continue?",
+                        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                        QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+                    return
+                v.enable_tpm()
+                self.app.audit.append("tpm_enabled")
+                QMessageBox.information(self, "TPM sealing",
+                                        "Vault key sealed to this PC's TPM.")
+        except VaultError as e:
+            QMessageBox.warning(self, "TPM sealing", str(e))
+        self.refresh()
+
+    # ---------------------------------------------------------------- 2FA
+    def _toggle_mfa(self):
+        v = self.app.vault
+        if mfa.is_enrolled(v):
+            code, ok = QInputDialog_getText_safe(self, "Disable 2FA",
+                                                 "Enter the current 6-digit code to confirm:")
+            if not ok:
+                return
+            if mfa.disarm(v, code):
+                self.app.audit.append("mfa_disabled")
+                QMessageBox.information(self, "2FA", "Two-factor unlock disabled.")
+            else:
+                QMessageBox.warning(self, "2FA", "That code is wrong.")
+        else:
+            secret, uri = mfa.enrol(v, account=self.app.vault.fingerprint,
+                                    issuer="Meeting Recorder")
+            dlg = _MfaEnrolDialog(self, secret, uri)
+            if dlg.exec() == QDialog.DialogCode.Accepted and dlg.code:
+                if mfa.confirm(v, secret, dlg.code):
+                    self.app.audit.append("mfa_enrolled")
+                    QMessageBox.information(self, "2FA",
+                                            "Two-factor unlock is now active.  From the next "
+                                            "unlock, your authenticator app will be required.")
+                else:
+                    QMessageBox.warning(self, "2FA",
+                                        "That code did not match — nothing was saved.")
+        self.refresh()
+
+    # ---------------------------------------------------------------- manifest
+    def _verify_manifest(self):
+        r = self.app.manifest.verify(self.app.store)
+        self.app.audit.append("manifest_verified", ok=r.ok, entries=r.entries)
+        self._set("manifest", GOOD if r.ok else BAD, r.message)
+
+
+def QInputDialog_getText_safe(parent, title: str, label: str) -> tuple[str, bool]:
+    """Thin wrapper so the imports stay tidy and tests can monkey-patch easily."""
+    from PySide6.QtWidgets import QInputDialog, QLineEdit
+    text, ok = QInputDialog.getText(parent, title, label, QLineEdit.EchoMode.Normal)
+    return text, ok
+
+
+class _MfaEnrolDialog(QDialog):
+    """Show the TOTP secret (text + QR-friendly URI) and read back the first code."""
+
+    def __init__(self, parent, secret: str, uri: str):
+        super().__init__(parent)
+        self.setWindowTitle("Pair authenticator app")
+        self.code: str | None = None
+        lay = QVBoxLayout(self)
+        intro = QLabel(
+            "<b>Step 1.</b> In your authenticator app, add a new entry by typing the secret "
+            "below (or scan the URI with a QR generator saved on this PC — the app itself never "
+            "goes online).<br><br>"
+            f"<b>Secret:</b>  <code>{secret}</code><br>"
+            f"<b>otpauth URI:</b>  <code style='font-size:8pt;'>{uri}</code><br><br>"
+            "<b>Step 2.</b> Enter the 6-digit code it shows:")
+        intro.setWordWrap(True)
+        intro.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        lay.addWidget(intro)
+        from PySide6.QtWidgets import QLineEdit, QDialogButtonBox
+        self._edit = QLineEdit()
+        self._edit.setMaxLength(6)
+        self._edit.setPlaceholderText("123456")
+        self._edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._edit.setStyleSheet("font-size:16pt; letter-spacing:6px; padding:6px;")
+        lay.addWidget(self._edit)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(self._ok)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+    def _ok(self):
+        self.code = self._edit.text().strip()
+        self.accept()

@@ -14,8 +14,9 @@ from .detection import Detector
 from .library import Library
 from .paths import LIBRARY_FILE, SETTINGS_FILE, TMP_DIR
 from .security import acl, guard, shred
+from .security.manifest import Manifest
 from .session_manager import SessionManager
-from .store import META, SPEECH, TRANSCRIPT, MeetingStore
+from .store import META, SPEECH, TRANSCRIPT, VIDEO, MeetingStore
 from .transcribe import Transcriber
 
 log = logging.getLogger(__name__)
@@ -44,6 +45,15 @@ class AppState:
         self.lib = Library(LIBRARY_FILE, vault.kek)
         if self.lib.load_error:
             audit.append("library_integrity_problem", detail=self.lib.load_error[:200])
+
+        # Tamper-evident hash-chained ledger of finished meetings.
+        self.manifest = Manifest(
+            path=root / "manifest.mrv",
+            kek=vault.kek,
+            mac_key=vault.manifest_key,
+            get_anchor=lambda: vault.get("manifest_anchor"),
+            set_anchor=lambda a: vault.set("manifest_anchor", a),
+        )
 
         self.cam = Camera(self.s)
         self.aud = AudioEngine(self.s)
@@ -125,6 +135,13 @@ class AppState:
 
     def _on_session_done(self, meta: dict):
         self.lib.upsert(meta, meta.get("root") or str(self.store.root))
+        # Append to the tamper-evident meeting ledger (encrypted, HMAC-chained).
+        try:
+            video_root = Path(meta.get("root") or self.store.root)
+            self.manifest.append(meta, video_path=video_root / meta["id"] / VIDEO)
+        except Exception:
+            log.exception("could not update tamper-evident manifest")
+            self.audit.append("manifest_update_failed", meeting=meta.get("id"))
         self.event("saved", meta["id"], duration=meta.get("duration", 0),
                    people=meta.get("peak_people", 0), transcribing=bool(meta.get("audio")),
                    problem=meta.get("note", ""))

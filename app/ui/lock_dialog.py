@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog, QFormLayo
                                QVBoxLayout)
 
 from ..security.vault import PIN_MAX, PIN_MIN, Vault, VaultError, pin_problem
+from ..security import mfa as _mfa
 
 _ERR = "color:#e74c3c;"
 _OK = "color:#2ecc71;"
@@ -144,7 +145,12 @@ class UnlockDialog(QDialog):
         ok, why = self.vault.verify_pin(self.pin.text())
         self.pin.clear()
         if ok:
-            self.audit.append("unlock_ok")
+            if _mfa.is_enrolled(self.vault) and not self._ask_totp():
+                self.msg.setText("Second-factor code was wrong.")
+                self.msg.setStyleSheet(_ERR)
+                self.audit.append("unlock_failed", attempts=self.vault.failed_attempts, factor="mfa")
+                return
+            self.audit.append("unlock_ok", mfa=_mfa.is_enrolled(self.vault))
             self.accept()
             return
         self.audit.append("unlock_failed", attempts=self.vault.failed_attempts)
@@ -153,6 +159,24 @@ class UnlockDialog(QDialog):
         self.msg.setText(why)
         self.msg.setStyleSheet(_ERR)
         self._tick()
+
+    def _ask_totp(self) -> bool:
+        """Prompt for the 6-digit TOTP from the enrolled authenticator app.
+
+        Returns False only when the user cancelled or ran out of attempts.
+        A correct code consumes the time step so the same code cannot be
+        replayed in the next 30 s window.
+        """
+        for _attempt in range(3):
+            code, ok = QInputDialog.getText(
+                self, "Two-factor code",
+                "Enter the 6-digit code from your authenticator app:",
+                QLineEdit.EchoMode.Normal)
+            if not ok:
+                return False
+            if _mfa.verify(self.vault, code):
+                return True
+        return False
 
     def _forgot(self):
         QMessageBox.information(

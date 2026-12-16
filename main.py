@@ -3,8 +3,13 @@ from __future__ import annotations
 
 # 1) The offline guard must be installed before ANY third-party import.
 from app.security import guard  # noqa: E402  (stdlib-only module)
+from app.security import tamper  # noqa: E402  (stdlib-only module)
 
 guard.install()
+# 1a) Harden the process (DLL search, mitigations, WER opt-out) before any
+# third-party library loads. Same constraint as the offline guard: later
+# imports may bring in native code we do not want searching our folder.
+_TAMPER_REPORT = tamper.harden_process()
 
 import logging  # noqa: E402
 import os  # noqa: E402
@@ -223,7 +228,12 @@ def main():
     paths.RUNNING_MARKER.write_text("1", encoding="ascii")
     audit.append("app_start", version=paths.APP_VERSION, frozen=paths.FROZEN,
                  unclean_previous_exit=unclean, new_vault=created,
-                 ffmpeg_sha256=(ff.sha256 or "")[:16])
+                 ffmpeg_sha256=(ff.sha256 or "")[:16],
+                 hardenings=len(_TAMPER_REPORT.hardenings_applied),
+                 tamper_warnings=len(_TAMPER_REPORT.warnings))
+    for w in _TAMPER_REPORT.warnings:
+        audit.append("tamper_warning", detail=str(w)[:160])
+        vault.set("warnings", list(vault.get("warnings", []) or []) + [w])
 
     from app.app_state import AppState
     from app.ui import MainWindow
