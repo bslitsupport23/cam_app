@@ -116,7 +116,11 @@ class Manifest:
         return out
 
     def _write_all(self, records: list[dict]):
-        payload = ("\n".join(json.dumps(r, sort_keys=True, ensure_ascii=True)
+        # Compact canonical JSON (no whitespace) matches the format MACs are
+        # computed over, keeps the file small, and makes record-boundary
+        # edits unambiguous for integrity checks.
+        payload = ("\n".join(json.dumps(r, sort_keys=True, ensure_ascii=True,
+                                        separators=(",", ":"))
                              for r in records) + "\n").encode("ascii")
         crypto.write_encrypted_file(self.path, self._kek, payload, KIND)
 
