@@ -87,6 +87,12 @@ class AutoFramer:
         bw, bh = x1 - x0, y1 - y0
         cw = max(bw, bh * aspect, min_w)
         cw = min(cw, float(W))
+        # Guarantee the face occupies at least 25 % of the frame height so a
+        # small/distant face still gets a meaningful zoom instead of no zoom.
+        face_coverage = fh / (cw / aspect)
+        if face_coverage < 0.25 and cw > min_w:
+            cw = max(fh / 0.25 * aspect, min_w)
+            cw = min(cw, float(W))
         cx = (x0 + x1) / 2
         # bias the vertical centre so faces sit on the upper third line
         cy = y0 + (bh * 0.45)
