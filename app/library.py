@@ -65,32 +65,86 @@ class Meeting:
 
 
 class Library:
-    def __init__(self, path: Path, kek: bytes):
+    def __init__(self, path: Path, kek: bytes,
+                 get_gen_anchor=None, set_gen_anchor=None):
         self.path = Path(path)
         self._kek = kek
         self._lock = threading.RLock()
         self.db = sqlite3.connect(":memory:", check_same_thread=False)
         self.db.execute("PRAGMA temp_store=MEMORY")   # never spill to %TEMP%
         self.load_error: str | None = None
+        self.rolled_back = False
+        # Freshness anchor kept in the vault's rollback-protected state so a
+        # replay of library.mrdb (or a swap-in of the .bak) is detected.
+        self._get_gen = get_gen_anchor
+        self._set_gen = set_gen_anchor
+        self._gen = 0
         self._load()
         self.db.executescript(_SCHEMA)
 
     # ------------------------------------------------------------ persistence
+    def _read_blob_and_gen(self, p: Path) -> tuple[bytes, int] | None:
+        """Read an encrypted library image and return (blob, gen), or None on
+        integrity failure.  The 8-byte big-endian gen prefix is covered by
+        AES-GCM so any tamper breaks AEAD before we ever parse it."""
+        try:
+            raw = crypto.read_encrypted_file(p, self._kek, KIND)
+        except crypto.IntegrityError as e:
+            self.load_error = f"{p.name}: {e}"
+            log.error("library file failed verification: %s", e)
+            return None
+        if len(raw) < 8:
+            self.load_error = f"{p.name}: library payload truncated"
+            return None
+        gen = int.from_bytes(raw[:8], "big")
+        return raw[8:], gen
+
     def _load(self):
+        anchor = int((self._get_gen() or 0) if self._get_gen is not None else 0)
+        # Seed self._gen from the anchor so a later _save() cannot overwrite
+        # a previously-higher anchor with a smaller value — otherwise a
+        # legitimate crash or an attacker-wiped library.mrdb+bak would let
+        # the anchor roll backward and defeat replay protection.
+        self._gen = anchor
+        loaded = False
         for p in (self.path, self.path.with_suffix(".bak")):
             if not p.exists():
                 continue
-            try:
-                blob = crypto.read_encrypted_file(p, self._kek, KIND)
-            except crypto.IntegrityError as e:
-                self.load_error = f"{p.name}: {e}"
-                log.error("library file failed verification: %s", e)
+            got = self._read_blob_and_gen(p)
+            if got is None:
+                continue
+            blob, gen = got
+            if self._get_gen is not None and gen < anchor:
+                self.rolled_back = True
+                self.load_error = (f"{p.name}: library was replaced by an older copy "
+                                    f"(gen {gen} < anchor {anchor}) — discarded")
+                log.warning(self.load_error)
                 continue
             self._restore(blob)
             self.db.execute("PRAGMA temp_store=MEMORY")
+            self._gen = gen
             if p != self.path:
                 self.load_error = "main library file was damaged - restored the previous copy"
+                # The .bak rescued us; the rollback_back flag set while
+                # inspecting the main file above is no longer accurate
+                # for the vault's overall state — the loaded content is
+                # fresh (gen >= anchor).  Clearing the flag keeps the audit
+                # event internally consistent with the human-readable
+                # detail string.
+                self.rolled_back = False
+            loaded = True
             return
+        if not loaded and anchor > 0 and not self.load_error:
+            # Neither the main file nor the .bak is present, but the vault
+            # thinks a library once existed: that is a wipe (OS crash race,
+            # AV quarantine, attacker delete).  Surface it so AppState can
+            # emit a library_integrity_problem audit event; otherwise the
+            # first subsequent _save() would silently overwrite the anchor.
+            self.rolled_back = True
+            self.load_error = (
+                f"Library files are missing but the anchor expects gen>={anchor}. "
+                "Both library.mrdb and library.mrdb.bak are absent.")
+            log.warning(self.load_error)
 
     def _restore(self, blob: bytes):
         if hasattr(self.db, "deserialize") and blob[:16] == b"SQLite format 3\x00":
@@ -104,13 +158,52 @@ class Library:
         return "\n".join(self.db.iterdump()).encode("utf-8")
 
     def _save(self):
-        blob = self._dump()
+        # Never let the on-disk gen go backward relative to the external
+        # anchor — if files were wiped, anchor may already be higher than
+        # self._gen even after _load() tried to seed it.
+        if self._get_gen is not None:
+            try:
+                live_anchor = int(self._get_gen() or 0)
+                if live_anchor > self._gen:
+                    self._gen = live_anchor
+            except Exception:
+                log.exception("library anchor read failed before save")
+        new_gen = int(self._gen) + 1
+        blob = new_gen.to_bytes(8, "big") + self._dump()
+        # Move the previous main file aside BEFORE writing, so a write
+        # failure leaves either the untouched main (if replace failed) or
+        # the .bak (if replace succeeded but the new write failed).  Either
+        # way, the on-disk pair is never ahead of the external anchor.
+        bak = self.path.with_suffix(".bak")
+        rotated = False
         if self.path.exists():
             try:
-                os.replace(self.path, self.path.with_suffix(".bak"))
+                os.replace(self.path, bak)
+                rotated = True
             except OSError:
                 pass
-        crypto.write_encrypted_file(self.path, self._kek, blob, KIND)
+        try:
+            crypto.write_encrypted_file(self.path, self._kek, blob, KIND)
+        except Exception:
+            # Try to roll the rotation back so the user is not left without a
+            # main file; if that fails too the .bak still carries the
+            # previous gen, which the anti-rollback check accepts.
+            if rotated:
+                try:
+                    os.replace(bak, self.path)
+                except OSError:
+                    pass
+            raise
+        self._gen = new_gen
+        # Advance the external anchor ONLY after a successful file write so a
+        # crash between the two cannot produce anchor=N+1 with the newest
+        # file still at N — which would make the .bak permanently rejected
+        # as rolled-back.
+        if self._set_gen is not None:
+            try:
+                self._set_gen(new_gen)
+            except Exception:
+                log.exception("library freshness anchor write failed")
 
     # ------------------------------------------------------------ rows
     def _rows(self, sql: str, params=()) -> list[Meeting]:

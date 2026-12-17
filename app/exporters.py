@@ -93,7 +93,10 @@ def to_markdown(transcript: dict, title: str = "Meeting") -> str:
     segs = transcript.get("segments") or []
     lang = transcript.get("language") or "auto"
     summ = transcript.get("summary") or {}
-    out = [f"# {title}", "", f"_Language: {lang}_", ""]
+    # Escape the title too — it comes from a user-editable field in the
+    # library and must not slip HTML/Markdown metacharacters into the
+    # document heading of the shared export.
+    out = [f"# {_md_escape(title)}", "", f"_Language: {_md_escape(lang)}_", ""]
 
     # -------- summary block (if present) --------
     stats = summ.get("stats") or {}
@@ -180,7 +183,11 @@ def to_markdown(transcript: dict, title: str = "Meeting") -> str:
     out.append("## Transcript")
     out.append("")
     if not segs:
-        out.append((transcript.get("full_text") or "").strip())
+        # Same Markdown-escape as the per-segment branch — an imported legacy
+        # transcript.json may have a crafted `full_text` field containing a
+        # clickable `[Click](https://evil.example)` or raw <script> that
+        # would become active HTML when the exported .md is opened/shared.
+        out.append(_md_escape((transcript.get("full_text") or "").strip()))
         return "\n".join(out)
     for seg in segs:
         text = (seg.get("text") or "").strip()
@@ -188,10 +195,14 @@ def to_markdown(transcript: dict, title: str = "Meeting") -> str:
             continue
         ts = _fmt_time_md(seg.get("start", 0))
         speaker = seg.get("speaker")
+        # Escape both speaker and body — the whole point of _md_escape is to
+        # neutralise attacker-influenced characters in the transcript section
+        # (migrate_legacy can import a transcript.json with crafted bodies).
+        safe_body = _md_escape(text)
         if speaker:
-            out.append(f"**{speaker}** `[{ts}]`  {text}")
+            out.append(f"**{_md_escape(speaker)}** `[{ts}]`  {safe_body}")
         else:
-            out.append(f"`[{ts}]`  {text}")
+            out.append(f"`[{ts}]`  {safe_body}")
         out.append("")
     return "\n".join(out)
 

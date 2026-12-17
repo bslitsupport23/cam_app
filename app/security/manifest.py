@@ -91,6 +91,39 @@ class Manifest:
         self._get_anchor = get_anchor
         self._set_anchor = set_anchor
         self._lock = threading.Lock()
+        # Mirrors AuditLog: if the chain disagrees with the vault-held anchor
+        # (truncated, replaced, or the file was wiped), surface it to callers
+        # so they can emit a tamper audit record BEFORE any append() silently
+        # rebases the chain back to seq=1.
+        self.startup_warning: str | None = None
+        self.startup_report: ManifestReport | None = None
+        self._check_anchor()
+
+    def _check_anchor(self) -> None:
+        """Verify the chain at startup; record a human-readable warning when
+        the on-disk file no longer matches the protected anchor.
+
+        No audit event is emitted here (AuditLog may not exist yet); callers
+        with access to the audit log pick `startup_warning` up and record
+        `manifest_tamper_detected` themselves."""
+        anchor = self._get_anchor() or {}
+        anchor_seq = int(anchor.get("seq", 0)) if anchor else 0
+        if not self.path.exists():
+            if anchor_seq > 0:
+                self.startup_warning = (
+                    f"Manifest file is missing but the vault anchor expects #{anchor_seq}."
+                )
+                self.startup_report = ManifestReport(False, 0, self.startup_warning)
+            return
+        try:
+            r = self.verify()
+        except Exception as e:
+            self.startup_warning = f"Manifest verification could not be completed: {e}"
+            self.startup_report = ManifestReport(False, 0, self.startup_warning)
+            return
+        if not r.ok:
+            self.startup_warning = "Manifest tampering detected: " + r.message
+            self.startup_report = r
 
     # ---------------------------------------------------------------- internals
     def _mac(self, prev: str, body: dict) -> str:
@@ -134,6 +167,15 @@ class Manifest:
         """
         with self._lock:
             records = self._read_all()
+            # Refuse to rebase a wiped-and-restarted chain over an existing
+            # anchor — that would silently erase prior meeting records.  The
+            # vault must first clear/update the anchor via a tamper-recovery
+            # flow.
+            anchor = self._get_anchor() or {}
+            if not records and int(anchor.get("seq", 0)) > 0:
+                raise RuntimeError(
+                    "manifest is empty but a non-zero anchor exists; refusing to rebase "
+                    "the chain (prior meeting records are missing — run tamper recovery first)")
             prev = records[-1]["mac"] if records else GENESIS
             seq = (records[-1]["seq"] + 1) if records else 1
             body = {
@@ -215,3 +257,27 @@ class Manifest:
         except RuntimeError:
             return []
         return records[-count:]
+
+    def reset_anchor(self, confirm: str) -> None:
+        """Clear the vault-held manifest anchor so append() can rebase the
+        chain to seq=1.  Call this ONLY after confirming with the operator
+        that manifest.mrv was legitimately lost (antivirus quarantine, disk
+        corruption, user wipe) — this discards the tamper-evidence link to
+        every prior record and starts a fresh chain.
+
+        The `confirm` argument must be the literal "I ACCEPT MANIFEST RESET";
+        this prevents an untyped UI button from accidentally destroying the
+        evidence chain.  The pre-reset anchor is embedded in the first
+        rebased record's audit context via the caller's audit log so an
+        auditor can still see the gap.
+        """
+        if confirm != "I ACCEPT MANIFEST RESET":
+            raise RuntimeError("manifest reset requires an explicit operator confirmation")
+        with self._lock:
+            try:
+                self._set_anchor(None)
+            except Exception:
+                log.exception("could not clear manifest anchor")
+                raise
+            self.startup_warning = None
+            self.startup_report = None

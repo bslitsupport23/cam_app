@@ -58,16 +58,107 @@ class StoreError(Exception):
 
 
 class MeetingStore:
-    def __init__(self, root: Path, kek: bytes, ff: TrustedFFmpeg, tmp_dir: Path, fingerprint: str = ""):
+    MARKER_NAME = ".mrvault"
+
+    def __init__(self, root: Path, kek: bytes, ff: TrustedFFmpeg, tmp_dir: Path,
+                 fingerprint: str = "", mac_fn=None):
         self.root = Path(root)
         self.kek = kek
         self.ff = ff
         self.tmp_dir = Path(tmp_dir)
         self.fingerprint = fingerprint
+        self._mac_fn = mac_fn  # callable(bytes) -> hex str (vault.manifest_mac)
+        # Set BEFORE the marker is written so callers (AppState) can read
+        # it and emit a tamper audit event before any legitimate overwrite.
+        self.marker_tamper: str | None = None
         self.root.mkdir(parents=True, exist_ok=True)
-        marker = self.root / ".mrvault"
-        if not marker.exists():
-            marker.write_text(f"MeetingRecorder encrypted vault\nfingerprint {fingerprint}\n", encoding="ascii")
+        self._write_marker()
+
+    # ------------------------------------------------------------- marker
+    def _marker_body(self, fingerprint: str) -> str:
+        return f"MeetingRecorder encrypted vault\nfingerprint {fingerprint}\n"
+
+    def _write_marker(self) -> None:
+        marker = self.root / self.MARKER_NAME
+        body = self._marker_body(self.fingerprint)
+        expected_mac = ""
+        if self._mac_fn is not None:
+            try:
+                expected_mac = self._mac_fn(body.encode("ascii"))
+            except Exception:
+                expected_mac = ""
+        # Before overwriting, compare what is ON DISK to what we are about
+        # to write.  If an attacker rewrote .mrvault to point at a foreign
+        # fingerprint (or forged a MAC without the manifest key), surface
+        # the fact to the caller via self.marker_tamper so the audit log
+        # fires — otherwise the legitimate rewrite silently destroys the
+        # forensic evidence.
+        try:
+            existing = marker.read_text(encoding="ascii", errors="ignore")
+        except OSError:
+            existing = ""
+        if existing:
+            import hmac as _hmac
+            got_fp, got_mac = "", ""
+            for line in existing.splitlines():
+                line = line.strip()
+                if line.startswith("fingerprint "):
+                    got_fp = line[len("fingerprint "):].strip()
+                elif line.startswith("mac "):
+                    got_mac = line[len("mac "):].strip()
+            if got_fp:
+                if got_fp != self.fingerprint:
+                    self.marker_tamper = (
+                        f".mrvault fingerprint was {got_fp!r} on disk but the "
+                        f"opened vault is {self.fingerprint!r}")
+                elif expected_mac and got_mac and not _hmac.compare_digest(got_mac, expected_mac):
+                    self.marker_tamper = (
+                        ".mrvault MAC does not verify under this vault's manifest "
+                        "key (marker was edited or signed with a different key)")
+                elif expected_mac and not got_mac:
+                    # Legacy unsigned marker from a pre-fix release; upgrade
+                    # silently (no tamper event).
+                    pass
+        # Write (or overwrite) so an unsigned legacy marker gets upgraded in
+        # place the first time this vault opens on this binary.  The MAC is
+        # over the first two lines; subsequent lines after "mac " are
+        # ignored by the verifier.
+        payload = body + f"mac {expected_mac}\n"
+        try:
+            marker.write_text(payload, encoding="ascii")
+        except OSError:
+            log.exception("could not write .mrvault marker")
+
+    @classmethod
+    def read_marker(cls, root: Path) -> tuple[str, str] | None:
+        """Return (fingerprint, mac) read from the marker file, or None if the
+        marker is missing / malformed.  Callers must verify the MAC themselves
+        — the raw mac bytes are returned alongside so the HMAC key stays here.
+        """
+        p = Path(root) / cls.MARKER_NAME
+        try:
+            text = p.read_text(encoding="ascii", errors="ignore")
+        except OSError:
+            return None
+        fp = ""
+        mac = ""
+        for line in text.splitlines():
+            line = line.strip()
+            if line.startswith("fingerprint "):
+                fp = line[len("fingerprint "):].strip()
+            elif line.startswith("mac "):
+                mac = line[len("mac "):].strip()
+        if not fp:
+            return None
+        return fp, mac
+
+    @staticmethod
+    def marker_body_for(fingerprint: str) -> bytes:
+        """The exact bytes MAC'd into the marker — exposed so callers can
+        compute HMAC(manifest_key, body) and compare to the stored MAC
+        without owning a MeetingStore instance (needed before the store is
+        fully wired, e.g. at recovery-key confirm time)."""
+        return f"MeetingRecorder encrypted vault\nfingerprint {fingerprint}\n".encode("ascii")
 
     # ------------------------------------------------------------- paths
     def dir(self, mid: str, root: Path | str | None = None) -> Path:

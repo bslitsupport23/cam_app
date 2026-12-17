@@ -108,7 +108,10 @@ DEFAULTS: dict = {
 }
 
 _SECURITY_RELEVANT = {"recordings_dir", "auto_record", "auto_lock_minutes", "lock_on_hide",
-                      "block_screen_capture", "delete_after_days", "max_storage_gb", "protect_starred"}
+                      "block_screen_capture", "delete_after_days", "max_storage_gb", "protect_starred",
+                      # Toggling these also changes what leaves the vault or
+                      # how the app persists itself on this machine.
+                      "notify_show_summary", "start_with_windows"}
 
 
 def recordings_dir_problem(path: str) -> str | None:
@@ -154,19 +157,43 @@ def _canon(d: dict) -> bytes:
 
 
 class Settings:
-    def __init__(self, path: Path = SETTINGS_FILE, mac_fn=None):
+    def __init__(self, path: Path = SETTINGS_FILE, mac_fn=None,
+                 get_gen_anchor=None, set_gen_anchor=None):
         self.path = Path(path)
         self._mac = mac_fn
         self._lock = threading.RLock()
         self._data = deepcopy(DEFAULTS)
         self._listeners = []
         self.tampered = False
+        self.rolled_back = False
         self.rejected_dir: str | None = None
+        # Freshness anchor stored inside the vault's rollback-protected state.
+        # None means the caller does not want freshness enforcement (tests).
+        self._get_gen = get_gen_anchor
+        self._set_gen = set_gen_anchor
+        self._gen = 0
         self.load()
 
     def load(self):
         with self._lock:
+            # Seed _gen from the anchor FIRST so a later save() cannot roll
+            # the anchor backward even if the file is absent or unreadable.
+            anchor = 0
+            if self._get_gen is not None:
+                try:
+                    anchor = int(self._get_gen() or 0)
+                except Exception:
+                    __import__("logging").getLogger(__name__).exception(
+                        "settings anchor read failed")
+            self._gen = anchor
             if not self.path.exists():
+                if anchor > 0:
+                    # settings.json is gone but the vault remembers a prior
+                    # save — an attacker (or malware) deleted the file.  Do
+                    # NOT silently apply defaults; flag it so the audit log
+                    # fires and the UI shows the tamper banner.
+                    self.tampered = True
+                    self.rolled_back = True
                 return
             try:
                 stored = json.loads(self.path.read_text(encoding="utf-8"))
@@ -178,6 +205,19 @@ class Settings:
                 if mac is None or not hmac.compare_digest(str(mac), self._mac(_canon(stored))):
                     self.tampered = True
                     return
+            # Freshness: _gen must not go backwards versus the anchor kept
+            # in the vault state (which is itself rollback-protected). An
+            # attacker who re-plays an older-but-MAC-valid settings.json
+            # is caught here. gen is INSIDE the MACed payload.
+            stored_gen = int(stored.pop("_gen", 0))
+            if self._get_gen is not None:
+                if stored_gen < anchor:
+                    self.tampered = True
+                    self.rolled_back = True
+                    return
+                self._gen = max(stored_gen, anchor)
+            else:
+                self._gen = stored_gen
             for k, v in stored.items():
                 if k in DEFAULTS:
                     self._data[k] = v
@@ -188,13 +228,37 @@ class Settings:
 
     def save(self):
         with self._lock:
+            # Re-read the live anchor so repeated save()s cannot regress it
+            # (e.g. after a wipe + first save).  The anti-rollback promise is
+            # that the anchor is monotone.
+            if self._get_gen is not None:
+                try:
+                    live_anchor = int(self._get_gen() or 0)
+                    if live_anchor > self._gen:
+                        self._gen = live_anchor
+                except Exception:
+                    __import__("logging").getLogger(__name__).exception(
+                        "settings anchor read failed before save")
+            new_gen = int(self._gen) + 1
             body = deepcopy(self._data)
+            body["_gen"] = new_gen
             if self._mac is not None:
-                body["_mac"] = self._mac(_canon(self._data))
+                body["_mac"] = self._mac(_canon({**self._data, "_gen": new_gen}))
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
             tmp.write_text(json.dumps(body, indent=2), encoding="utf-8")
             os.replace(tmp, self.path)
+            self._gen = new_gen
+            # Advance the external anchor ONLY after the file write succeeds
+            # so a transient write failure cannot leave anchor=N+1 with the
+            # on-disk file at N (which would make the file read as
+            # rolled-back and wipe security-relevant settings to defaults).
+            if self._set_gen is not None:
+                try:
+                    self._set_gen(new_gen)
+                except Exception:
+                    __import__("logging").getLogger(__name__).exception(
+                        "settings freshness anchor write failed")
         for cb in list(self._listeners):
             try:
                 cb()

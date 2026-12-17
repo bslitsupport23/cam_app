@@ -47,14 +47,27 @@ IS_FROZEN = bool(getattr(sys, "frozen", False))
 # curated: a wide allow-list is no allow-list.
 TRUSTED_PUBLISHERS: tuple[str, ...] = (
     # intentionally empty — the GitHub Actions workflow ships unsigned EXEs
-    # today; we validate the SHA-256 in the Updates dialog instead.  Flip to
-    # a real CN (e.g. "SAIL Bokaro Steel Plant") when you sign the release.
+    # today; we validate the SHA-256 against TRUSTED_EXE_SHA256 below.  Flip
+    # to a real CN (e.g. "SAIL Bokaro Steel Plant") when you sign the
+    # release; signature verification runs in addition to the SHA-256 pin.
 )
+
+# SHA-256 of the released EXE baked into the source at release time.  When
+# the frozen binary on disk disagrees we refuse to open the vault — this
+# catches binary replacement attacks even when the EXE is unsigned (the
+# current CI reality).  Empty = no pin (dev builds).
+TRUSTED_EXE_SHA256: str = ""
+
+# SHA-256 of the ffmpeg binary we ship / verify at startup.  See
+# ffmpeg_util.TrustedFFmpeg; when empty, that layer falls back to the old
+# "re-hash the bundle" behaviour.
+TRUSTED_FFMPEG_SHA256: str = ""
 
 
 @dataclass
 class TamperReport:
     ok: bool = True
+    fatal: bool = False
     warnings: list[str] = field(default_factory=list)
     hardenings_applied: list[str] = field(default_factory=list)
 
@@ -133,6 +146,15 @@ def harden_mitigations(report: TamperReport) -> None:
     _set_mitigation(k, _ProcessImageLoadPolicy, 0b111, "image-load restrictions", report)
     # Strict handle check: double-close/invalid-handle crashes immediately
     _set_mitigation(k, _ProcessStrictHandleCheckPolicy, 1, "strict handle check", report)
+    # Only load Microsoft-signed images into the process.  Enabled only in
+    # frozen builds — in dev the Python interpreter and third-party wheels
+    # ship unsigned, so turning this on would fail-close before the UI even
+    # draws.  When enabled, MicrosoftSignedOnly makes casual DLL hijacking
+    # via a dropped non-Microsoft DLL infeasible even if the loader somehow
+    # still searched a user-writable location.
+    if IS_FROZEN:
+        # bit 0 (0x1) = MicrosoftSignedOnly
+        _set_mitigation(k, _ProcessSignaturePolicy, 0b1, "Microsoft-signed-only image policy", report)
 
 
 # ---------------------------------------------------------------- Windows Error Reporting opt-out
@@ -271,9 +293,19 @@ def signed_by_trusted_publisher(exe_path: Path) -> bool:
         exe = winapi.SYSTEM32 / "WindowsPowerShell" / "v1.0" / "powershell.exe"
         if not exe.exists():
             return False
+        # Build the PowerShell command as a HEREDOC-shaped string literal so
+        # even apostrophes in the file path (Windows usernames like O'Brien,
+        # paths under `D:\Shared\...`) cannot break out of the quoted
+        # literal.  PowerShell escapes a single quote by doubling it inside
+        # a single-quoted string; we also reject any path containing control
+        # characters just in case.
+        path_str = str(exe_path)
+        if any(ord(c) < 0x20 for c in path_str):
+            return False
+        ps_quoted = "'" + path_str.replace("'", "''") + "'"
         out = subprocess.run(
             [str(exe), "-NoProfile", "-NonInteractive", "-Command",
-             f"Get-AuthenticodeSignature -FilePath '{exe_path}' | "
+             f"Get-AuthenticodeSignature -FilePath {ps_quoted} | "
              "Select-Object -Property Status,SignerCertificate | ConvertTo-Json"],
             capture_output=True, text=True, timeout=12,
             creationflags=winapi.CREATE_NO_WINDOW)
@@ -292,20 +324,56 @@ def harden_process() -> TamperReport:
 
     Returns a TamperReport whose `warnings` list is non-empty when something
     looked suspicious at startup (debugger attached, binary replaced, etc.).
-    The caller decides how strict to be (warn vs. refuse).
+    `fatal` is True when the caller MUST refuse to open the vault.
+
+    Caller contract: a non-fatal warning should be audit-logged and shown to
+    the user; a fatal warning MUST stop the unlock flow before any master
+    key reaches memory.
     """
     r = TamperReport()
     if is_debugger_present():
         r.warn("a debugger is attached to this process")
+        # In government-grade builds, refuse to open the vault when a
+        # debugger is attached: live-memory inspection would otherwise read
+        # the master key out of RAM as soon as unlock completes.  Dev builds
+        # keep the soft warning so tests can be stepped through.
+        if IS_FROZEN:
+            r.fatal = True
     harden_loader(r)
     disable_dll_hijack_in_cwd(r)
     harden_mitigations(r)
     suppress_crash_dumps(r)
-    if IS_FROZEN and TRUSTED_PUBLISHERS:
+    if IS_FROZEN:
         exe = Path(sys.executable)
-        if not signed_by_trusted_publisher(exe):
-            ok, detail = authenticode_valid(exe)
-            r.warn(f"EXE Authenticode check failed: {detail}")
+        got = exe_sha256(exe)
+        # Pinned-hash check is the only cryptographic link from the shipped
+        # binary to the publisher we have while the EXE stays unsigned.  A
+        # mismatch is fatal: an attacker has swapped the EXE on disk.
+        if not TRUSTED_EXE_SHA256:
+            # Frozen release but the pin is empty — the integrity check is a
+            # no-op and the user has no way to spot a swapped EXE.  Surface
+            # it as a warning so the Security tab reports it.  Not fatal:
+            # some internal/dev-signed builds ship without a pin.
+            r.warn("TRUSTED_EXE_SHA256 is empty in this frozen build — EXE "
+                   "integrity cannot be verified. Release builds MUST bake "
+                   "the pin before shipping.")
+        elif not got:
+            # Pin is set but the EXE on disk is unreadable at check time (an
+            # attacker with FILE_SHARE_NONE or an ACL strip could race us
+            # into this state).  Fail closed: the EXE SHA cannot be
+            # confirmed, which is indistinguishable from a tamper for
+            # security purposes.
+            r.warn("Could not read the running EXE to verify its SHA-256 "
+                   "pin (file locked or inaccessible).  Treating as tamper.")
+            r.fatal = True
+        elif got.lower() != TRUSTED_EXE_SHA256.lower():
+            r.warn(f"EXE SHA-256 does not match the pinned release value (got {got[:12]}…)")
+            r.fatal = True
+        if TRUSTED_PUBLISHERS:
+            if not signed_by_trusted_publisher(exe):
+                ok, detail = authenticode_valid(exe)
+                r.warn(f"EXE Authenticode check failed: {detail}")
+                r.fatal = True
     return r
 
 

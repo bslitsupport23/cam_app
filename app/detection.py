@@ -38,6 +38,14 @@ class _YuNetBackend:
         path = _find_yunet()
         if path is None:
             raise FileNotFoundError("YuNet model not bundled")
+        # Reject anything that doesn't match the shipped SHA-256 pin before
+        # OpenCV's ONNX parser touches it.  See app/model_pins.py.
+        from . import model_pins
+        from .paths import FROZEN
+        try:
+            model_pins.verify_file(path, required=FROZEN)
+        except model_pins.ModelHashError as e:
+            raise FileNotFoundError(f"YuNet integrity check failed: {e}") from None
         self._det = cv2.FaceDetectorYN.create(str(path), "", (320, 320), 0.7, 0.3, 5000)
         self._size = None
 

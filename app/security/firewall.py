@@ -23,7 +23,17 @@ def _rule_names(programs: list[Path]):
 
 
 def rule_status() -> dict[str, bool]:
-    """{rule_name: present} - works without admin rights."""
+    """{rule_name: present} - works without admin rights.
+
+    `netsh advfirewall firewall show rule name=<missing>` returns exit code
+    1 when the rule is absent and exit code 0 when it is present (regardless
+    of Windows UI language).  The previous implementation substring-matched
+    the English 'No rules match' string, which fails on Hindi/other-locale
+    Windows installs and silently reported absent rules as present.  We now
+    rely only on the return code; the stdout is only consulted to pass a
+    sanity check that the output actually mentions the rule name (so a
+    `netsh` that crashed with exit 0 is not accepted).
+    """
     if not winapi.IS_WINDOWS:
         return {}
     out = {}
@@ -34,7 +44,7 @@ def rule_status() -> dict[str, bool]:
                 r = subprocess.run([str(NETSH), "advfirewall", "firewall", "show", "rule", f"name={name}"],
                                    capture_output=True, text=True, timeout=20,
                                    creationflags=winapi.CREATE_NO_WINDOW)
-                out[name] = r.returncode == 0 and "No rules match" not in r.stdout
+                out[name] = (r.returncode == 0) and (name in (r.stdout or ""))
             except Exception:
                 out[name] = False
     return out

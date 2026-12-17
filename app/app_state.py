@@ -25,9 +25,46 @@ log = logging.getLogger(__name__)
 class AppState:
     def __init__(self, vault, audit, ff: ffmpeg_util.TrustedFFmpeg):
         self.vault, self.audit, self.ff = vault, audit, ff
-        self.s = Settings(SETTINGS_FILE, mac_fn=vault.settings_mac)
+        # Bridge vault.open()'s staged events into the audit log — AuditLog
+        # does not exist at open() time, so the vault parks them.
+        staged_tpm = getattr(vault, "_tpm_migration_failure", None)
+        if staged_tpm:
+            audit.append("tpm_migration_failed", reason=staged_tpm)
+            vault._tpm_migration_failure = None
+        # TPM seal tamper detection: the seal MAC is bound to the master
+        # via HKDF.  If the MAC fails to verify, the seal file was swapped
+        # between enable_tpm and now — audit it.
+        try:
+            seal_verdict = vault.verify_seal_mac()
+        except Exception:
+            seal_verdict = None
+        if seal_verdict is False:
+            audit.append("tpm_seal_mac_mismatch",
+                          detail="TPM seal MAC does not verify under this master")
+            try:
+                warnings = list(vault.get("warnings", []) or [])
+                warn = ("TPM seal file was modified since it was enrolled — "
+                        "possible attacker-swapped seal. Verify the vault and "
+                        "re-enable TPM sealing from Security tab.")
+                if warn not in warnings:
+                    warnings.append(warn)
+                    vault.set("warnings", warnings)
+            except Exception:
+                pass
+        self.s = Settings(SETTINGS_FILE, mac_fn=vault.settings_mac,
+                          get_gen_anchor=lambda: vault.get("settings_gen"),
+                          set_gen_anchor=lambda g: vault.set("settings_gen", g))
         if self.s.tampered:
-            audit.append("settings_tampered", action="defaults_restored")
+            # rolled_back is a distinct subcase of tampered — record which
+            # one so operators reviewing the audit log can tell a MAC forge
+            # attempt (settings_tampered) from a freshness-check miss
+            # (settings_rolled_back) apart.
+            audit.append(
+                "settings_tampered",
+                action="defaults_restored",
+                mode="rolled_back" if self.s.rolled_back else "mac_mismatch")
+            # Save immediately so the new generation covers the file; any
+            # later replay of the old copy is detected by the gen anchor.
             self.s.save()
         if self.s.rejected_dir:
             audit.append("recordings_dir_rejected", reason="not a local fixed drive")
@@ -39,12 +76,24 @@ class AppState:
         # Only lock down folders that belong to the vault - never a pre-existing
         # user folder that happens to be chosen as the recordings location.
         ours = (root / ".mrvault").exists() or not any(root.iterdir())
-        self.store = MeetingStore(root, vault.kek, ff, TMP_DIR, vault.fingerprint)
+        self.store = MeetingStore(root, vault.kek, ff, TMP_DIR, vault.fingerprint,
+                                   mac_fn=vault.marker_mac)
+        # The store's __init__ compares the on-disk marker to what it is about
+        # to write.  Emit the audit event BEFORE anything else overwrites the
+        # evidence (the marker is already rewritten by now, but we captured
+        # the mismatch in-memory).
+        if self.store.marker_tamper:
+            audit.append("vault_marker_tampered",
+                         detail=self.store.marker_tamper[:200])
         if ours:
             acl.restrict_to_user(root)
-        self.lib = Library(LIBRARY_FILE, vault.kek)
+        self.lib = Library(LIBRARY_FILE, vault.kek,
+                           get_gen_anchor=lambda: vault.get("library_gen"),
+                           set_gen_anchor=lambda g: vault.set("library_gen", g))
         if self.lib.load_error:
-            audit.append("library_integrity_problem", detail=self.lib.load_error[:200])
+            audit.append("library_integrity_problem",
+                         detail=self.lib.load_error[:200],
+                         rolled_back=self.lib.rolled_back)
 
         # Tamper-evident hash-chained ledger of finished meetings.
         self.manifest = Manifest(
@@ -54,6 +103,12 @@ class AppState:
             get_anchor=lambda: vault.get("manifest_anchor"),
             set_anchor=lambda a: vault.set("manifest_anchor", a),
         )
+        if self.manifest.startup_warning:
+            r = self.manifest.startup_report
+            audit.append("manifest_tamper_detected",
+                         detail=self.manifest.startup_warning[:200],
+                         found_entries=r.entries if r else 0,
+                         broken_at=r.broken_at if r else None)
 
         self.cam = Camera(self.s)
         self.aud = AudioEngine(self.s)

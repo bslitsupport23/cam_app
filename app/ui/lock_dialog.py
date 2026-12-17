@@ -11,9 +11,69 @@ from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog, QFormLayo
 
 from ..security.vault import PIN_MAX, PIN_MIN, Vault, VaultError, pin_problem
 from ..security import mfa as _mfa
+from ..security import winapi as _winapi
+
+
+def _hide_from_capture(dialog: QDialog) -> None:
+    """Exclude a Qt dialog from Win32 screen capture (PrintWindow, BitBlt,
+    OBS, Teams screen-share, Clipboard History thumbnailers).  The window
+    must exist, so this is called from showEvent()."""
+    try:
+        hwnd = int(dialog.winId())
+    except Exception:
+        return
+    try:
+        _winapi.exclude_from_capture(hwnd, True)
+    except Exception:
+        pass
 
 _ERR = "color:#e74c3c;"
 _OK = "color:#2ecc71;"
+
+
+class _HardenedTextInput(QDialog):
+    """QInputDialog replacement that applies SetWindowDisplayAffinity(WDA_
+    EXCLUDEFROMCAPTURE) to exclude the input from OBS / Teams screen-share /
+    Clipboard History / PrintWindow callers.  Used for TOTP and recovery
+    passphrase prompts where the input echo is masked but the surrounding
+    chrome and timing can still leak to a screen recorder."""
+
+    def __init__(self, parent, title: str, label: str, echo_mode=QLineEdit.EchoMode.Password):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.setModal(True)
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
+        self._value: str = ""
+        lay = QVBoxLayout(self)
+        lbl = QLabel(label)
+        lbl.setWordWrap(True)
+        lay.addWidget(lbl)
+        self._edit = QLineEdit()
+        self._edit.setEchoMode(echo_mode)
+        self._edit.setMinimumWidth(260)
+        self._edit.returnPressed.connect(self._ok)
+        lay.addWidget(self._edit)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok |
+                              QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(self._ok)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        _hide_from_capture(self)
+
+    def _ok(self):
+        self._value = self._edit.text()
+        self.accept()
+
+    @classmethod
+    def ask(cls, parent, title: str, label: str,
+            echo_mode=QLineEdit.EchoMode.Password) -> tuple[str, bool]:
+        dlg = cls(parent, title, label, echo_mode=echo_mode)
+        ok = dlg.exec() == QDialog.DialogCode.Accepted
+        value = dlg._value if ok else ""
+        return value, ok
 
 
 def _pin_edit(placeholder: str) -> QLineEdit:
@@ -30,6 +90,10 @@ def _pin_edit(placeholder: str) -> QLineEdit:
 
 class PinSetupDialog(QDialog):
     """Create or change the PIN. Pass `vault` to require the current PIN first."""
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        _hide_from_capture(self)
 
     def __init__(self, parent=None, vault: Vault | None = None, title="Create your PIN",
                  intro: str = "", allow_cancel: bool = True):
@@ -90,6 +154,10 @@ class PinSetupDialog(QDialog):
 
 
 class UnlockDialog(QDialog):
+    def showEvent(self, e):
+        super().showEvent(e)
+        _hide_from_capture(self)
+
     def __init__(self, vault: Vault, audit, parent=None, reason: str = ""):
         super().__init__(parent)
         self.vault, self.audit = vault, audit
@@ -163,19 +231,26 @@ class UnlockDialog(QDialog):
     def _ask_totp(self) -> bool:
         """Prompt for the 6-digit TOTP from the enrolled authenticator app.
 
-        Returns False only when the user cancelled or ran out of attempts.
-        A correct code consumes the time step so the same code cannot be
-        replayed in the next 30 s window.
+        Returns False only when the user cancelled, hit the per-session cap
+        of 3 wrong attempts, or MFA is currently rate-limited (persistent
+        across dialog reopens — see _mfa.verify).  Code entry is masked so
+        a screen recorder cannot read it.
         """
         for _attempt in range(3):
-            code, ok = QInputDialog.getText(
+            wait = _mfa.lockout_remaining(self.vault)
+            if wait > 0:
+                self.msg.setText(f"Too many wrong codes. Locked for {int(wait) + 1} s.")
+                self.msg.setStyleSheet(_ERR)
+                return False
+            code, ok = _HardenedTextInput.ask(
                 self, "Two-factor code",
                 "Enter the 6-digit code from your authenticator app:",
-                QLineEdit.EchoMode.Normal)
+                echo_mode=QLineEdit.EchoMode.Password)
             if not ok:
                 return False
             if _mfa.verify(self.vault, code):
                 return True
+            self.audit.append("mfa_failed")
         return False
 
     def _forgot(self):
@@ -197,10 +272,20 @@ class UnlockDialog(QDialog):
             QMessageBox.warning(self, "Reset PIN", str(e))
             self.audit.append("pin_reset_failed", reason="bad_recovery")
             return
+        # Recovery file + passphrase proves possession of the vault key,
+        # but it must NOT bypass 2FA — the Security tab tells the user a
+        # TOTP is always required after PIN, and this flow is inside the
+        # locked UI.  If MFA is enrolled, require the second factor before
+        # allowing a PIN reset.
+        if _mfa.is_enrolled(self.vault) and not self._ask_totp():
+            self.msg.setText("Second-factor code is required to reset the PIN.")
+            self.msg.setStyleSheet(_ERR)
+            self.audit.append("pin_reset_failed", reason="mfa_required")
+            return
         dlg = PinSetupDialog(self, title="Choose a new PIN")
         if dlg.exec() == QDialog.DialogCode.Accepted and dlg.pin:
             self.vault.set_pin(dlg.pin)
-            self.audit.append("pin_reset_with_recovery_key")
+            self.audit.append("pin_reset_with_recovery_key", mfa=_mfa.is_enrolled(self.vault))
             self.accept()
 
 
@@ -209,14 +294,20 @@ def ask_recovery_file(parent) -> tuple[Path, str] | None:
                                           "Recovery key (*.mrkey);;All files (*)")
     if not path:
         return None
-    phrase, ok = QInputDialog.getText(parent, "Recovery passphrase", "Passphrase for this recovery key:",
-                                      QLineEdit.EchoMode.Password)
+    phrase, ok = _HardenedTextInput.ask(
+        parent, "Recovery passphrase",
+        "Passphrase for this recovery key:",
+        echo_mode=QLineEdit.EchoMode.Password)
     if not ok or not phrase:
         return None
     return Path(path), phrase
 
 
 class RecoveryExportDialog(QDialog):
+    def showEvent(self, e):
+        super().showEvent(e)
+        _hide_from_capture(self)
+
     def __init__(self, vault: Vault, audit, parent=None):
         super().__init__(parent)
         self.vault, self.audit = vault, audit
@@ -275,6 +366,10 @@ class RecoveryExportDialog(QDialog):
 
 class FirstRunDialog(QDialog):
     CREATE, RESTORE = 1, 2
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        _hide_from_capture(self)
 
     def __init__(self, parent=None):
         super().__init__(parent)

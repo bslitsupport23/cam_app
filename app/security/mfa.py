@@ -112,19 +112,49 @@ def confirm(vault, secret_b32: str, code: str) -> bool:
     return True
 
 
+_MFA_MAX_FREE = 5
+_MFA_MAX_LOCK = 3600
+
+
 def verify(vault, code: str) -> bool:
+    """Check a TOTP code, with persistent rate-limiting that survives dialog
+    close/reopen.
+
+    Advances the replay-floor (`mfa_last_step`) on success; increments
+    `mfa_fails` and arms `mfa_lock_until` on failure (exponential backoff
+    after _MFA_MAX_FREE wrong codes, capped at _MFA_MAX_LOCK seconds).
+
+    Returns True iff the vault has MFA enabled AND the supplied code is
+    both cryptographically valid and not currently rate-limited.
+    """
     secret_b32 = vault.get("mfa_secret")
     if not secret_b32:
         return True            # MFA is disabled
+    import time as _t
+    lock_until = float(vault.get("mfa_lock_until", 0.0) or 0.0)
+    if _t.time() < lock_until:
+        return False
     last = int(vault.get("mfa_last_step", 0))
     matched = _match_step(_unb32(secret_b32), code, last)
     if matched is None:
+        fails = int(vault.get("mfa_fails", 0)) + 1
+        vault.set("mfa_fails", fails)
+        if fails >= _MFA_MAX_FREE:
+            delay = min(_MFA_MAX_LOCK, 30 * 2 ** (fails - _MFA_MAX_FREE))
+            vault.set("mfa_lock_until", _t.time() + delay)
         return False
     # Advance the replay counter to the exact step that matched; any future
     # code for that step or earlier is rejected, blocking the common
     # "attacker types the code I just read over your shoulder" replay.
     vault.set("mfa_last_step", matched)
+    vault.set("mfa_fails", 0)
+    vault.set("mfa_lock_until", 0.0)
     return True
+
+
+def lockout_remaining(vault) -> float:
+    import time as _t
+    return max(0.0, float(vault.get("mfa_lock_until", 0.0) or 0.0) - _t.time())
 
 
 def disarm(vault, code: str) -> bool:
@@ -172,4 +202,4 @@ def _matching_step(secret: bytes, code: str) -> int | None:
 
 
 __all__ = ["is_enrolled", "enrol", "confirm", "verify", "disarm",
-           "otpauth_uri", "MfaError"]
+           "otpauth_uri", "MfaError", "lockout_remaining"]

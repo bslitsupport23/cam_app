@@ -27,7 +27,10 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import os
+import secrets
 from ctypes import wintypes
+from pathlib import Path
 
 from . import winapi
 
@@ -51,6 +54,8 @@ _NCRYPT_OVERWRITE_KEY_FLAG = 0x00000080
 _BCRYPT_PAD_OAEP = 0x00000004
 _NCRYPT_LENGTH_PROPERTY = "Length"
 _NCRYPT_EXPORT_POLICY_PROPERTY = "Export Policy"
+_BCRYPT_RSAPUBLIC_BLOB = "RSAPUBLICBLOB"
+_BCRYPT_RSAPUBLIC_MAGIC = 0x31415352   # "RSA1"
 
 if IS_WINDOWS:
     _ncrypt = ctypes.WinDLL("ncrypt", use_last_error=True)
@@ -91,6 +96,11 @@ if IS_WINDOWS:
 
     _ncrypt.NCryptDeleteKey.argtypes = [ctypes.c_void_p, wintypes.DWORD]
     _ncrypt.NCryptDeleteKey.restype = wintypes.DWORD
+
+    _ncrypt.NCryptExportKey.argtypes = [
+        ctypes.c_void_p, ctypes.c_void_p, wintypes.LPCWSTR, ctypes.c_void_p,
+        ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), wintypes.DWORD]
+    _ncrypt.NCryptExportKey.restype = wintypes.DWORD
 
     _ncrypt.NCryptFreeObject.argtypes = [ctypes.c_void_p]
     _ncrypt.NCryptFreeObject.restype = wintypes.DWORD
@@ -211,6 +221,34 @@ def _free(h):
             pass
 
 
+def _export_public_blob(key_h) -> bytes:
+    """Export the RSA public half (NCryptExportKey, BCRYPT_RSAPUBLIC_BLOB).
+
+    The blob starts with a BCRYPT_RSAKEY_BLOB header (magic, bit length,
+    cbPublicExp, cbModulus, 0, 0) followed by exponent||modulus bytes. The
+    private half is NOT exportable — the TPM refuses — and the public half
+    is cryptographically bound to the private key the TPM holds.
+    """
+    size = wintypes.DWORD(0)
+    status = _ncrypt.NCryptExportKey(
+        key_h, None, _BCRYPT_RSAPUBLIC_BLOB, None, None, 0, ctypes.byref(size), 0)
+    if status != _ERROR_SUCCESS or not size.value:
+        _fail(status, "NCryptExportKey(size)")
+    buf = ctypes.create_string_buffer(size.value)
+    actual = wintypes.DWORD(0)
+    status = _ncrypt.NCryptExportKey(
+        key_h, None, _BCRYPT_RSAPUBLIC_BLOB, None,
+        ctypes.cast(buf, ctypes.c_void_p), size.value, ctypes.byref(actual), 0)
+    if status != _ERROR_SUCCESS:
+        _fail(status, "NCryptExportKey")
+    blob = buf.raw[:actual.value]
+    # Sanity-check the magic so we never hash arbitrary bytes if NCrypt returns
+    # an unexpected shape.
+    if len(blob) < 24 or int.from_bytes(blob[:4], "little") != _BCRYPT_RSAPUBLIC_MAGIC:
+        raise TpmError("TPM returned an unexpected public-key blob")
+    return blob
+
+
 def is_available() -> bool:
     """Return True if the Platform Crypto Provider can be opened on this PC.
 
@@ -231,21 +269,133 @@ def is_available() -> bool:
         return True
 
 
-def get_or_create_binding(name: str = _DEFAULT_KEY_NAME, size: int = 32) -> bytes:
-    """Return a deterministic per-machine secret of `size` bytes.
+def _default_seal_path() -> Path:
+    from .. import paths as _paths
+    return _paths.TPM_SEAL_FILE
 
-    First call per machine: mints a fresh TPM RSA key and seals a random
-    secret with it, storing the ciphertext inside the TPM key's user
-    property set — so no on-disk artefact leaks the ciphertext either.
 
-    Instead of relying on user-property storage (not universally portable
-    across TPM stacks), we take a simpler and equally strong route: use
-    the RSA public key fingerprint as the deterministic binding. That
-    public key is intrinsically bound to the TPM private key that signed
-    it; the private key never leaves the chip.
+def _atomic_write_bytes(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
+    with open(tmp, "xb") as f:
+        f.write(data)
+        f.flush()
+        try:
+            os.fsync(f.fileno())
+        except OSError:
+            pass
+    os.replace(tmp, path)
+
+
+def _read_or_create_seal(key_h, seal_path: Path, force_fresh: bool = False) -> bytes:
+    """Return the OAEP ciphertext of a per-machine random seed.
+
+    Normal call: if the file exists, return its contents; otherwise mint a
+    fresh 48-byte seed, OAEP-encrypt it with the TPM's public key, persist
+    the ciphertext.  The *plaintext* seed never touches disk; recovering
+    it from the ciphertext requires the TPM-held private key and cannot
+    be done on any other machine.
+
+    force_fresh=True: delete any existing seal and mint a brand-new one.
+    The caller (enable_tpm) uses this to prevent a pre-plant attack where
+    an attacker with early write access to DATA_DIR drops an OAEP ct of a
+    seed THEY know (the TPM public key is readable off-box, so the
+    attacker could OAEP-encrypt a chosen seed without the TPM).
+    """
+    if seal_path.exists() and not force_fresh:
+        try:
+            return seal_path.read_bytes()
+        except OSError as e:
+            raise TpmError(f"could not read TPM seal file: {e}") from e
+    if seal_path.exists() and force_fresh:
+        try:
+            seal_path.unlink()
+        except OSError:
+            log.exception("could not remove existing TPM seal before refresh")
+            raise TpmError("could not remove existing TPM seal before refresh")
+    seed = secrets.token_bytes(48)
+    ct = _encrypt(key_h, seed)
+    try:
+        _atomic_write_bytes(seal_path, ct)
+    except OSError as e:
+        raise TpmError(f"could not persist TPM seal file: {e}") from e
+    # Scrub the plaintext seed out of our address space before returning.
+    # `seed` is a bytes object (immutable), but we at least drop the
+    # reference so the GC can reclaim it.
+    seed = b""  # noqa: F841
+    return ct
+
+
+def get_or_create_binding(name: str = _DEFAULT_KEY_NAME, size: int = 32,
+                           seal_path: Path | None = None,
+                           force_fresh_seal: bool = False) -> bytes:
+    """Return a per-machine secret of `size` bytes, truly TPM-bound.
+
+    Binding derivation (v3 — bound to TPM-private decrypt, NOT public key):
+
+        ct        = (first call)  OAEP-encrypt(TPM.pub, random 48-byte seed)
+                                  → persisted at `seal_path`
+                  = (later)       load ct from seal_path
+        plaintext = NCryptDecrypt(ct)       # requires THIS TPM's private key
+        binding   = HKDF-SHA256(ikm=plaintext,
+                                salt=b"mr-tpm-seal-v3",
+                                info=b"mr/tpm/binding/v3",
+                                length=size)
+
+    What the attacker gets by stealing the disk:
+        * `ct`         = opaque RSA-OAEP ciphertext (no information leak)
+        * TPM pub key  = readable off-box (PCPKSP TPMKEY files + DPAPI reset)
+
+    What they can NOT get: the TPM private key, which never leaves the chip.
+    Without that private key, decrypting `ct` is as hard as breaking RSA-2048
+    with the given oracle, i.e. computationally infeasible.
+
+    Prior versions:
+        v1  —  HKDF over compile-time constants. Reproducible from source.
+        v2  —  HKDF keyed by TPM's exported RSA public blob.  The blob is
+               also readable off-box, so the binding was still reproducible
+               on a stolen disk.  v2 bindings are no longer returned from
+               here; callers must migrate v2 vaults to v3.
 
     The returned bytes are suitable only as additional entropy mixed into
     the vault KEK — do NOT use them directly as a key.
+    """
+    if not IS_WINDOWS:
+        raise TpmUnavailable("TPM is Windows-only")
+    if size < 16 or size > 64:
+        raise ValueError("size must be 16..64 bytes")
+    seal_path = Path(seal_path) if seal_path is not None else _default_seal_path()
+    provider = None
+    key = None
+    try:
+        provider = _open_provider()
+        key = _open_or_create_key(provider, name)
+        ct = _read_or_create_seal(key, seal_path, force_fresh=force_fresh_seal)
+        # The crucial step: the plaintext seed can only be recovered inside
+        # the TPM — no code path, on any other machine, can reproduce it.
+        plaintext = _decrypt(key, ct)
+        if len(plaintext) < 32:
+            raise TpmError("TPM-sealed seed is too short")
+        from . import crypto as _crypto
+        binding = _crypto.hkdf_extract_expand(
+            ikm=plaintext,
+            salt=b"mr-tpm-seal-v3",
+            info=b"mr/tpm/binding/v3",
+            length=size,
+        )
+        return binding
+    finally:
+        _free(key)
+        _free(provider)
+
+
+def legacy_v2_binding(name: str = _DEFAULT_KEY_NAME, size: int = 32) -> bytes:
+    """Reconstruct the pass-1 v2 binding (public-key derived).
+
+    Only used to UNWRAP MRK3 vaults so they can be re-sealed to MRK4.  Never
+    used to protect new data.  Fails loudly when the TPM is unavailable —
+    the old binding genuinely needed the TPM key to exist, even if the
+    binding itself was derivable from the exported public half.
     """
     if not IS_WINDOWS:
         raise TpmUnavailable("TPM is Windows-only")
@@ -256,28 +406,52 @@ def get_or_create_binding(name: str = _DEFAULT_KEY_NAME, size: int = 32) -> byte
     try:
         provider = _open_provider()
         key = _open_or_create_key(provider, name)
-        # Prove possession and derive a deterministic secret: have the TPM
-        # decrypt a constant challenge, then hash the plaintext. Because the
-        # TPM private key never leaves the chip, only this machine's TPM can
-        # produce the same decryption output for a given challenge.
-        # To avoid a fresh random challenge each run (which would change the
-        # output), we encrypt a constant label with the public portion of
-        # the key once and store the resulting round-trip test: actually the
-        # easiest deterministic binding is: encrypt a constant label with
-        # the TPM pub key, then decrypt it back — the plaintext is constant,
-        # but the ciphertext (padding has randomness) is not. We therefore
-        # use the plaintext directly as the deterministic binding material.
+        pub_blob = _export_public_blob(key)
         import hashlib
-        label = b"MR/TPM/binding/v1:" + name.encode("utf-8")
-        ct = _encrypt(key, label)
-        pt = _decrypt(key, ct)
-        if pt != label:
-            raise TpmError("TPM round-trip mismatch")
-        # Mix the constant label through SHA-256 together with a static,
-        # per-key salt. Because the key is persistent and non-exportable,
-        # this mix stays the same across runs on this PC only.
-        h = hashlib.sha256(b"MR/TPM/mix/v1:" + name.encode("utf-8") + b"|" + label).digest()
-        return h[:size]
+        from . import crypto as _crypto
+        ikm = hashlib.sha256(b"MR/TPM/pubv2:" + name.encode("utf-8") + b"|" + pub_blob).digest()
+        return _crypto.hkdf_extract_expand(
+            ikm, salt=pub_blob, info=b"mr/tpm/binding/v2", length=size)
+    finally:
+        _free(key)
+        _free(provider)
+
+
+def delete_seal(seal_path: Path | None = None) -> bool:
+    """Delete the TPM seal file. Returns True iff a file was removed.
+
+    Call this from disable_tpm (together with delete_binding) so a later
+    re-enable mints a fresh seed instead of resurrecting the old binding.
+    """
+    seal_path = Path(seal_path) if seal_path is not None else _default_seal_path()
+    try:
+        seal_path.unlink()
+        return True
+    except FileNotFoundError:
+        return False
+    except OSError:
+        log.exception("could not delete TPM seal file")
+        return False
+
+
+def public_fingerprint(name: str = _DEFAULT_KEY_NAME) -> str | None:
+    """Short, user-visible fingerprint of the TPM-held RSA public key.
+
+    Surfaced on the Security tab so an admin can check that re-sealing
+    actually used the same TPM key (same chip, same machine)."""
+    if not IS_WINDOWS:
+        return None
+    provider = None
+    key = None
+    try:
+        provider = _open_provider()
+        key = _open_or_create_key(provider, name)
+        pub_blob = _export_public_blob(key)
+        import hashlib
+        fp = hashlib.sha256(pub_blob).hexdigest()[:16].upper()
+        return "-".join(fp[i:i + 4] for i in range(0, 16, 4))
+    except (TpmUnavailable, TpmError):
+        return None
     finally:
         _free(key)
         _free(provider)
@@ -310,4 +484,5 @@ def delete_binding(name: str = _DEFAULT_KEY_NAME) -> bool:
 
 
 __all__ = ["TpmUnavailable", "TpmError",
-           "is_available", "get_or_create_binding", "delete_binding"]
+           "is_available", "get_or_create_binding", "legacy_v2_binding",
+           "public_fingerprint", "delete_binding", "delete_seal"]

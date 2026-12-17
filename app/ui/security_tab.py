@@ -103,20 +103,27 @@ class SecurityTab(QWidget):
         self.btn_mfa.clicked.connect(self._toggle_mfa)
         self.btn_manifest = QPushButton("Verify tamper-evident ledger")
         self.btn_manifest.clicked.connect(self._verify_manifest)
+        self.btn_manifest_reset = QPushButton("Reset ledger anchor…")
+        self.btn_manifest_reset.setToolTip(
+            "ONLY if manifest.mrv was legitimately lost. Clears the vault's "
+            "anchor and starts a fresh tamper-evident chain from #1. Previous "
+            "records can no longer be verified against it.")
+        self.btn_manifest_reset.clicked.connect(self._reset_manifest_anchor)
         b_ref = QPushButton("Refresh status")
         b_ref.clicked.connect(self.refresh)
         for i, b in enumerate((b_lock, b_pin, b_rec, self.btn_fw,
                                self.btn_tpm, self.btn_mfa,
                                b_audit, self.btn_verify, self.btn_manifest,
+                               self.btn_manifest_reset,
                                b_view, b_update, b_ref)):
             al.addWidget(b, i // 2, i % 2)
         self.progress = QProgressBar()
         self.progress.hide()
         self.verify_result = QLabel("")
         self.verify_result.setWordWrap(True)
-        # Buttons occupy rows 0..5 (12 buttons, 2 per row); progress + result go below.
-        al.addWidget(self.progress, 6, 0, 1, 2)
-        al.addWidget(self.verify_result, 7, 0, 1, 2)
+        # Buttons occupy rows 0..6 (13 buttons, 2 per row); progress + result go below.
+        al.addWidget(self.progress, 7, 0, 1, 2)
+        al.addWidget(self.verify_result, 8, 0, 1, 2)
         lay.addWidget(act)
 
         # ---------------- lock settings
@@ -170,6 +177,7 @@ class SecurityTab(QWidget):
         st["ffmpeg"] = a.ff.verify_unchanged()
         st["tpm_available"] = Vault.tpm_available()
         st["tpm_sealed"] = a.vault.is_tpm_sealed()
+        st["tpm_sealed_strict"] = a.vault.is_tpm_sealed_strict()
         st["mfa_enrolled"] = mfa.is_enrolled(a.vault)
         self.sig.status.emit(st)
 
@@ -221,9 +229,22 @@ class SecurityTab(QWidget):
             self._set("audit", GOOD, "Hash-chained (HMAC-SHA256). Press 'Verify audit log' to check.")
 
         # ---- TPM sealing -----------------------------------------
-        if st["tpm_sealed"]:
+        if st["tpm_sealed_strict"]:
+            # Genuinely MRK4-sealed: binding is the plaintext of an OAEP
+            # ciphertext only this TPM can decrypt.
             self._set("tpm", GOOD, "Vault key is sealed to this PC's TPM — recordings cannot be opened on another machine.")
             self.btn_tpm.setText("Disable TPM sealing…")
+        elif st["tpm_sealed"]:
+            # MRK2/MRK3 — legacy wrap that is derivable off-box (public
+            # TPM-RSA blob or compile-time constants).  The vault is NOT
+            # actually bound to this TPM.  Show a YELLOW banner telling
+            # the user to re-enable sealing so the migration to MRK4
+            # completes.
+            self._set("tpm", WARN,
+                      "Vault uses a LEGACY TPM wrap that can be reproduced off-box. "
+                      "Click 'Re-enable TPM sealing…' to upgrade to the current "
+                      "TPM-decrypt binding (MRK4). Recordings stay encrypted either way.")
+            self.btn_tpm.setText("Re-enable TPM sealing…")
         elif st["tpm_available"]:
             self._set("tpm", WARN, "TPM detected but not in use. Recommended to bind the vault key to this PC.")
             self.btn_tpm.setText("Enable TPM sealing…")
@@ -413,8 +434,18 @@ class SecurityTab(QWidget):
     def _toggle_mfa(self):
         v = self.app.vault
         if mfa.is_enrolled(v):
-            code, ok = QInputDialog_getText_safe(self, "Disable 2FA",
-                                                 "Enter the current 6-digit code to confirm:")
+            # Use the capture-excluded, password-echo dialog — the 6-digit
+            # code is the second factor, so any screen recorder / OBS /
+            # Teams share / PrintWindow that captures it in cleartext can
+            # be replayed by an attacker within the ±1 step (~90 s) window
+            # to disarm MFA.  Pass-3 hardened the unlock-time TOTP prompt;
+            # this parallel disable-2FA prompt was missed.
+            from PySide6.QtWidgets import QLineEdit as _QLineEdit
+            from .lock_dialog import _HardenedTextInput
+            code, ok = _HardenedTextInput.ask(
+                self, "Disable 2FA",
+                "Enter the current 6-digit code to confirm:",
+                echo_mode=_QLineEdit.EchoMode.Password)
             if not ok:
                 return
             if mfa.disarm(v, code):
@@ -443,6 +474,82 @@ class SecurityTab(QWidget):
         self.app.audit.append("manifest_verified", ok=r.ok, entries=r.entries)
         self._set("manifest", GOOD if r.ok else BAD, r.message)
 
+    def _reset_manifest_anchor(self):
+        """Clear the manifest anchor so append() can rebase after the file
+        was legitimately lost (antivirus quarantine, disk corruption, user
+        wipe).  The confirmation flow forces the operator to type the exact
+        destructive phrase before anything is cleared."""
+        anchor = self.app.vault.get("manifest_anchor") or {}
+        seq = int(anchor.get("seq", 0)) if anchor else 0
+        if seq == 0:
+            QMessageBox.information(
+                self, "Reset ledger anchor",
+                "There is no anchor to clear — the tamper-evident ledger is empty.")
+            return
+        warn = QMessageBox.warning(
+            self, "Reset ledger anchor",
+            f"This DESTROYS the tamper-evident link to the previous {seq} meeting "
+            "record(s). Use this only if you are certain the manifest file was "
+            "legitimately lost (antivirus quarantine, disk fault, deleted by "
+            "mistake).\n\nAfter resetting, future meetings start a fresh chain "
+            "from #1; prior records can no longer be verified.\n\nContinue?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No)
+        if warn != QMessageBox.StandardButton.Yes:
+            return
+        # Route through _HardenedTextInput — the phrase itself is public,
+        # but every sensitive prompt on the Security tab goes through the
+        # capture-excluded dialog, so future reuse of this code path stays
+        # safe.
+        from PySide6.QtWidgets import QLineEdit as _QLineEdit
+        from .lock_dialog import _HardenedTextInput
+        phrase, ok = _HardenedTextInput.ask(
+            self, "Type to confirm",
+            "Type  I ACCEPT MANIFEST RESET  to proceed:",
+            echo_mode=_QLineEdit.EchoMode.Normal)
+        if not ok or phrase.strip() != "I ACCEPT MANIFEST RESET":
+            return
+        # Audit BEFORE the destructive action so (a) an audit.append failure
+        # or process crash between the two lines does not destroy the anchor
+        # without a forensic record, and (b) an adversarial insider cannot
+        # pre-fill the audit disk to decouple accountability from the
+        # destruction.
+        try:
+            self.app.audit.append("manifest_anchor_reset_requested",
+                                  previous_seq=seq,
+                                  previous_mac=str(anchor.get("mac", ""))[:16])
+        except Exception as e:
+            QMessageBox.critical(self, "Reset ledger anchor",
+                                  f"Could not record audit event; refusing "
+                                  f"to clear anchor without evidence trail: {e}")
+            return
+        try:
+            self.app.manifest.reset_anchor("I ACCEPT MANIFEST RESET")
+        except Exception as e:
+            # Reset itself failed — audit that too, matching the pre-reset
+            # request event.
+            try:
+                self.app.audit.append("manifest_anchor_reset_failed",
+                                      previous_seq=seq, error=str(e)[:160])
+            except Exception:
+                pass
+            QMessageBox.critical(self, "Reset ledger anchor",
+                                  f"Could not reset: {e}")
+            return
+        try:
+            self.app.audit.append("manifest_anchor_reset_completed",
+                                  previous_seq=seq,
+                                  previous_mac=str(anchor.get("mac", ""))[:16])
+        except Exception:
+            # Completion audit failed, but the pre-reset request event
+            # already records the destruction's intent + state.
+            __import__("logging").getLogger(__name__).exception(
+                "manifest_anchor_reset_completed audit append failed")
+        QMessageBox.information(
+            self, "Reset ledger anchor",
+            "Cleared.  Future meetings will start a new tamper-evident chain.")
+        self.refresh()
+
 
 def QInputDialog_getText_safe(parent, title: str, label: str) -> tuple[str, bool]:
     """Thin wrapper so the imports stay tidy and tests can monkey-patch easily."""
@@ -452,7 +559,15 @@ def QInputDialog_getText_safe(parent, title: str, label: str) -> tuple[str, bool
 
 
 class _MfaEnrolDialog(QDialog):
-    """Show the TOTP secret (text + QR-friendly URI) and read back the first code."""
+    """Show the TOTP secret (text + QR-friendly URI) and read back the first code.
+
+    The shared secret is the second factor.  Any screen-recorder, OBS/Teams
+    screen-share, Clipboard History thumbnailer or PrintWindow caller that
+    sees it pixel-perfect can forever generate valid codes against this
+    vault, so we tell the compositor to redact the window via
+    SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE).  The flag must be
+    applied AFTER the native HWND exists (via showEvent).
+    """
 
     def __init__(self, parent, secret: str, uri: str):
         super().__init__(parent)
@@ -480,6 +595,15 @@ class _MfaEnrolDialog(QDialog):
         bb.accepted.connect(self._ok)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        try:
+            from app.ui.lock_dialog import _hide_from_capture
+            _hide_from_capture(self)
+        except Exception:
+            __import__("logging").getLogger(__name__).exception(
+                "could not apply capture-affinity to MFA enrol dialog")
 
     def _ok(self):
         self.code = self._edit.text().strip()

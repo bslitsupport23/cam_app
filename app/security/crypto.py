@@ -60,6 +60,17 @@ def hkdf(master: bytes, info: bytes, length: int = 32) -> bytes:
     return HKDF(algorithm=hashes.SHA256(), length=length, salt=None, info=info).derive(master)
 
 
+def hkdf_extract_expand(ikm: bytes, salt: bytes, info: bytes, length: int = 32) -> bytes:
+    """Full HKDF-SHA256(extract+expand) with an explicit salt.
+
+    The plain hkdf() above uses salt=None, which HKDF treats as a zero-length
+    salt.  When we have a per-machine or per-domain salt (e.g. a TPM public-
+    key blob), using it in extract distinguishes the output from a bare
+    hkdf(ikm) and binds the key material to that salt.
+    """
+    return HKDF(algorithm=hashes.SHA256(), length=length, salt=salt, info=info).derive(ikm)
+
+
 def _header_prefix(kind: bytes, file_id: bytes) -> bytes:
     return MAGIC + bytes([VERSION, len(kind)]) + kind + file_id
 

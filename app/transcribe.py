@@ -20,9 +20,57 @@ import numpy as np
 from .paths import MODEL_DIRS
 from .store import SPEECH, SPEECH_SR, TRANSCRIPT, MeetingStore
 from .security import shred
+from . import model_pins
 
 log = logging.getLogger(__name__)
 WINDOW_S = 600
+
+
+def _redact_error(e: Exception) -> str:
+    """Strip absolute paths from an exception message before it's persisted
+    into the library (notes are shown in the UI and may later be exported).
+    Keeps the error class and the leaf filename; drops drive letters, user
+    profile paths, temp directories.
+    """
+    import re
+    msg = str(e)
+
+    def _leaf(m: "re.Match[str]") -> str:
+        return Path(m.group(0).strip("'\"")).name
+
+    # Collapse "'C:\path with spaces\file.ext'" or
+    # "\"C:/path with spaces/file.ext\"" to just the final filename — these
+    # are the shapes faster-whisper / OS errors emit when the path is
+    # explicitly quoted.
+    msg = re.sub(r"['\"][A-Za-z]:[\\/][^'\"]+['\"]", _leaf, msg)
+    # Unquoted paths: match up to the last path-segment, allowing SPACES
+    # inside components but stopping at characters that cannot appear in
+    # Windows paths (`<>|?*"` plus newline).  Without the space allowance,
+    # `C:\Program Files\MeetingRecorder\...` would only collapse to
+    # `C:\Program` and leak the rest.
+    msg = re.sub(r"[A-Za-z]:[\\/][^<>|?*\"\n\r]+?\.\w{1,6}(?=[\s,:'\")\]]|$)",
+                 _leaf, msg)
+    # UNC paths similarly need to tolerate spaces.
+    msg = re.sub(r"[\\/]{2}[^<>|?*\"\n\r]+?\.\w{1,6}(?=[\s,:'\")\]]|$)",
+                 "<network path>", msg)
+    # Extensionless drive-letter paths with spaces inside components
+    # (e.g. 'C:\\Users\\John Doe\\models\\small-hi' — ctranslate2 "directory
+    # not found" error messages).  Allow any sequence of valid Windows
+    # path characters including spaces, terminated by double whitespace,
+    # a period followed by whitespace, or end-of-string / punctuation.
+    msg = re.sub(r"[A-Za-z]:[\\/][^<>|?*\"\n\r]+?(?=(?:  |\. |[,;:)'\"\]]|$))",
+                 _leaf, msg)
+    # Catch-all for any remaining drive-letter path (fall-back to the old
+    # whitespace-terminated rule — anything we didn't catch above).
+    msg = re.sub(r"[A-Za-z]:[\\/][^'\"\s]+", _leaf, msg)
+    msg = re.sub(r"[\\/]{2}[^<>|?*\"\n\r]+?(?=(?:  |\. |[,;:)'\"\]]|$))",
+                 "<network path>", msg)
+    msg = re.sub(r"[\\/]{2}[^'\"\s]+", "<network path>", msg)
+    msg = re.sub(r"%LOCALAPPDATA%[\\/][^'\"\s]*", "<appdata>", msg, flags=re.IGNORECASE)
+    if len(msg) > 200:
+        msg = msg[:200] + "…"
+    cls = type(e).__name__
+    return f"{cls}: {msg}"
 
 
 def find_model_dir(name: str) -> Path | None:
@@ -72,7 +120,7 @@ class Transcriber(threading.Thread):
                 self._process(mid, language)
             except Exception as e:
                 log.exception("transcription of %s failed", mid)
-                self.lib.set_status(mid, "ready", note=f"transcription failed: {e}")
+                self.lib.set_status(mid, "ready", note="transcription failed: " + _redact_error(e))
             finally:
                 self.current = None
 
@@ -90,6 +138,19 @@ class Transcriber(threading.Thread):
                 name, path = others[0], find_model_dir(others[0])
             else:
                 raise FileNotFoundError("no speech model is bundled with this build")
+        # Verify every file in the model directory against the shipped
+        # MODELS-SHA256.txt manifest BEFORE handing anything to ctranslate2.
+        # A planted model.bin under %LOCALAPPDATA%\MeetingRecorder\models
+        # is rejected here, keeping the ONNX/CTranslate2 parsers out of the
+        # attack surface for unverified bytes.  Falls through to a warning
+        # (not a hard fail) if the manifest is absent — dev builds — but in
+        # a frozen build the manifest ships with the EXE so missing-pin is
+        # treated as tamper.
+        from .paths import FROZEN
+        try:
+            model_pins.verify_dir(path, required=FROZEN)
+        except model_pins.ModelHashError as e:
+            raise FileNotFoundError(f"speech model integrity check failed: {e}") from None
         from faster_whisper import WhisperModel
         device = self.s["whisper_device"]
         if device == "auto":
@@ -150,7 +211,7 @@ class Transcriber(threading.Thread):
             self._load()
         except Exception as e:
             self.unavailable = str(e)
-            self.lib.set_status(mid, "ready", note="no transcript: " + str(e))
+            self.lib.set_status(mid, "ready", note="no transcript: " + _redact_error(e))
             return
         self.lib.set_status(mid, "transcribing")
         setting = override or self.s["whisper_language"]

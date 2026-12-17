@@ -482,12 +482,66 @@ class LibraryTab(QWidget):
         self.app.audit.append("meeting_exported", meeting=m.id, what=f"transcript_{fmt}")
         self.lbl_status.setText("Exported ✓")
 
+    _CLIPBOARD_TTL_MS = 30_000
+    # Snapshots of any transcript still waiting for its auto-clear timer.
+    # On app shutdown the Qt event loop stops and QTimer.singleShot callbacks
+    # are discarded; we read this set from main/AppState shutdown to clear
+    # the clipboard before the process exits so a transcript cannot linger
+    # on a kiosk machine after the app closes.
+    _pending_clipboard_snapshots: set[str] = set()
+
     def _copy_transcript(self):
         t = self._transcript()
-        if t:
-            QApplication.clipboard().setText(exporters.to_text(t))
-            self.app.audit.append("transcript_copied", meeting=self.selected.id)
-            self.lbl_status.setText("Copied to clipboard ✓")
+        if not t:
+            return
+        text = exporters.to_text(t)
+        cb = QApplication.clipboard()
+        cb.setText(text)
+        self.app.audit.append("transcript_copied", meeting=self.selected.id,
+                              auto_clear_ms=self._CLIPBOARD_TTL_MS)
+        self.lbl_status.setText("Copied — clipboard will auto-clear in 30 s")
+
+        # Only clear if the clipboard still holds OUR text; the user may have
+        # copied something else in the meantime and we must not stomp on it.
+        snapshot = text
+        LibraryTab._pending_clipboard_snapshots.add(snapshot)
+
+        def _clear():
+            try:
+                if cb.text() == snapshot:
+                    cb.clear()
+                    self.lbl_status.setText("Clipboard cleared.")
+            finally:
+                LibraryTab._pending_clipboard_snapshots.discard(snapshot)
+        QTimer.singleShot(self._CLIPBOARD_TTL_MS, _clear)
+
+    @classmethod
+    def clear_pending_clipboard_at_exit(cls) -> int:
+        """If the Qt event loop quits inside the auto-clear window the pending
+        singleShot timer is dropped and the transcript sits in the OS
+        clipboard indefinitely.  main/AppState shutdown must call this to
+        clear anything still outstanding.
+
+        Returns the number of snapshots that were still pending.
+        """
+        snaps = set(cls._pending_clipboard_snapshots)
+        cls._pending_clipboard_snapshots.clear()
+        if not snaps:
+            return 0
+        try:
+            cb = QApplication.clipboard()
+            if cb is None:
+                return len(snaps)
+            try:
+                current = cb.text()
+            except Exception:
+                current = ""
+            if current and current in snaps:
+                cb.clear()
+        except Exception:
+            __import__("logging").getLogger(__name__).exception(
+                "could not clear transcript clipboard at exit")
+        return len(snaps)
 
     def _bg_done(self, title: str, msg: str):
         self.lbl_status.setText("")

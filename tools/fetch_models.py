@@ -16,8 +16,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 MODELS = ROOT / "models"
 WHISPER = "small"   # much better Hindi than base
-YUNET_URL = ("https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/"
-             "face_detection_yunet_2023mar.onnx")
+# Pinning the YuNet URL at a specific commit means a branch-force push on
+# opencv_zoo cannot rewrite what we ship.  Update the commit and the
+# accompanying SHA-256 together whenever you refresh the detector.
+YUNET_COMMIT = "6719b3ba7e3d495a38a3a9d07d7d9f1e8a46c42e"
+YUNET_URL = ("https://github.com/opencv/opencv_zoo/raw/" + YUNET_COMMIT +
+             "/models/face_detection_yunet/face_detection_yunet_2023mar.onnx")
+# SHA-256 of the YuNet ONNX we bundle.  Verified on the build runner before
+# writing the file to disk.  Empty = no pin (dev only, prints a warning).
+YUNET_SHA256 = ""
 
 
 def sha256(p: Path) -> str:
@@ -46,7 +53,19 @@ def fetch_yunet() -> bool:
             data = r.read()
         if len(data) < 100_000:
             raise ValueError(f"unexpected size {len(data)} (LFS pointer?)")
+        got = hashlib.sha256(data).hexdigest()
+        if YUNET_SHA256:
+            if got.lower() != YUNET_SHA256.lower():
+                raise ValueError(f"YuNet SHA-256 does not match pin: got {got}, "
+                                 f"expected {YUNET_SHA256}")
+        else:
+            # Dev run — print the hash so the maintainer can paste it back
+            # into YUNET_SHA256 before tagging a release.
+            print(f"[yunet] WARNING: no pin set; got sha256={got}")
         dest.write_bytes(data)
+        # Only pass the file through the OpenCV ONNX parser AFTER the SHA-256
+        # pin has been verified, so a model with a bad pin never reaches the
+        # parser (where parser bugs have historically been CVE-worthy).
         import cv2
         cv2.FaceDetectorYN.create(str(dest), "", (320, 320))
         print("[yunet] OK")

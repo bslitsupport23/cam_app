@@ -165,12 +165,37 @@ def pipe_client_pid(handle: int) -> int | None:
 _mutex_handle = None
 
 
+def _owner_only_sa():
+    """SECURITY_ATTRIBUTES granting the current user's SID full access ONLY.
+
+    Default named-object DACLs in a user session grant the Everyone group
+    read access, which would let another process in the same session pre-
+    create our mutex to pre-empt the single-instance acquire, or OpenEvent
+    our Show/Ack events to spoof the "already running" handshake.  Binding
+    the DACL to the current user's SID defeats both attacks.
+    """
+    global _sid_cache
+    _sid_cache = _sid_cache or current_user_sid()
+    who = _sid_cache or "OW"
+    sddl = f"D:P(A;;GA;;;{who})"
+    sd = ctypes.c_void_p()
+    if not _advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, ctypes.byref(sd), None):
+        return None, None
+    sa = SECURITY_ATTRIBUTES(ctypes.sizeof(SECURITY_ATTRIBUTES), sd, False)
+    return sa, sd
+
+
 def acquire_single_instance(name: str) -> bool:
     """True if this is the only running instance for the current user session."""
     global _mutex_handle
     if not IS_WINDOWS:
         return True
-    h = _kernel32.CreateMutexW(None, False, f"Local\\{name}")
+    sa, sd = _owner_only_sa()
+    try:
+        h = _kernel32.CreateMutexW(ctypes.byref(sa) if sa else None, False, f"Local\\{name}")
+    finally:
+        if sd is not None:
+            _kernel32.LocalFree(sd)
     if not h:
         return True
     if ctypes.get_last_error() == ERROR_ALREADY_EXISTS:
@@ -328,10 +353,17 @@ if IS_WINDOWS:
 
 
 def create_event(name: str):
-    """Auto-reset named event (session-local)."""
+    """Auto-reset named event (session-local), access restricted to owner."""
     if not IS_WINDOWS:
         return None
-    return _kernel32.CreateEventW(None, False, False, f"Local\\{name}") or None
+    sa, sd = _owner_only_sa()
+    try:
+        h = _kernel32.CreateEventW(ctypes.byref(sa) if sa else None,
+                                   False, False, f"Local\\{name}")
+    finally:
+        if sd is not None:
+            _kernel32.LocalFree(sd)
+    return h or None
 
 
 def open_event(name: str):

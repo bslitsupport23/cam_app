@@ -32,23 +32,77 @@ def _fatal(msg: str):
     sys.exit(1)
 
 
+def _find_vault_marker():
+    """Find a .mrvault marker, trying the default recordings directory and
+    then every fixed-drive root (to handle users who moved their vault to
+    D:/ etc.).  Returns (fingerprint, mac, directory) or None.
+
+    Settings are not yet readable at recovery-confirmation time (the vault
+    is still closed), so the configured recordings_dir is out of reach.
+    Enumerating fixed drives covers the common case where the user has a
+    second local disk without needing the vault to be open.
+    """
+    from app.store import MeetingStore
+    from app.security import winapi
+    candidates = [paths.DEFAULT_RECORDINGS_DIR]
+    try:
+        if winapi.IS_WINDOWS:
+            import string
+            for letter in string.ascii_uppercase:
+                root = f"{letter}:\\"
+                if not os.path.isdir(root):
+                    continue
+                if winapi.drive_type(root) != winapi.DRIVE_FIXED:
+                    continue
+                candidates.append(__import__("pathlib").Path(root) / "MeetingRecorder Vault")
+    except Exception:
+        pass
+    for d in candidates:
+        mk = MeetingStore.read_marker(d)
+        if mk is not None:
+            return (*mk, d)
+    return None
+
+
 def _confirm_recovery_matches(got) -> bool:
     """Refuse silently installing a foreign key: if recordings from another
-    vault exist on this PC, the recovery key must belong to them."""
+    vault exist on this PC, the recovery key must belong to them.
+
+    The .mrvault marker is HMAC-signed with the manifest key derived from
+    the vault master.  We recompute the MAC with the master the recovery
+    file unlocks and compare to the stored MAC — if an attacker rewrote the
+    marker to show their own fingerprint, the HMAC under the real master
+    will mismatch and the user is warned.
+    """
     from PySide6.QtWidgets import QMessageBox
+    from app.security import crypto as _crypto
     from app.security.vault import Vault
-    marker = paths.DEFAULT_RECORDINGS_DIR / ".mrvault"
-    if not marker.exists():
+    from app.store import MeetingStore
+    found = _find_vault_marker()
+    if found is None:
         return True
-    existing = marker.read_text(encoding="ascii", errors="ignore").split("fingerprint")[-1].strip()
-    new = Vault.recovery_fingerprint(*got)
-    if not existing or existing == new:
+    existing_fp, existing_mac, _marker_dir = found
+    # Read the master the supplied recovery file unlocks (does not touch
+    # vault.key — we need the key material to recompute HMAC(manifest_key,
+    # marker_body) so a swapped marker is caught).
+    try:
+        master = Vault.read_recovery(*got)
+    except Exception as e:
+        _fatal(f"Could not read the recovery file: {e}")
+        return False
+    new_fp = __import__("app.security.vault", fromlist=["fingerprint_of"]).fingerprint_of(master)
+    manifest_key = _crypto.hkdf(master, b"mr/manifest/v1")
+    expected_mac = Vault.marker_mac_static(manifest_key,
+                                            MeetingStore.marker_body_for(existing_fp))
+    import hmac as _hmac
+    if existing_mac and _hmac.compare_digest(existing_mac, expected_mac) and existing_fp == new_fp:
         return True
     return QMessageBox.warning(
         None, "Different vault",
-        f"This recovery key (fingerprint {new}) does NOT belong to the recordings already on this PC "
-        f"(fingerprint {existing}).\n\nIf you did not create this key yourself, someone may be trying to "
-        "make future recordings readable to them. Continue anyway?",
+        f"This recovery key (fingerprint {new_fp}) does NOT match the recordings already on this PC "
+        f"(fingerprint {existing_fp}).\n\nThe vault marker on disk also fails HMAC verification "
+        "against this recovery key.\n\nIf you did not create this key yourself, someone may be "
+        "trying to make future recordings readable to them. Continue anyway?",
         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes
 
@@ -106,7 +160,73 @@ def _open_vault(app):
                     QLineEdit.EchoMode.Normal)
                 if not ok or text.strip() != "NEW VAULT":
                     sys.exit(0)
-                vault.start_new_vault()
+                # Orphan every file still encrypted/MAC'd under the old
+                # master so the new vault does not fail IntegrityError on
+                # every read for the lifetime of this install.  We can't
+                # fully reach settings['recordings_dir'] here (vault is
+                # closed), but settings.json is plaintext JSON on disk
+                # (it's only MAC'd — reading the unauthenticated field as
+                # a hint is safe as long as we also walk every fixed-drive
+                # default).
+                companions = [paths.SETTINGS_FILE, paths.LIBRARY_FILE,
+                              paths.LIBRARY_FILE.with_suffix(".bak"),
+                              paths.TPM_SEAL_FILE, paths.AUDIT_FILE]
+                try:
+                    from app.store import MeetingStore as _MS, _ID_RE
+                    from app.security import winapi as _winapi
+                    import json as _json
+                    import string as _string
+                    from pathlib import Path as _Path
+
+                    candidate_dirs: list[_Path] = []
+                    candidate_dirs.append(_Path(paths.DEFAULT_RECORDINGS_DIR))
+                    # Read user-chosen recordings_dir from settings.json as
+                    # an UNAUTHENTICATED hint (MAC may fail under old key).
+                    try:
+                        raw = paths.SETTINGS_FILE.read_text(encoding="utf-8")
+                        hint = _json.loads(raw).get("recordings_dir")
+                        if isinstance(hint, str) and hint:
+                            candidate_dirs.append(_Path(hint))
+                    except (OSError, ValueError):
+                        pass
+                    if _winapi.IS_WINDOWS:
+                        for letter in _string.ascii_uppercase:
+                            root = f"{letter}:\\"
+                            if (os.path.isdir(root)
+                                    and _winapi.drive_type(root) == _winapi.DRIVE_FIXED):
+                                candidate_dirs.append(_Path(root) / "MeetingRecorder Vault")
+                    seen = set()
+                    for d in candidate_dirs:
+                        try:
+                            key = str(d.resolve())
+                        except OSError:
+                            key = str(d)
+                        if key in seen or not d.exists():
+                            continue
+                        seen.add(key)
+                        companions.append(d / "manifest.mrv")
+                        companions.append(d / _MS.MARKER_NAME)
+                        # Per-meeting content was encrypted under the old
+                        # master too.  Orphan whole meeting subdirectories
+                        # (16-hex names) so _startup_maintenance.recover()
+                        # does not loop forever on undecryptable video.mrv.
+                        try:
+                            for sub in d.iterdir():
+                                if sub.is_dir() and _ID_RE.match(sub.name):
+                                    companions.append(sub)
+                        except OSError:
+                            pass
+                except Exception:
+                    log.exception("could not enumerate companions for start_new_vault")
+                vault.start_new_vault(companions)
+                # Clear the vault-held freshness anchors so the next load of
+                # settings/library/manifest treats "no file" as "fresh install",
+                # not "rolled back".
+                for k in ("settings_gen", "library_gen", "manifest_anchor"):
+                    try:
+                        vault.set(k, None)
+                    except Exception:
+                        log.exception("could not clear %s anchor", k)
                 created = True
             else:
                 sys.exit(0)
@@ -178,6 +298,18 @@ def main():
                                     "Meeting Recorder is already running. Look for its icon in the "
                                     "taskbar's hidden icons (^) next to the clock.")
             return 0
+
+    # Refuse to unlock on fatal tamper findings (debugger attached in frozen
+    # build, EXE SHA pin mismatch, failed Authenticode on a signed build).
+    # These are the only states where the master key would leak the moment
+    # we open the vault — show a clear message and abort BEFORE any unlock
+    # UI is drawn.
+    if _TAMPER_REPORT.fatal:
+        _fatal(
+            "Meeting Recorder cannot start because the process looks tampered with:\n\n  • "
+            + "\n  • ".join(_TAMPER_REPORT.warnings)
+            + "\n\nIf this is a legitimate build, re-download the installer and try again."
+        )
 
     splash = None
     if not autostart.launched_from_startup():
@@ -282,6 +414,14 @@ def main():
 
     code = app.exec()
     show_timer.stop()
+    # Clear any transcript still sitting on the clipboard: QTimer.singleShot
+    # drops its callback once app.exec() returns, so without this call a
+    # transcript copied within the auto-clear window leaks past app exit.
+    try:
+        from app.ui.library_tab import LibraryTab as _LibTab
+        _LibTab.clear_pending_clipboard_at_exit()
+    except Exception:
+        log.exception("clipboard teardown failed")
     if window.tray:
         window.tray.hide()                 # disappears from the tray immediately
     window.hide()

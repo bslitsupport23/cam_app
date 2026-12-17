@@ -367,14 +367,23 @@ class SettingsTab(QWidget):
             updates["sample_rate"] = DEFAULTS["sample_rate"]
 
         old_theme = self.app.s.get("theme", "system")
+        # Snapshot BEFORE applying so we can record old→new for every
+        # security-relevant toggle in the audit record.  Audit entries
+        # already live in a tamper-evident hash chain, so recording the
+        # exact policy regression (lock=5→30 min, autostart=on→off) in each
+        # settings_changed event gives operators a usable trail.
+        before = self.app.s.as_dict()
         try:
             changed = self.app.s.update(updates)
         except ValueError as e:
             QMessageBox.warning(self, "Not saved", str(e))
             return
         if changed:
+            sec = self.app.s.security_relevant(changed)
+            diff = {k: {"old": before.get(k), "new": updates.get(k)} for k in sec}
             self.app.audit.append("settings_changed", keys=",".join(sorted(changed)),
-                                  security=",".join(self.app.s.security_relevant(changed)))
+                                  security=",".join(sec),
+                                  security_diff=diff)
 
         if updates.get("theme", old_theme) != old_theme:
             try:
